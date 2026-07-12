@@ -4,10 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
-
 // GET /api/infra-usage - Fetch aggregated infrastructure usage logs for the authenticated organization
-router.get('/infra-usage', async (req, res) => {
+router.get('/infra-usage', requireAuth, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {

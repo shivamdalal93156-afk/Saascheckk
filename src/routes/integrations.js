@@ -12,10 +12,8 @@ import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
-
 // POST /api/integrations - Validate key live and save for the authenticated organization
-router.post('/integrations', async (req, res) => {
+router.post('/integrations', requireAuth, async (req, res) => {
   const { provider, api_key, team_id, github_org } = req.body;
   const org_id = req.user.orgId;
 
@@ -98,7 +96,7 @@ router.post('/integrations', async (req, res) => {
 });
 
 // GET /api/integrations - List integrations for the authenticated organization (excluding key)
-router.get('/integrations', async (req, res) => {
+router.get('/integrations', requireAuth, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
@@ -117,7 +115,7 @@ router.get('/integrations', async (req, res) => {
 });
 
 // POST /api/integrations/:id/poll - Trigger a live poll for the authenticated organization
-router.post('/integrations/:id/poll', async (req, res) => {
+router.post('/integrations/:id/poll', requireAuth, async (req, res) => {
   const { id } = req.params;
   const { start_date, end_date } = req.query;
   const org_id = req.user.orgId;

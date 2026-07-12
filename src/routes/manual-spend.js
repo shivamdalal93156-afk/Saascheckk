@@ -4,10 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
-
 // POST /api/manual-spend - Insert or update manual spend tracking record for the authenticated organization
-router.post('/manual-spend', async (req, res) => {
+router.post('/manual-spend', requireAuth, async (req, res) => {
   const { provider, date_bucket, cost_usd, quantity, unit, description } = req.body;
   const org_id = req.user.orgId;
 
@@ -45,7 +43,7 @@ router.post('/manual-spend', async (req, res) => {
 });
 
 // GET /api/manual-spend - List manual spend records for the authenticated organization
-router.get('/manual-spend', async (req, res) => {
+router.get('/manual-spend', requireAuth, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
@@ -73,7 +71,7 @@ router.get('/manual-spend', async (req, res) => {
 });
 
 // DELETE /api/manual-spend/:id - Delete a manual spend record for the authenticated organization
-router.delete('/manual-spend/:id', async (req, res) => {
+router.delete('/manual-spend/:id', requireAuth, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
 

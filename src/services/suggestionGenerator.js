@@ -154,10 +154,10 @@ Format: Output ONLY raw JSON matching this schema, no markdown wrappers:
     await query(
       `UPDATE loop_resolutions 
        SET resolved_prompt = $1, 
-           failed_reason = $2, 
-           estimated_tokens_saved = $3, 
-           estimated_cost_saved = $4,
-           status = 'pending'
+       	   failed_reason = $2, 
+       	   estimated_tokens_saved = $3, 
+       	   estimated_cost_saved = $4,
+       	   status = 'resolved'
        WHERE org_id = $5 AND session_id = $6`,
       [card.resolvedPrompt, card.failedReason, card.estimatedTokensSaved, card.estimatedCostSaved, orgId, sessionId]
     );

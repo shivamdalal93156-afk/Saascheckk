@@ -4,10 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.use(requireAuth);
-
 // GET /api/usage - Fetch aggregated usage rows for the authenticated organization
-router.get('/usage', async (req, res) => {
+router.get('/usage', requireAuth, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {

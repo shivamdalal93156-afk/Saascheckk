@@ -82,9 +82,8 @@ graph TD
 To enable **Loop Resolution** (Plane 2's primary USP), we cannot treat prompts as isolated inputs. We group developer actions into cohesive development sessions.
 
 ### A. Context Sniffing
-The proxy automatically extracts metadata headers passed by advanced IDE extensions:
-* **`X-Session-ID`**: Explicitly set by custom IDE extensions.
-* **`X-Repository-URL` / `X-Project-Path`**: Captured to group prompts under the active codebase.
+Explicit session headers (such as `X-Session-ID` or `X-Repository-URL`) are NOT currently sent by default by either Claude Code or OpenCode. Therefore, we do not rely on custom headers for session identification.
+
 
 ### B. Time-Based Slide Window (Fallback)
 If no explicit session identifier is provided, the proxy groups logs under a dynamic session:
@@ -112,14 +111,47 @@ To route the official Anthropic Claude CLI tool through SaaSCheck:
 
 ---
 
-### B. OpenCode / Cline / Roo Code Configuration
-To configure VS Code extensions (e.g., Cline, Roo Code) to run through SaaSCheck:
+### B. OpenCode Configuration
+OpenCode uses a project-local or global JSON configuration file (`opencode.json` located at the project root or `~/.config/opencode/opencode.json`). 
 
-1. Open the Extension settings.
+To route OpenCode requests through SaaSCheck, configure the proxy settings in the JSON file and restart OpenCode to load the changes:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "saascheck": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "SaaSCheck Proxy",
+      "options": {
+        "baseURL": "http://localhost:5000/api/proxy/openai/v1",
+        "apiKey": "{env:SAASCHECK_API_KEY}"
+      },
+      "models": {
+        "gpt-4o": { "name": "GPT-4o" },
+        "claude-3-5-sonnet-20241022": { "name": "Claude 3.5 Sonnet" }
+      }
+    }
+  }
+}
+```
+
+Ensure the environment variable `SAASCHECK_API_KEY` is set in your environment before starting the agent:
+```bash
+export SAASCHECK_API_KEY="sk-sc-dev-xxxxxx"
+```
+
+---
+
+### C. Cline / Roo Code / Roo Clinic Configuration (Optional Extensions)
+To configure GUI-based coding extensions (e.g., Cline, Roo Code) to run through SaaSCheck:
+
+1. Open the Extension settings panel.
 2. Select **OpenAI Compatible** as the Provider.
 3. Set the **Base URL** (API URL) to:
    ```text
    http://localhost:5000/api/proxy/openai/v1
    ```
 4. Enter your custom virtual Developer API key generated from the SaaSCheck dashboard as the **API Key** (e.g., `sk-sc-dev-xxxxxx`).
-5. Choose your target model (e.g., `gpt-4o` or `claude-3-5-sonnet`).
+5. Choose your target model (e.g., `gpt-4o` or `claude-3-5-sonnet-20241022`).
+

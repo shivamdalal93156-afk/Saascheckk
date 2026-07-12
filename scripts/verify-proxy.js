@@ -334,6 +334,184 @@ async function main() {
     }
     console.log('[PASS] Client successfully received clean 200 response when database logging failed (strict fail-open verified)');
 
+    // ----------------------------------------------------
+    // TEST 5: Anthropic Non-Streaming Request
+    // ----------------------------------------------------
+    console.log('\n--- Test 5: Anthropic Non-Streaming Request ---');
+    mockUpstreamStatus = 200;
+    mockUpstreamIsStream = false;
+    mockUpstreamPayload = {
+      id: 'msg_01X12345',
+      type: 'message',
+      role: 'assistant',
+      content: [{
+        type: 'text',
+        text: 'Hello! I am a proxy Anthropic response.'
+      }],
+      model: 'claude-3-5-sonnet-20241022',
+      stop_reason: 'end_turn',
+      usage: {
+        input_tokens: 12,
+        output_tokens: 22
+      }
+    };
+
+    const res5 = await fetch(`${baseUrl}/api/proxy/anthropic/v1/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': testAnthropicKey,
+        'X-Project-Name': 'test-project-gamma'
+      },
+      body: JSON.stringify({
+        model: 'claude-3-5-sonnet-20241022',
+        messages: [{ role: 'user', content: 'Say hello.' }],
+        stream: false
+      })
+    });
+
+    if (res5.status !== 200) {
+      throw new Error(`Test 5 Failed: Expected status 200, got ${res5.status}`);
+    }
+    const json5 = await res5.json();
+    if (json5.content[0].text !== 'Hello! I am a proxy Anthropic response.') {
+      throw new Error(`Test 5 Failed: Unexpected content: ${JSON.stringify(json5)}`);
+    }
+    console.log('[PASS] Anthropic non-streaming endpoint returned correct response');
+
+    await new Promise(r => setTimeout(r, 200));
+
+    // Verify database log entry
+    const logRes5 = await pool.query(
+      `SELECT * FROM prompt_logs WHERE provider = 'anthropic' ORDER BY created_at DESC LIMIT 1`
+    );
+    if (logRes5.rows.length === 0) {
+      throw new Error('Test 5 Failed: No Anthropic prompt log entry created in database');
+    }
+    const log5 = logRes5.rows[0];
+    if (log5.model !== 'claude-3-5-sonnet-20241022' || BigInt(log5.input_tokens) !== 12n || BigInt(log5.output_tokens) !== 22n) {
+      throw new Error(`Test 5 Failed: Bad database prompt logs mapping: ${JSON.stringify(log5)}`);
+    }
+    const expectedAnthropicCost = calculateCost('claude-3-5-sonnet-20241022', 12, 22);
+    if (Number(log5.cost_usd) !== expectedAnthropicCost) {
+      throw new Error(`Test 5 Failed: Cost mismatch. Expected ${expectedAnthropicCost}, got ${log5.cost_usd}`);
+    }
+    console.log('[PASS] Anthropic prompt log database entry verified (cost, tokens, model mapping)');
+
+    // ----------------------------------------------------
+    // TEST 6: Anthropic Streaming Request (SSE)
+    // ----------------------------------------------------
+    console.log('\n--- Test 6: Anthropic Streaming Request ---');
+    mockUpstreamIsStream = true;
+    mockUpstreamChunks = [
+      'event: message_start\n',
+      'data: {"type":"message_start","message":{"id":"msg_01X","type":"message","role":"assistant","content":[],"model":"claude-3-5-sonnet-20241022","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":0}}}\n\n',
+      'event: content_block_start\n',
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+      'event: content_block_delta\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi "}}\n\n',
+      'event: content_block_delta\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"there!"}}\n\n',
+      'event: content_block_stop\n',
+      'data: {"type":"content_block_stop","index":0}\n\n',
+      'event: message_delta\n',
+      'data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":18}}\n\n',
+      'event: message_stop\n',
+      'data: {"type":"message_stop"}\n\n'
+    ];
+
+    const res6 = await fetch(`${baseUrl}/api/proxy/anthropic/v1/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': testAnthropicKey,
+        'X-Project-Name': 'test-project-gamma'
+      },
+      body: JSON.stringify({
+        model: 'claude-3-5-sonnet-20241022',
+        messages: [{ role: 'user', content: 'Stream message.' }],
+        stream: true
+      })
+    });
+
+    if (res6.status !== 200) {
+      throw new Error(`Test 6 Failed: Expected status 200, got ${res6.status}`);
+    }
+
+    const reader6 = res6.body.getReader();
+    const decoder6 = new TextDecoder();
+    let accumulatedText6 = '';
+    while (true) {
+      const { done, value } = await reader6.read();
+      if (done) break;
+      accumulatedText6 += decoder6.decode(value);
+    }
+
+    if (!accumulatedText6.includes('Hi ') || !accumulatedText6.includes('there!')) {
+      throw new Error(`Test 6 Failed: Received incomplete stream data: ${accumulatedText6}`);
+    }
+    console.log('[PASS] Anthropic streaming endpoint successfully piped downstream blocks');
+
+    await new Promise(r => setTimeout(r, 200));
+
+    const logRes6 = await pool.query(
+      `SELECT * FROM prompt_logs WHERE provider = 'anthropic' ORDER BY created_at DESC LIMIT 1`
+    );
+    const log6 = logRes6.rows[0];
+    if (log6.completion_text !== 'Hi there!') {
+      throw new Error(`Test 6 Failed: Incorrect aggregated completion text. Expected "Hi there!", got "${log6.completion_text}"`);
+    }
+    if (BigInt(log6.input_tokens) !== 10n || BigInt(log6.output_tokens) !== 18n) {
+      throw new Error(`Test 6 Failed: Bad stream tokens mapping: input=${log6.input_tokens}, output=${log6.output_tokens}`);
+    }
+    console.log('[PASS] Anthropic stream parser correctly aggregated completion text and token usage');
+
+    // ----------------------------------------------------
+    // TEST 7: Anthropic Fail-Open Logging Verification
+    // ----------------------------------------------------
+    console.log('\n--- Test 7: Anthropic Fail-Open Logging Verification ---');
+    
+    // Stub query function to fail on prompt_logs table insertion
+    pool.query = async (text, params) => {
+      if (text.includes('INSERT INTO prompt_logs')) {
+        throw new Error('DATABASE DISCONNECTED / SIMULATED CRITICAL EXCEPTION');
+      }
+      return originalQuery.call(pool, text, params);
+    };
+
+    mockUpstreamIsStream = false;
+    mockUpstreamPayload = {
+      id: 'msg_failopen',
+      model: 'claude-3-5-sonnet-20241022',
+      content: [{ type: 'text', text: 'I should reach the client even if logging fails.' }],
+      usage: { input_tokens: 0, output_tokens: 0 }
+    };
+
+    const res7 = await fetch(`${baseUrl}/api/proxy/anthropic/v1/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': testAnthropicKey,
+        'X-Project-Name': 'test-project-failopen'
+      },
+      body: JSON.stringify({
+        model: 'claude-3-5-sonnet-20241022',
+        messages: [{ role: 'user', content: 'Trigger logging failure.' }]
+      })
+    });
+
+    // Restore original pool query
+    pool.query = originalQuery;
+
+    if (res7.status !== 200) {
+      throw new Error(`Test 7 Failed: Express returned HTTP ${res7.status} when logging crashed. Expected HTTP 200.`);
+    }
+    const json7 = await res7.json();
+    if (json7.content[0].text !== 'I should reach the client even if logging fails.') {
+      throw new Error(`Test 7 Failed: Upstream payload content was corrupted/missing.`);
+    }
+    console.log('[PASS] Anthropic client successfully received clean 200 response when database logging failed (strict fail-open verified)');
+
   } catch (err) {
     console.error('\n[TEST FAILURE]:', err.message);
     testPassed = false;

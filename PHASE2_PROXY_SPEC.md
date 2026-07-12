@@ -91,7 +91,7 @@ If no explicit session identifier is provided, the proxy groups logs under a dyn
 * **Inactivity Timeout**: A session remains open until a gap of **30 minutes of inactivity** occurs, after which the next prompt initializes a new session.
 
 ### C. Loop Detection Trigger
-Once a session accumulates more than 3 prompts within 10 minutes with highly similar embeddings (cosine similarity > 0.88) or identical CLI command runs, the session is flagged as a **Stuck Loop**. This triggers the Stage 2 high-reasoning analyzer to generate a **Loop Resolution Suggestion**.
+For loop detection logic, window thresholds, and Jaccard similarity details, see the canonical definition in [PHASE2_LOOP_RESOLUTION_SPEC.md §1](file:///c:/Users/SHIVAM/Desktop/new_saascheck/PHASE2_LOOP_RESOLUTION_SPEC.md).
 
 ---
 

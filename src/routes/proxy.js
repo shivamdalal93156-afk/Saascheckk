@@ -75,6 +75,75 @@ export async function logRequestAsync({
         projectName
       ]
     );
+
+    // 1. Fetch recent prompts in the active session to perform loop detection
+    const sessionLogs = await query(
+      `SELECT id, prompt_text, created_at 
+       FROM prompt_logs 
+       WHERE session_id = $1 
+       ORDER BY created_at ASC`,
+      [sessionId]
+    );
+
+    // Import dynamically to avoid circular dependencies
+    const { detectLoop } = await import('../services/loopDetector.js');
+    const detection = detectLoop(sessionLogs.rows);
+
+    if (detection.isLoop) {
+      // Check if loop has already been flagged for this session
+      const existingRes = await query(
+        `SELECT id FROM loop_resolutions WHERE org_id = $1 AND session_id = $2`,
+        [orgId, sessionId]
+      );
+
+      if (existingRes.rows.length === 0) {
+        // Calculate loop token counts and wasted cost
+        const promptIds = detection.loopPrompts.map(p => p.id);
+        const statsRes = await query(
+          `SELECT SUM(input_tokens + output_tokens) as total_tokens, SUM(cost_usd) as total_cost 
+           FROM prompt_logs 
+           WHERE id = ANY($1)`,
+          [promptIds]
+        );
+        const totalWastedTokens = statsRes.rows[0]?.total_tokens || 0;
+        const totalWastedCost = statsRes.rows[0]?.total_cost || 0.0;
+
+        const loopDetails = {
+          prompt_ids: promptIds,
+          jaccard_scores: detection.jaccardScores,
+          flagged_at: new Date().toISOString()
+        };
+
+        // Insert pending resolution record
+        await query(
+          `INSERT INTO loop_resolutions (
+            org_id, session_id, developer_key_id, project_name, 
+            loop_details, estimated_tokens_saved, estimated_cost_saved, status
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+          ON CONFLICT (org_id, session_id) DO NOTHING`,
+          [
+            orgId,
+            sessionId,
+            developerKeyId,
+            projectName,
+            JSON.stringify(loopDetails),
+            Number(totalWastedTokens),
+            Number(totalWastedCost)
+          ]
+        );
+
+        // Async trigger suggestion generation out-of-band
+        const { generateLoopResolution } = await import('../services/suggestionGenerator.js');
+        generateLoopResolution(
+          orgId,
+          sessionId,
+          developerKeyId,
+          projectName,
+          provider,
+          detection.loopPrompts
+        ).catch(e => console.error('[Loop Resolution Trigger Error]:', e.message));
+      }
+    }
   } catch (err) {
     // Fail-open: Catch and log database errors to stderr without breaking the gateway flow
     console.error('[SaaSCheck Proxy Logging Error] Fail-open catch:', err.message);

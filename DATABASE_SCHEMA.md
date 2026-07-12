@@ -40,7 +40,7 @@
 - **Confirmed working:** Yes.
 
 ### `integrations`
-- **Added in:** Phase 1, migration `001_initial_schema.sql`
+- **Added in:** Phase 1, migration `001_initial_schema.sql` (Altered in Phase 2, `008_add_inference_key_to_integrations.sql`)
 - **Purpose:** Stores encrypted API keys for OpenAI and Anthropic integrations.
 - **Columns:**
   | Column | Type | Notes |
@@ -48,10 +48,13 @@
   | `id` | UUID | Primary key, default `gen_random_uuid()` |
   | `org_id` | UUID | Foreign key referencing `organizations(id)` |
   | `provider` | provider_enum | ENUM: `openai`, `anthropic`, `vercel`, `github`, `twilio`, `datadog`, or `mistral` |
-  | `encrypted_api_key` | TEXT | Encrypted key (format: `iv:tag:ciphertext` or compound JSON) |
+  | `encrypted_api_key` | TEXT | Encrypted key (format: `iv:tag:ciphertext` or compound JSON) used for cost/usage polling |
+  | `encrypted_inference_api_key` | TEXT | Encrypted key used for standard model inference operations |
   | `created_at` | TIMESTAMPTZ | Creation timestamp |
   | `updated_at` | TIMESTAMPTZ | Modification timestamp |
-- **Constraints:** Foreign Key to `organizations(id) ON DELETE CASCADE`.
+- **Constraints:**
+  - Foreign Key to `organizations(id) ON DELETE CASCADE`.
+  - Unique constraint `UNIQUE (org_id, provider)`.
 - **Confirmed working:** Yes.
 
 ---
@@ -134,6 +137,77 @@
 
 ---
 
+### `developer_keys`
+- **Added in:** Phase 2, migration `007_add_proxy_tables.sql`
+- **Purpose:** Stores API keys assigned to developers by organizations to route and authenticate LLM proxy traffic.
+- **Columns:**
+  | Column | Type | Notes |
+  |---|---|---|
+  | `id` | UUID | Primary key, default `gen_random_uuid()` |
+  | `org_id` | UUID | Foreign key referencing `organizations(id)` |
+  | `developer_name` | TEXT | Name of developer assigned to this key |
+  | `api_key` | TEXT | Unique API key used by the developer to authenticate at the proxy gateway |
+  | `created_at` | TIMESTAMPTZ | Creation timestamp |
+- **Constraints:**
+  - Foreign key to `organizations(id) ON DELETE CASCADE`.
+  - Unique constraint: `UNIQUE (api_key)`.
+- **Confirmed working:** Yes.
+
+---
+
+### `prompt_logs`
+- **Added in:** Phase 2, migration `007_add_proxy_tables.sql`
+- **Purpose:** Records asynchronous, out-of-band telemetry for intercepted API requests (prompts and completions) via the proxy.
+- **Columns:**
+  | Column | Type | Notes |
+  |---|---|---|
+  | `id` | UUID | Primary key, default `gen_random_uuid()` |
+  | `org_id` | UUID | Foreign key referencing `organizations(id)` |
+  | `developer_key_id` | UUID | Foreign key referencing `developer_keys(id)` |
+  | `session_id` | TEXT | Time-based sliding session identifier |
+  | `provider` | TEXT | Upstream LLM provider (`openai` or `anthropic`) |
+  | `model` | TEXT | Upstream model identifier |
+  | `prompt_text` | TEXT | Content of user prompt(s) |
+  | `completion_text` | TEXT | Assistant completion response |
+  | `input_tokens` | BIGINT | Input tokens consumed |
+  | `output_tokens` | BIGINT | Output tokens consumed |
+  | `cost_usd` | NUMERIC(10,6) | Billed cost in USD |
+  | `project_name` | TEXT | Associated project identifier |
+  | `created_at` | TIMESTAMPTZ | Capture timestamp |
+- **Constraints:**
+  - Foreign key to `organizations(id) ON DELETE CASCADE`.
+  - Foreign key to `developer_keys(id) ON DELETE CASCADE`.
+- **Confirmed working:** Yes.
+
+---
+
+### `loop_resolutions`
+- **Added in:** Phase 2, migration `009_create_loop_resolutions_table.sql`
+- **Purpose:** Tracks developer loops caught by local Jaccard analysis and diagnostic LLM suggestions.
+- **Columns:**
+  | Column | Type | Notes |
+  |---|---|---|
+  | `id` | UUID | Primary key, default `gen_random_uuid()` |
+  | `org_id` | UUID | Foreign key referencing `organizations(id)` |
+  | `session_id` | TEXT | Session identifier associated with loop |
+  | `developer_key_id` | UUID | Foreign key referencing `developer_keys(id)` |
+  | `project_name` | TEXT | Project identifier |
+  | `flagged_at` | TIMESTAMPTZ | Time loop was detected |
+  | `loop_details` | JSONB | Debug properties (timestamps, prompt Jaccard score arrays) |
+  | `resolved_prompt` | TEXT | Recommended alternative prompt |
+  | `failed_reason` | TEXT | Categorized error explanation |
+  | `estimated_tokens_saved`| BIGINT | Estimated total tokens saved by alternative |
+  | `estimated_cost_saved` | NUMERIC(10,6) | Wasted cost logged in loop |
+  | `status` | VARCHAR(25) | Trigger status: `pending`, `resolved`, `dismissed`, `failed_to_resolve` |
+  | `resolved_at` | TIMESTAMPTZ | Time suggestion was accepted/dismissed |
+- **Constraints:**
+  - Foreign key to `organizations(id) ON DELETE CASCADE`.
+  - Foreign key to `developer_keys(id) ON DELETE CASCADE`.
+  - Unique constraint: `UNIQUE (org_id, session_id)`.
+- **Confirmed working:** Yes.
+
+---
+
 ## Row Level Security (RLS) Policies
 Row Level Security is enabled across all organization-scoped tables to enforce multi-tenant isolation. To prevent policy recursion, the checks use `SECURITY DEFINER` database functions that query user membership bypassing policies.
 
@@ -154,6 +228,9 @@ Row Level Security is enabled across all organization-scoped tables to enforce m
 | `provider_usage` | `ALL` | Authenticated | `check_membership(org_id, auth.uid())` |
 | `infra_usage` | `ALL` | Authenticated | `check_membership(org_id, auth.uid())` |
 | `manual_spend` | `ALL` | Authenticated | `check_membership(org_id, auth.uid())` |
+| `developer_keys` | `ALL` | Authenticated | `check_membership(org_id, auth.uid())` |
+| `prompt_logs` | `ALL` | Authenticated | `check_membership(org_id, auth.uid())` |
+| `loop_resolutions` | `ALL` | Authenticated | `check_membership(org_id, auth.uid())` |
 
 ---
 

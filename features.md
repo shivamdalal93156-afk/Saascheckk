@@ -21,9 +21,7 @@ Pricing tiers map directly to these steps — see implementation.md section 4.
 - [ ] **Token/cost tracking** per employee and per project (existing feature set #1)
 - [ ] **Compressibility / waste score** per prompt — via LLMLingua-2, offline/async only, never rewrites live traffic
   - Report shows: tokens sent, estimated % compressible, estimated $ savings if optimized
-- [ ] **Loop detection** — flags "possible loop, needs review" (never "confirmed waste" until thresholds are tuned on real usage data)
-  - Signal 1: cosine similarity across consecutive prompts in a session (embeddings)
-  - Signal 2: end-of-session Haiku-tier classifier ("did this resolve, or retry without progress")
+- [ ] **Loop detection** — flags "possible loop, needs review". For algorithm definition, Jaccard thresholds, and windowing, see the canonical definition in [PHASE2_LOOP_RESOLUTION_SPEC.md §1](file:///c:/Users/SHIVAM/Desktop/new_saascheck/PHASE2_LOOP_RESOLUTION_SPEC.md).
 - [ ] **Cluster comparison (surfaced patterns, not verdicts in v1)** — task-similarity clustering via pgvector; show token spread within a cluster as "patterns for a human to interpret," NOT an automated "employee A wastes vs B" ranking until validated over months against real outcomes
 
 ## Layer 2 — Prescribe (paid tier, the actual product)

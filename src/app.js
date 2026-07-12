@@ -5,6 +5,7 @@ import integrationsRouter from './routes/integrations.js';
 import usageRouter from './routes/usage.js';
 import infraUsageRouter from './routes/infra-usage.js';
 import manualSpendRouter from './routes/manual-spend.js';
+import proxyRouter from './routes/proxy.js';
 
 dotenv.config();
 
@@ -26,7 +27,7 @@ app.use((req, res, next) => {
     }
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Project-Name,X-Project-Path,X-Api-Key');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(200);
   }
@@ -39,6 +40,7 @@ app.use('/api', integrationsRouter);
 app.use('/api', usageRouter);
 app.use('/api', infraUsageRouter);
 app.use('/api', manualSpendRouter);
+app.use('/api', proxyRouter);
 
 // Basic Health Check Route
 app.get('/health', (req, res) => {

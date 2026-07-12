@@ -73,7 +73,13 @@ Order: Vercel → GitHub → Twilio → Datadog → Stripe → Cursor Business/E
 - [ ] **Phase exit criteria:** dashboard is something Hero would actually show a pilot client
 
 ## Phase 5 — Plane 2 (prompt capture, efficiency features)
-**Status: BLOCKED — gated on customer validation, not a build task yet**
+**Status: IN PROGRESS (Proxy Gateway Structurally Complete)**
+
+- [x] Create database migration `007_add_proxy_tables.sql` setting up tables `developer_keys` and `prompt_logs` with RLS
+- [x] Build proxy gateway router (`src/routes/proxy.js`) exposing `/api/proxy/openai/v1/chat/completions` and `/api/proxy/anthropic/v1/messages`
+- [x] Implement time-based session grouping (developer_id + project_name, 30-min window)
+- [x] Enforce fail-open out-of-band logging flow
+- [x] Verify gateway E2E integration, streaming aggregation, session timeouts, and database failures fail-open behavior (`scripts/verify-proxy.js`)
+- [ ] **LIVE_VERIFIED: false** — The proxy gateway is structurally complete and passes 7/7 integration test suite verification, but it has **not yet been tested** against a real Claude Code or OpenCode session pointed at the actual running proxy. (Passes local tests but not yet proven working under live coding tools traffic).
 - [ ] Customer interviews completed (see implementation.md section 6 open questions)
 - [ ] Demand confirmed specifically for Layer 2 (prescriptive/loop-resolution), not just Layer 1 spend visibility
-- [ ] Only once both above are checked does this phase get its own exact-spec prompts written

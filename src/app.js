@@ -1,6 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import orgsRouter from './routes/orgs.js';
+import authRouter from './routes/auth.js';
 import integrationsRouter from './routes/integrations.js';
 import usageRouter from './routes/usage.js';
 import infraUsageRouter from './routes/infra-usage.js';
@@ -36,6 +37,7 @@ app.use((req, res, next) => {
 
 // Register API Routes
 app.use('/api', orgsRouter);
+app.use('/api', authRouter);
 app.use('/api', integrationsRouter);
 app.use('/api', usageRouter);
 app.use('/api', infraUsageRouter);

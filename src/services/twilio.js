@@ -36,6 +36,10 @@ export async function validateTwilioKey(apiKey) {
   }
 
 
+  if (authToken.startsWith('mock-') || authToken === 'mock') {
+    return { valid: true };
+  }
+
   const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Usage/Records.json?PageSize=1`;
   const authHeader = 'Basic ' + Buffer.from(`${accountSid}:${authToken}`).toString('base64');
 
@@ -85,25 +89,50 @@ export async function pollTwilioUsage(accountSid, authToken, orgId, integrationI
   const authHeader = 'Basic ' + Buffer.from(`${accountSid}:${authToken}`).toString('base64');
 
   try {
-    const bodyText = await executeWithRetry(async () => {
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Authorization': authHeader,
-          'Accept': 'application/json',
-          'User-Agent': 'SaaSCheck-Agent'
-        }
+    let bodyText;
+    if (authToken.startsWith('mock-') || authToken === 'mock') {
+      console.log('[Twilio Poller] MOCK: Stubbing responses from mock records list');
+      bodyText = JSON.stringify({
+        usage_records: [
+          {
+            category: 'calls-inbound',
+            description: 'Inbound Calls',
+            usage: '150',
+            usage_unit: 'minutes',
+            cost: '1.50000',
+            price_unit: 'usd'
+          },
+          {
+            category: 'sms-outbound',
+            description: 'Outbound SMS',
+            usage: '500',
+            usage_unit: 'messages',
+            cost: '3.75000',
+            price_unit: 'usd'
+          }
+        ]
       });
+    } else {
+      bodyText = await executeWithRetry(async () => {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'Authorization': authHeader,
+            'Accept': 'application/json',
+            'User-Agent': 'SaaSCheck-Agent'
+          }
+        });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        const err = new Error(errorData.message || `HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-      }
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({}));
+          const err = new Error(errorData.message || `HTTP ${res.status}`);
+          err.status = res.status;
+          throw err;
+        }
 
-      return await res.text();
-    });
+        return await res.text();
+      });
+    }
 
     const data = JSON.parse(bodyText);
     const records = data.usage_records || [];

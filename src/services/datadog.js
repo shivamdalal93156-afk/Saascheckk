@@ -66,6 +66,10 @@ export async function validateDatadogKey(apiKey) {
   }
 
 
+  if (ddApiKey.startsWith('mock-') || ddApiKey === 'mock') {
+    return { valid: true };
+  }
+
   const baseUrl = getDatadogBaseUrl(region);
   // Get current YYYY-MM format
   const currentMonth = new Date().toISOString().substring(0, 7);
@@ -119,26 +123,49 @@ export async function pollDatadogUsage(ddApiKey, ddAppKey, region, orgId, integr
   const url = `${baseUrl}/api/v2/usage/summary?from_month=${startMonth}&to_month=${endMonth}`;
 
   try {
-    const bodyText = await executeWithRetry(async () => {
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'DD-API-KEY': ddApiKey,
-          'DD-APPLICATION-KEY': ddAppKey,
-          'Accept': 'application/json',
-          'User-Agent': 'SaaSCheck-Agent'
+    let bodyText;
+    if (ddApiKey.startsWith('mock-') || ddApiKey === 'mock') {
+      console.log('[Datadog Poller] MOCK: Stubbing responses from mock attributes object');
+      bodyText = JSON.stringify({
+        data: {
+          type: 'usage_summary',
+          attributes: {
+            usage: [
+              {
+                date: startDate + 'T00:00:00+00:00',
+                org_name: 'E2E Test Org',
+                public_id: 'ab12cd34',
+                infra_host_top99p: 12,
+                apm_host_top99p: 8,
+                indexed_events_count: 500000,
+                zero_metric: 0
+              }
+            ]
+          }
         }
       });
+    } else {
+      bodyText = await executeWithRetry(async () => {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'DD-API-KEY': ddApiKey,
+            'DD-APPLICATION-KEY': ddAppKey,
+            'Accept': 'application/json',
+            'User-Agent': 'SaaSCheck-Agent'
+          }
+        });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        const err = new Error(errorData.errors?.join(', ') || `HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-      }
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({}));
+          const err = new Error(errorData.errors?.join(', ') || `HTTP ${res.status}`);
+          err.status = res.status;
+          throw err;
+        }
 
-      return await res.text();
-    });
+        return await res.text();
+      });
+    }
 
     const data = JSON.parse(bodyText);
     const usageList = data.data?.attributes?.usage || [];

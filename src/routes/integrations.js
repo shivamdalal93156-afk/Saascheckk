@@ -8,16 +8,17 @@ import { validateGitHubKey, pollGitHubUsage } from '../services/github.js';
 import { validateTwilioKey, pollTwilioUsage } from '../services/twilio.js';
 import { validateDatadogKey, pollDatadogUsage } from '../services/datadog.js';
 import { validateMistralKey, pollMistralUsage } from '../services/mistral.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// POST /api/integrations - Validate key live and save
-router.post('/integrations', async (req, res) => {
-  const { org_id, provider, api_key, team_id, github_org } = req.body;
+router.use(requireAuth);
 
-  if (!org_id) {
-    return res.status(400).json({ error: 'org_id is required.' });
-  }
+// POST /api/integrations - Validate key live and save for the authenticated organization
+router.post('/integrations', async (req, res) => {
+  const { provider, api_key, team_id, github_org } = req.body;
+  const org_id = req.user.orgId;
+
   const validProviders = ['openai', 'anthropic', 'vercel', 'github', 'twilio', 'datadog', 'mistral'];
   if (!provider || !validProviders.includes(provider)) {
     return res.status(400).json({ error: `Provider must be one of: ${validProviders.join(', ')}.` });
@@ -41,12 +42,6 @@ router.post('/integrations', async (req, res) => {
   }
 
   try {
-    // 1. Verify organization exists
-    const orgRes = await query('SELECT id FROM organizations WHERE id = $1', [org_id]);
-    if (orgRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Organization not found.' });
-    }
-
     // 2. Prepare credential payloads based on provider
     let credentialPayload = api_key;
     if (provider === 'vercel') {
@@ -102,13 +97,9 @@ router.post('/integrations', async (req, res) => {
   }
 });
 
-// GET /api/integrations - List integrations for an organization (excluding key)
+// GET /api/integrations - List integrations for the authenticated organization (excluding key)
 router.get('/integrations', async (req, res) => {
-  const { org_id } = req.query;
-
-  if (!org_id) {
-    return res.status(400).json({ error: 'org_id parameter is required.' });
-  }
+  const org_id = req.user.orgId;
 
   try {
     const dbRes = await query(
@@ -125,10 +116,11 @@ router.get('/integrations', async (req, res) => {
   }
 });
 
-// POST /api/integrations/:id/poll - Trigger a live poll
+// POST /api/integrations/:id/poll - Trigger a live poll for the authenticated organization
 router.post('/integrations/:id/poll', async (req, res) => {
   const { id } = req.params;
   const { start_date, end_date } = req.query;
+  const org_id = req.user.orgId;
 
   // Resolve target date range (default to last 30 days)
   let resolvedStartDate = start_date;
@@ -146,8 +138,8 @@ router.post('/integrations/:id/poll', async (req, res) => {
   try {
     // 1. Fetch integration details
     const integrationRes = await query(
-      'SELECT id, org_id, provider, encrypted_api_key FROM integrations WHERE id = $1',
-      [id]
+      'SELECT id, org_id, provider, encrypted_api_key FROM integrations WHERE id = $1 AND org_id = $2',
+      [id, org_id]
     );
 
     if (integrationRes.rows.length === 0) {

@@ -1,15 +1,14 @@
 import express from 'express';
 import { query } from '../config/db.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// GET /api/usage?org_id=... - Fetch aggregated usage rows for an organization
-router.get('/usage', async (req, res) => {
-  const { org_id } = req.query;
+router.use(requireAuth);
 
-  if (!org_id) {
-    return res.status(400).json({ error: 'org_id parameter is required.' });
-  }
+// GET /api/usage - Fetch aggregated usage rows for the authenticated organization
+router.get('/usage', async (req, res) => {
+  const org_id = req.user.orgId;
 
   try {
     const dbRes = await query(

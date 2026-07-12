@@ -5,23 +5,36 @@ async function main() {
 
   const baseUrl = 'http://localhost:5000';
   let orgId = '';
+  let token = '';
   let testPassed = true;
 
   try {
-    // 1. Create Organization
-    console.log('Step 1: Creating E2E Test Organization...');
-    const orgRes = await fetch(`${baseUrl}/api/organizations`, {
+    // 1. Signup user (which automatically creates the org)
+    console.log('Step 1: Signing up E2E Test User & Organization...');
+    const signupRes = await fetch(`${baseUrl}/api/auth/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'API Connectors E2E Org' })
+      body: JSON.stringify({
+        email: `e2e-connectors-${Date.now()}@example.com`,
+        password: 'password123',
+        org_name: 'API Connectors E2E Org'
+      })
     });
     
-    if (!orgRes.ok) {
-      throw new Error(`Failed to create org: ${orgRes.statusText}`);
+    if (!signupRes.ok) {
+      const err = await signupRes.json();
+      throw new Error(`Failed to sign up: ${err.error || signupRes.statusText}`);
     }
-    const orgData = await orgRes.json();
-    orgId = orgData.id;
-    console.log(`Successfully created Organization with ID: ${orgId}\n`);
+    const signupData = await signupRes.json();
+    token = signupData.token;
+    orgId = signupData.orgId;
+    console.log(`Successfully created Organization with ID: ${orgId}`);
+    console.log(`Issued E2E Auth Token: ${token.substring(0, 15)}...\n`);
+
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    };
 
     const assert = (caseNum, description, condition) => {
       if (condition) {
@@ -36,9 +49,8 @@ async function main() {
     console.log('Step 2: Connecting Vercel Integration (Mock)...');
     const vercelRes = await fetch(`${baseUrl}/api/integrations`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
-        org_id: orgId,
         provider: 'vercel',
         api_key: 'mock-vercel-token',
         team_id: 'team_mock_vercel'
@@ -55,7 +67,8 @@ async function main() {
 
     console.log('Polling Vercel Integration...');
     const vercelPollRes = await fetch(`${baseUrl}/api/integrations/${vercelIntId}/poll?start_date=2026-07-01&end_date=2026-07-01`, {
-      method: 'POST'
+      method: 'POST',
+      headers: authHeaders
     });
     if (!vercelPollRes.ok) {
       const err = await vercelPollRes.json();
@@ -68,9 +81,8 @@ async function main() {
     console.log('\nStep 3: Connecting Datadog Integration (Mixed)...');
     const datadogRes = await fetch(`${baseUrl}/api/integrations`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
-        org_id: orgId,
         provider: 'datadog',
         api_key: 'mock-datadog-app-key',
         datadog_api_key: 'mock-datadog-api-key',
@@ -88,7 +100,8 @@ async function main() {
 
     console.log('Polling Datadog Integration...');
     const datadogPollRes = await fetch(`${baseUrl}/api/integrations/${datadogIntId}/poll?start_date=2026-07-11&end_date=2026-07-11`, {
-      method: 'POST'
+      method: 'POST',
+      headers: authHeaders
     });
     if (!datadogPollRes.ok) {
       const err = await datadogPollRes.json();
@@ -101,9 +114,8 @@ async function main() {
     console.log('\nStep 4: Connecting Twilio Integration (Live)...');
     const twilioRes = await fetch(`${baseUrl}/api/integrations`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
-        org_id: orgId,
         provider: 'twilio',
         api_key: 'mock-twilio-auth-token',
         twilio_sid: 'ACmock_twilio_account_sid'
@@ -120,7 +132,8 @@ async function main() {
 
     console.log('Polling Twilio Integration...');
     const twilioPollRes = await fetch(`${baseUrl}/api/integrations/${twilioIntId}/poll?start_date=2026-07-01&end_date=2026-07-01`, {
-      method: 'POST'
+      method: 'POST',
+      headers: authHeaders
     });
     if (!twilioPollRes.ok) {
       const err = await twilioPollRes.json();
@@ -133,9 +146,8 @@ async function main() {
     console.log('\nStep 5: Testing Mistral Connection (Blocked)...');
     const mistralRes = await fetch(`${baseUrl}/api/integrations`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
-        org_id: orgId,
         provider: 'mistral',
         api_key: 'real-style-mistral-api-key'
       })
@@ -148,7 +160,10 @@ async function main() {
 
     // 6. Verify GET /api/infra-usage
     console.log('\nStep 6: Verifying GET /api/infra-usage endpoint response...');
-    const infraGetRes = await fetch(`${baseUrl}/api/infra-usage?org_id=${orgId}`);
+    const infraGetRes = await fetch(`${baseUrl}/api/infra-usage`, {
+      method: 'GET',
+      headers: authHeaders
+    });
     if (!infraGetRes.ok) {
       throw new Error(`Failed to retrieve infra usage: ${infraGetRes.statusText}`);
     }

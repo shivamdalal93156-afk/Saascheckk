@@ -1,15 +1,16 @@
 import express from 'express';
 import { query } from '../config/db.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// POST /api/manual-spend - Insert or update manual spend tracking record
-router.post('/manual-spend', async (req, res) => {
-  const { org_id, provider, date_bucket, cost_usd, quantity, unit, description } = req.body;
+router.use(requireAuth);
 
-  if (!org_id) {
-    return res.status(400).json({ error: 'org_id is required.' });
-  }
+// POST /api/manual-spend - Insert or update manual spend tracking record for the authenticated organization
+router.post('/manual-spend', async (req, res) => {
+  const { provider, date_bucket, cost_usd, quantity, unit, description } = req.body;
+  const org_id = req.user.orgId;
+
   if (!provider) {
     return res.status(400).json({ error: 'provider is required.' });
   }
@@ -43,13 +44,9 @@ router.post('/manual-spend', async (req, res) => {
   }
 });
 
-// GET /api/manual-spend?org_id=... - List manual spend records for organization
+// GET /api/manual-spend - List manual spend records for the authenticated organization
 router.get('/manual-spend', async (req, res) => {
-  const { org_id } = req.query;
-
-  if (!org_id) {
-    return res.status(400).json({ error: 'org_id is required.' });
-  }
+  const org_id = req.user.orgId;
 
   try {
     const dbRes = await query(
@@ -75,14 +72,15 @@ router.get('/manual-spend', async (req, res) => {
   }
 });
 
-// DELETE /api/manual-spend/:id - Delete a manual spend record
+// DELETE /api/manual-spend/:id - Delete a manual spend record for the authenticated organization
 router.delete('/manual-spend/:id', async (req, res) => {
   const { id } = req.params;
+  const org_id = req.user.orgId;
 
   try {
     const deleteRes = await query(
-      'DELETE FROM manual_spend WHERE id = $1 RETURNING id',
-      [id]
+      'DELETE FROM manual_spend WHERE id = $1 AND org_id = $2 RETURNING id',
+      [id, org_id]
     );
 
     if (deleteRes.rows.length === 0) {

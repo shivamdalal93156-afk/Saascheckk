@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* Base styles / Custom styling properties if any */
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #030712; /* Tailwind gray-950 default */
+  color: #f3f4f6; /* Tailwind gray-100 default */
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}

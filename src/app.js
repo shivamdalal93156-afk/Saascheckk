@@ -1,0 +1,61 @@
+import express from 'express';
+import dotenv from 'dotenv';
+import orgsRouter from './routes/orgs.js';
+import integrationsRouter from './routes/integrations.js';
+import usageRouter from './routes/usage.js';
+import infraUsageRouter from './routes/infra-usage.js';
+import manualSpendRouter from './routes/manual-spend.js';
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(express.json());
+
+// Dynamic CORS Middleware
+app.use((req, res, next) => {
+  const allowed = process.env.ALLOWED_ORIGINS;
+  const origin = req.headers.origin;
+  if (!allowed || allowed === '*') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else {
+    const allowedOrigins = allowed.split(',').map(o => o.trim());
+    if (allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(200);
+  }
+  next();
+});
+
+// Register API Routes
+app.use('/api', orgsRouter);
+app.use('/api', integrationsRouter);
+app.use('/api', usageRouter);
+app.use('/api', infraUsageRouter);
+app.use('/api', manualSpendRouter);
+
+// Basic Health Check Route
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', time: new Date() });
+});
+
+// Global Error Handler
+app.use((err, req, res, next) => {
+  console.error('[Unhandled Error]:', err.stack);
+  res.status(500).json({ error: 'Internal server error.' });
+});
+
+// Start Server if not imported by test suites
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`[SaaSCheck Backend] Server is running on port ${PORT}`);
+  });
+}
+
+export default app;

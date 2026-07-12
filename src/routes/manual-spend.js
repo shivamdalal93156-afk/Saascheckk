@@ -1,0 +1,99 @@
+import express from 'express';
+import { query } from '../config/db.js';
+
+const router = express.Router();
+
+// POST /api/manual-spend - Insert or update manual spend tracking record
+router.post('/manual-spend', async (req, res) => {
+  const { org_id, provider, date_bucket, cost_usd, quantity, unit, description } = req.body;
+
+  if (!org_id) {
+    return res.status(400).json({ error: 'org_id is required.' });
+  }
+  if (!provider) {
+    return res.status(400).json({ error: 'provider is required.' });
+  }
+  if (!date_bucket) {
+    return res.status(400).json({ error: 'date_bucket (YYYY-MM-DD) is required.' });
+  }
+
+  const cost = Number(cost_usd || 0);
+  const qty = Number(quantity || 0);
+
+  try {
+    const dbRes = await query(
+      `INSERT INTO manual_spend (
+         org_id, provider, date_bucket, cost_usd, quantity, unit, description
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (org_id, provider, date_bucket)
+       DO UPDATE SET
+         cost_usd = EXCLUDED.cost_usd,
+         quantity = EXCLUDED.quantity,
+         unit = EXCLUDED.unit,
+         description = EXCLUDED.description
+       RETURNING id, org_id, provider, date_bucket::text, cost_usd::numeric, quantity::numeric, unit, description`,
+      [org_id, provider.toLowerCase().trim(), date_bucket, cost, qty, unit || 'units', description || '']
+    );
+
+    return res.status(201).json(dbRes.rows[0]);
+  } catch (err) {
+    console.error('Error inserting manual spend:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/manual-spend?org_id=... - List manual spend records for organization
+router.get('/manual-spend', async (req, res) => {
+  const { org_id } = req.query;
+
+  if (!org_id) {
+    return res.status(400).json({ error: 'org_id is required.' });
+  }
+
+  try {
+    const dbRes = await query(
+      `SELECT 
+         id,
+         provider,
+         date_bucket::text as date_bucket,
+         cost_usd::numeric as cost_usd,
+         quantity::numeric as quantity,
+         unit,
+         description,
+         created_at
+       FROM manual_spend
+       WHERE org_id = $1
+       ORDER BY date_bucket DESC, provider ASC`,
+      [org_id]
+    );
+
+    return res.json(dbRes.rows);
+  } catch (err) {
+    console.error('Error fetching manual spend data:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// DELETE /api/manual-spend/:id - Delete a manual spend record
+router.delete('/manual-spend/:id', async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const deleteRes = await query(
+      'DELETE FROM manual_spend WHERE id = $1 RETURNING id',
+      [id]
+    );
+
+    if (deleteRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Manual spend record not found.' });
+    }
+
+    return res.json({ success: true, id: deleteRes.rows[0].id });
+  } catch (err) {
+    console.error('Error deleting manual spend:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+export default router;

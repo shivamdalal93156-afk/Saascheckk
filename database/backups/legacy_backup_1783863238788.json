@@ -1,0 +1,214 @@
+{
+  "alert_events": [],
+  "alert_rules": [
+    {
+      "id": "49c85764-6e6e-4c14-83da-75968199676b",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "assigned_user_id": null,
+      "threshold_usd": "20.00",
+      "spike_sensitivity_pct": "0.00",
+      "type": "threshold",
+      "active": true
+    }
+  ],
+  "employees": [
+    {
+      "id": "b6c85384-cdee-4c62-97c5-4b6029e7e639",
+      "team_id": "3033c94c-a354-4d03-8ca7-c3a1099bb88f",
+      "name": "Johnathan Doe",
+      "email": "john@alpha.com",
+      "role": "Developer",
+      "title": "Staff Engineer",
+      "phone": "123456",
+      "department": "Engineering",
+      "created_at": "2026-07-05T19:53:15.422Z"
+    },
+    {
+      "id": "6b0dc4e2-a65a-497d-8cb5-29f8df44cdbc",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "name": "Shiva Lord",
+      "email": "shivamnoob66@gmail.com",
+      "role": null,
+      "title": null,
+      "phone": null,
+      "department": null,
+      "created_at": "2026-07-05T19:57:41.037Z"
+    },
+    {
+      "id": "4c9114c4-8262-4faf-8b16-f6f48b40ec59",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "name": "hitu",
+      "email": null,
+      "role": "market",
+      "title": null,
+      "phone": null,
+      "department": null,
+      "created_at": "2026-07-06T07:53:16.830Z"
+    }
+  ],
+  "org_members": [
+    {
+      "id": "7fdd83f6-d5ee-420c-bc6d-588d147b0081",
+      "org_id": "49606885-1627-4e16-ae37-ec986ea0ae5b",
+      "user_id": "d20e1075-25ef-4bbc-bff8-3af754cd7cf4",
+      "role": "owner"
+    }
+  ],
+  "subscriptions": [
+    {
+      "id": "e3302a7a-ed3e-419d-ada4-d0e76c514c5d",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "owner_user_id": null,
+      "tool_name": "Trello",
+      "monthly_cost_usd": "20.00",
+      "billing_cycle": "monthly",
+      "notes": null,
+      "created_at": "2026-07-06T08:09:26.145Z",
+      "updated_at": "2026-07-06T08:09:26.145Z"
+    }
+  ],
+  "teams": [
+    {
+      "id": "7d1c4bc5-218e-4c8c-b60c-28b4f800692b",
+      "org_id": "30497b51-4022-4522-b6f6-3caa4976e048",
+      "owner_user_id": null,
+      "name": "Main Team",
+      "created_at": "2026-07-05T09:00:55.043Z"
+    },
+    {
+      "id": "bd2ecc43-6a0b-4eba-a184-a7a47072a321",
+      "org_id": null,
+      "owner_user_id": "3c84b0bd-6cc6-43aa-84c6-f3146d244e46",
+      "name": "shivam pro's Team",
+      "created_at": "2026-07-05T15:39:30.344Z"
+    },
+    {
+      "id": "b3c8974b-d61c-4223-bb3c-f9bcce6d21e5",
+      "org_id": "49606885-1627-4e16-ae37-ec986ea0ae5b",
+      "owner_user_id": null,
+      "name": "Main Team",
+      "created_at": "2026-07-05T19:50:48.998Z"
+    },
+    {
+      "id": "3033c94c-a354-4d03-8ca7-c3a1099bb88f",
+      "org_id": null,
+      "owner_user_id": "d20e1075-25ef-4bbc-bff8-3af754cd7cf4",
+      "name": "Alpha Team",
+      "created_at": "2026-07-05T19:51:46.442Z"
+    },
+    {
+      "id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "org_id": null,
+      "owner_user_id": "3c84b0bd-6cc6-43aa-84c6-f3146d244e46",
+      "name": "hack",
+      "created_at": "2026-07-05T19:57:27.072Z"
+    },
+    {
+      "id": "38485b90-fb4d-43ed-9be2-12e79c7ca834",
+      "org_id": null,
+      "owner_user_id": "d20e1075-25ef-4bbc-bff8-3af754cd7cf4",
+      "name": "hack",
+      "created_at": "2026-07-06T08:20:04.238Z"
+    },
+    {
+      "id": "0d7213cf-1ce4-41d1-a535-13bcd4d8e5a5",
+      "org_id": null,
+      "owner_user_id": "5d422c38-a3da-4220-ae5f-6f03926d721c",
+      "name": "Mock User's Team",
+      "created_at": "2026-07-06T09:08:22.252Z"
+    }
+  ],
+  "usage_records": [
+    {
+      "id": "b5b2df7a-3a95-49b2-b702-88c6fb801787",
+      "integration_id": "e0b90818-e68b-4e74-aa63-aae283a189e2",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "assigned_user_id": null,
+      "provider": "openrouter",
+      "model": "key_usage",
+      "date": "2026-07-04T18:30:00.000Z",
+      "tokens_in": "0",
+      "tokens_out": "0",
+      "cost_usd": "0.000000",
+      "synced_at": "2026-07-05T22:16:06.074Z"
+    },
+    {
+      "id": "1b19e61e-396f-4d69-9f40-f4af4e42e3e9",
+      "integration_id": "e0b90818-e68b-4e74-aa63-aae283a189e2",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "assigned_user_id": null,
+      "provider": "openrouter",
+      "model": "key_usage",
+      "date": "2026-07-05T18:30:00.000Z",
+      "tokens_in": "0",
+      "tokens_out": "0",
+      "cost_usd": "0.000000",
+      "synced_at": "2026-07-06T18:30:01.948Z"
+    },
+    {
+      "id": "de36a6f4-f096-4e82-928b-90317945d565",
+      "integration_id": "e0b90818-e68b-4e74-aa63-aae283a189e2",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "assigned_user_id": null,
+      "provider": "openrouter",
+      "model": "key_usage",
+      "date": "2026-07-06T18:30:00.000Z",
+      "tokens_in": "0",
+      "tokens_out": "0",
+      "cost_usd": "0.000000",
+      "synced_at": "2026-07-07T08:42:00.358Z"
+    },
+    {
+      "id": "9158047d-2d01-43eb-9289-9340c87fb8c2",
+      "integration_id": "edf5cd92-e33b-469d-8e5d-ea937e154937",
+      "team_id": "0d7213cf-1ce4-41d1-a535-13bcd4d8e5a5",
+      "assigned_user_id": null,
+      "provider": "google",
+      "model": "manual",
+      "date": "2026-06-30T18:30:00.000Z",
+      "tokens_in": "0",
+      "tokens_out": "0",
+      "cost_usd": "45.000000",
+      "synced_at": "2026-07-06T09:10:12.929Z"
+    },
+    {
+      "id": "06ee843b-9b3f-4cd8-8267-79b79a733719",
+      "integration_id": "e0b90818-e68b-4e74-aa63-aae283a189e2",
+      "team_id": "85d12617-e202-4f53-aa45-0fe827bb5abb",
+      "assigned_user_id": null,
+      "provider": "openrouter",
+      "model": "key_usage",
+      "date": "2026-07-09T18:30:00.000Z",
+      "tokens_in": "0",
+      "tokens_out": "0",
+      "cost_usd": "0.000000",
+      "synced_at": "2026-07-10T16:54:01.369Z"
+    }
+  ],
+  "users": [
+    {
+      "id": "3c84b0bd-6cc6-43aa-84c6-f3146d244e46",
+      "google_id": "101375705791018140826",
+      "email": "shivamnoob66@gmail.com",
+      "name": "shivam pro",
+      "created_at": "2026-07-05T15:39:15.900Z",
+      "onboarding_completed": true
+    },
+    {
+      "id": "d20e1075-25ef-4bbc-bff8-3af754cd7cf4",
+      "google_id": "106309410065629786411",
+      "email": "shivamdalal93156@gmail.com",
+      "name": "Shivam",
+      "created_at": "2026-07-05T19:42:42.857Z",
+      "onboarding_completed": true
+    },
+    {
+      "id": "5d422c38-a3da-4220-ae5f-6f03926d721c",
+      "google_id": "mock_google_id_12345",
+      "email": "mockuser@saascheck.com",
+      "name": "Mock User",
+      "created_at": "2026-07-05T14:26:41.423Z",
+      "onboarding_completed": true
+    }
+  ]
+}

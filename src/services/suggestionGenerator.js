@@ -117,6 +117,29 @@ Format: Output ONLY raw JSON matching this schema, no markdown wrappers:
       const data = await response.json();
       responseText = data.choices?.[0]?.message?.content || '';
 
+    } else if (provider === 'deepseek') {
+      const response = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${realApiKey}`
+        },
+        body: JSON.stringify({
+          model: 'deepseek-v4-flash',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessageContent }
+          ],
+          temperature: 0.1
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`DeepSeek API returned HTTP ${response.status}: ${await response.text()}`);
+      }
+      const data = await response.json();
+      responseText = data.choices?.[0]?.message?.content || '';
+
     } else if (provider === 'anthropic') {
       const response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',

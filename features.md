@@ -18,17 +18,17 @@
 Pricing tiers map directly to these steps — see implementation.md section 4.
 
 ## Layer 1 — Diagnose (free-tier hook, low risk, ship first)
-- [ ] **Token/cost tracking** per employee and per project (existing feature set #1)
+- [x] **Token/cost tracking** per employee and per project (existing feature set #1)
 - [ ] **Compressibility / waste score** per prompt — via LLMLingua-2, offline/async only, never rewrites live traffic
   - Report shows: tokens sent, estimated % compressible, estimated $ savings if optimized
-- [ ] **Loop detection** — flags "possible loop, needs review". For algorithm definition, Jaccard thresholds, and windowing, see the canonical definition in [PHASE2_LOOP_RESOLUTION_SPEC.md §1](file:///c:/Users/SHIVAM/Desktop/new_saascheck/PHASE2_LOOP_RESOLUTION_SPEC.md).
+- [x] **Loop detection** — flags "possible loop, needs review". For algorithm definition, Jaccard thresholds, and windowing, see the canonical definition in [PHASE2_LOOP_RESOLUTION_SPEC.md §1](file:///c:/Users/SHIVAM/Desktop/new_saascheck/PHASE2_LOOP_RESOLUTION_SPEC.md).
 - [ ] **Cluster comparison (surfaced patterns, not verdicts in v1)** — task-similarity clustering via pgvector; show token spread within a cluster as "patterns for a human to interpret," NOT an automated "employee A wastes vs B" ranking until validated over months against real outcomes
 
 ## Layer 2 — Prescribe (paid tier, the actual product)
 - [ ] **Concrete prompt rewrite suggestion** — human-readable, copy-pasteable replacement prompt (Haiku-tier call, only on flagged outliers, deduped per cluster — not per raw prompt instance)
 - [ ] **Model-swap recommendation** — pairs with waste report: "ran on Model X, last N similar tasks met quality bar on cheaper Model Y — swap and save $Z/mo" (existing feature set #3)
 - [ ] **Prompt playbook library** — best-performing prompt per recurring task cluster saved as a shared team template; grows over time into client-specific institutional knowledge (this is the retention/switching-cost feature — don't deprioritize it)
-- [ ] **★ Loop resolution suggestion — MAIN USP, previously missing from this doc.** When a loop is detected (Layer 1 signal), feed the ENTIRE failed session transcript (not just one prompt) to a stronger model. Output required: (a) the single ideal prompt that would've gotten the same answer in message 1, (b) a one-line reason the original attempts failed (vague instruction / missing context / wrong framing / etc — whatever it actually was), (c) estimated messages/tokens/time saved. Shown as a before/after card: "Session on [date], 8 messages, 45 min → could've been 1 message. Here's the prompt." This is proof using the client's own failed conversation as evidence — stronger than any waste-percentage number, and hard for competitors to copy since it needs full transcript capture.
+- [x] **★ Loop resolution suggestion — MAIN USP, previously missing from this doc.** When a loop is detected (Layer 1 signal), feed the ENTIRE failed session transcript (not just one prompt) to a stronger model. Output required: (a) the single ideal prompt that would've gotten the same answer in message 1, (b) a one-line reason the original attempts failed (vague instruction / missing context / wrong framing / etc — whatever it actually was), (c) estimated messages/tokens/time saved. Shown as a before/after card: "Session on [date], 8 messages, 45 min → could've been 1 message. Here's the prompt." This is proof using the client's own failed conversation as evidence — stronger than any waste-percentage number, and hard for competitors to copy since it needs full transcript capture.
   - Runs ONLY on confirmed loops (~1/employee/month at typical volume) — do not run this on every session, only actual detected loops.
   - Model choice deliberately NOT the same Haiku-tier model used for bulk Stage 2 rewrites — quality matters more than unit cost here because volume is tiny and a wrong/lame suggestion kills the credibility of the entire USP in front of a client. See implementation.md for model comparison (Claude Sonnet vs DeepSeek R1/V4 Pro vs Kimi vs GPT).
 
@@ -36,9 +36,9 @@ Pricing tiers map directly to these steps — see implementation.md section 4.
 - [ ] **Real-time nudge** — Slack/IDE-level suggestion at point of sending an inefficient prompt, powered by the Layer 2 playbook
 
 ## Reporting
-- [ ] **On-demand mid-day report** — user/manager can trigger a report anytime, not just wait for the weekly digest
+- [x] **On-demand mid-day report** — user/manager can trigger a report anytime, not just wait for the weekly digest
 - [ ] **Weekly digest** — sent to founder/manager, per project, aggregated per employee: token spend, waste %, loop flags, cluster-normalized comparison (framed as patterns, not verdicts, until validated)
-- [ ] **Expense reporting** (existing feature set #4) — full cost breakdown, likely for finance/founder use, separate from the behavioral/efficiency reports above
+- [x] **Expense reporting** (existing feature set #4) — full cost breakdown, likely for finance/founder use, separate from the behavioral/efficiency reports above
 
 ## Explicit non-goals for v1 (do not build, listed so nobody "helpfully" adds them)
 - Live prompt rewriting / auto-swap on the actual request path — diagnostics and suggestions only, human always in the loop

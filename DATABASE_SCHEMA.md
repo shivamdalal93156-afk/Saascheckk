@@ -41,13 +41,13 @@
 
 ### `integrations`
 - **Added in:** Phase 1, migration `001_initial_schema.sql` (Altered in Phase 2, `008_add_inference_key_to_integrations.sql`)
-- **Purpose:** Stores encrypted API keys for OpenAI and Anthropic integrations.
+- **Purpose:** Stores encrypted API keys for OpenAI, Anthropic, DeepSeek, and other integrations.
 - **Columns:**
   | Column | Type | Notes |
   |---|---|---|
   | `id` | UUID | Primary key, default `gen_random_uuid()` |
   | `org_id` | UUID | Foreign key referencing `organizations(id)` |
-  | `provider` | provider_enum | ENUM: `openai`, `anthropic`, `vercel`, `github`, `twilio`, `datadog`, or `mistral` |
+  | `provider` | provider_enum | ENUM: `openai`, `anthropic`, `vercel`, `github`, `twilio`, `datadog`, `mistral`, or `deepseek` |
   | `encrypted_api_key` | TEXT | Encrypted key (format: `iv:tag:ciphertext` or compound JSON) used for cost/usage polling |
   | `encrypted_inference_api_key` | TEXT | Encrypted key used for standard model inference operations |
   | `created_at` | TIMESTAMPTZ | Creation timestamp |
@@ -69,7 +69,7 @@
   | `org_id` | UUID | Foreign key referencing `organizations(id)` |
   | `team_id` | UUID | Nullable, stays NULL in Phase 1 |
   | `integration_id` | UUID | Foreign key referencing `integrations(id)` |
-  | `provider` | provider_enum | ENUM: `openai`, `anthropic`, or `mistral` |
+  | `provider` | provider_enum | ENUM provider value (e.g. `openai`, `anthropic`, `mistral`, `deepseek`) |
   | `provider_workspace_id` | TEXT | OpenAI `project_id` or Anthropic `workspace_id` |
   | `provider_key_id` | TEXT | `api_key_id` for both providers |
   | `model` | TEXT | Model name (e.g. `gpt-4o`, `claude-3-5-sonnet`) |
@@ -103,6 +103,7 @@
   | `quantity` | NUMERIC | Measured quantity consumed |
   | `unit` | TEXT | Measurement unit (e.g., `GB-Hours`, `requests`) |
   | `cost_usd` | NUMERIC(10,6) | Billed cost in USD |
+  | `cost_is_estimated` | BOOLEAN | Indicates whether the cost was estimated locally rather than parsed from real billing data |
   | `raw_response_json` | JSONB | Stored raw API response objects |
   | `fetched_at` | TIMESTAMPTZ | Fetch timestamp |
 - **Constraints:**
@@ -172,6 +173,7 @@
   | `input_tokens` | BIGINT | Input tokens consumed |
   | `output_tokens` | BIGINT | Output tokens consumed |
   | `cost_usd` | NUMERIC(10,6) | Billed cost in USD |
+  | `cost_is_estimated` | BOOLEAN | Indicates whether the cost was estimated locally rather than parsed from real billing data |
   | `project_name` | TEXT | Associated project identifier |
   | `created_at` | TIMESTAMPTZ | Capture timestamp |
 - **Constraints:**

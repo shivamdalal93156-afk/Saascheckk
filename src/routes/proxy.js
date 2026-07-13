@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../config/db.js';
-import { decrypt } from '../config/encrypt.js';
+import { encrypt, decrypt } from '../config/encrypt.js';
+import { requireAuth } from '../middleware/auth.js';
 import crypto from 'crypto';
 
 const router = express.Router();
@@ -59,8 +60,8 @@ export async function logRequestAsync({
     await query(
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
-        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         orgId,
         developerKeyId,
@@ -72,7 +73,8 @@ export async function logRequestAsync({
         Number(inputTokens),
         Number(outputTokens),
         costUsd,
-        projectName
+        projectName,
+        true
       ]
     );
 
@@ -185,46 +187,58 @@ async function getOrCreateSession(developerKeyId, projectName) {
 // Endpoints
 // ----------------------------------------------------
 
-// 1. OpenAI Proxy Endpoint
-router.post('/proxy/openai/v1/chat/completions', async (req, res) => {
+// 1. OpenAI-Compatible Proxy Endpoint
+router.post('/proxy/openai-compatible/*', async (req, res) => {
   const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid Authorization header' });
+  const xApiKey = req.headers['x-api-key'] || '';
+  let virtualKey = '';
+  if (authHeader.startsWith('Bearer ')) {
+    virtualKey = authHeader.slice(7).trim();
+  } else if (xApiKey) {
+    virtualKey = xApiKey.trim();
   }
-  const virtualKey = authHeader.slice(7).trim();
+
+  if (!virtualKey) {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
+  }
 
   try {
     const devKeyRes = await query(
-      'SELECT id, org_id, developer_name FROM developer_keys WHERE api_key = $1',
+      `SELECT dk.id as developer_key_id, dk.org_id, dk.developer_name, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+       FROM developer_keys dk 
+       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
+       WHERE dk.api_key = $1`,
       [virtualKey]
     );
     if (devKeyRes.rows.length === 0) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
     }
-    const { id: developerKeyId, org_id: orgId } = devKeyRes.rows[0];
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
 
-    const integrationRes = await query(
-      "SELECT encrypted_api_key FROM integrations WHERE org_id = $1 AND provider = 'openai'",
-      [orgId]
-    );
-    if (integrationRes.rows.length === 0) {
-      return res.status(422).json({ error: 'Unprocessable Entity: OpenAI integration is not configured for this organization' });
+    // Validate compatibility mode
+    if (compatibilityMode !== 'openai-compatible') {
+      return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is openai-compatible.` });
     }
-    const realApiKey = decrypt(integrationRes.rows[0].encrypted_api_key);
 
+    const realApiKey = decrypt(encryptedUpstreamApiKey);
     const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
     const sessionId = await getOrCreateSession(developerKeyId, projectName);
 
     const model = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
 
-    const upstreamUrl = 'https://api.openai.com/v1/chat/completions';
+    const trailingPath = req.params[0] || '';
+    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
+    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
+    const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    const upstreamUrl = `${base}${cleanPath}${queryString}`;
+
     const headers = {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${realApiKey}`
     };
 
-    console.log(`[Proxy] Forwarding OpenAI request to upstream for org ${orgId}...`);
+    console.log(`[Proxy] Forwarding OpenAI-compatible request to ${upstreamUrl} for org ${orgId}...`);
     const upstreamResponse = await fetch(upstreamUrl, {
       method: 'POST',
       headers,
@@ -316,51 +330,64 @@ router.post('/proxy/openai/v1/chat/completions', async (req, res) => {
     }
 
   } catch (err) {
-    console.error('[OpenAI Proxy Error]:', err.message);
+    console.error('[OpenAI Proxy Error]:', err.message, err.stack, err.cause);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
   }
 });
 
-// 2. Anthropic Proxy Endpoint
-router.post('/proxy/anthropic/v1/messages', async (req, res) => {
-  const virtualKey = req.headers['x-api-key'] || '';
+// 2. Anthropic-Compatible Proxy Endpoint
+router.post('/proxy/anthropic-compatible/*', async (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const xApiKey = req.headers['x-api-key'] || '';
+  let virtualKey = '';
+  if (authHeader.startsWith('Bearer ')) {
+    virtualKey = authHeader.slice(7).trim();
+  } else if (xApiKey) {
+    virtualKey = xApiKey.trim();
+  }
+
   if (!virtualKey) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid x-api-key header' });
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
   }
 
   try {
     const devKeyRes = await query(
-      'SELECT id, org_id, developer_name FROM developer_keys WHERE api_key = $1',
+      `SELECT dk.id as developer_key_id, dk.org_id, dk.developer_name, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+       FROM developer_keys dk 
+       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
+       WHERE dk.api_key = $1`,
       [virtualKey]
     );
     if (devKeyRes.rows.length === 0) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
     }
-    const { id: developerKeyId, org_id: orgId } = devKeyRes.rows[0];
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
 
-    const integrationRes = await query(
-      "SELECT encrypted_api_key FROM integrations WHERE org_id = $1 AND provider = 'anthropic'",
-      [orgId]
-    );
-    if (integrationRes.rows.length === 0) {
-      return res.status(422).json({ error: 'Unprocessable Entity: Anthropic integration is not configured for this organization' });
+    // Validate compatibility mode
+    if (compatibilityMode !== 'anthropic-compatible') {
+      return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is anthropic-compatible.` });
     }
-    const realApiKey = decrypt(integrationRes.rows[0].encrypted_api_key);
 
+    const realApiKey = decrypt(encryptedUpstreamApiKey);
     const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
     const sessionId = await getOrCreateSession(developerKeyId, projectName);
 
     const model = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
 
-    const upstreamUrl = 'https://api.anthropic.com/v1/messages';
+    const trailingPath = req.params[0] || '';
+    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
+    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
+    const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    const upstreamUrl = `${base}${cleanPath}${queryString}`;
+
     const headers = {
       'Content-Type': 'application/json',
       'x-api-key': realApiKey,
       'anthropic-version': req.headers['anthropic-version'] || '2023-06-01'
     };
 
-    console.log(`[Proxy] Forwarding Anthropic request to upstream for org ${orgId}...`);
+    console.log(`[Proxy] Forwarding Anthropic-compatible request to ${upstreamUrl} for org ${orgId}...`);
     const upstreamResponse = await fetch(upstreamUrl, {
       method: 'POST',
       headers,
@@ -467,6 +494,62 @@ router.post('/proxy/anthropic/v1/messages', async (req, res) => {
   } catch (err) {
     console.error('[Anthropic Proxy Error]:', err.message);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
+  }
+});
+
+// POST /api/proxy-routes - Provision a new proxy route and generated developer key
+router.post('/proxy-routes', requireAuth, async (req, res) => {
+  const { label, upstream_base_url, upstream_api_key, compatibility_mode } = req.body;
+  const org_id = req.user.orgId;
+
+  if (!label || typeof label !== 'string' || label.trim() === '') {
+    return res.status(400).json({ error: 'label is required.' });
+  }
+  if (!upstream_base_url || typeof upstream_base_url !== 'string' || upstream_base_url.trim() === '') {
+    return res.status(400).json({ error: 'upstream_base_url is required.' });
+  }
+  if (!upstream_api_key || typeof upstream_api_key !== 'string' || upstream_api_key.trim() === '') {
+    return res.status(400).json({ error: 'upstream_api_key is required.' });
+  }
+  if (!compatibility_mode || !['openai-compatible', 'anthropic-compatible'].includes(compatibility_mode)) {
+    return res.status(400).json({ error: 'compatibility_mode must be either "openai-compatible" or "anthropic-compatible".' });
+  }
+
+  try {
+    // 1. Encrypt upstream key
+    const encryptedKey = encrypt(upstream_api_key.trim());
+
+    // 2. Insert proxy route
+    const routeRes = await query(
+      `INSERT INTO proxy_routes (org_id, label, upstream_base_url, encrypted_upstream_api_key, compatibility_mode)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, label, upstream_base_url, compatibility_mode, created_at`,
+      [org_id, label.trim(), upstream_base_url.trim(), encryptedKey, compatibility_mode]
+    );
+    const proxyRoute = routeRes.rows[0];
+
+    // 3. Generate virtual API key
+    const virtualKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
+
+    // 4. Insert developer key linked to proxy route
+    const devKeyRes = await query(
+      `INSERT INTO developer_keys (org_id, developer_name, api_key, proxy_route_id)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, developer_name, api_key`,
+      [org_id, `Key for ${label.trim()}`, virtualKey, proxyRoute.id]
+    );
+
+    return res.status(201).json({
+      proxy_route: proxyRoute,
+      developer_key: {
+        id: devKeyRes.rows[0].id,
+        developer_name: devKeyRes.rows[0].developer_name,
+        api_key: devKeyRes.rows[0].api_key
+      }
+    });
+  } catch (err) {
+    console.error('[Proxy Route Provisioning Error]:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
   }
 });
 

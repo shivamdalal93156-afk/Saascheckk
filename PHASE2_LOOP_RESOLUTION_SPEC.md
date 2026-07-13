@@ -39,7 +39,7 @@ graph LR
 
 ## 2. Suggestion Generation Architecture
 
-Once a loop is flagged, SaaSCheck schedules an asynchronous out-of-band task (using the organization's high-reasoning model integration, such as Claude Sonnet or DeepSeek Pro) to compile the conversation history and generate the prescriptive resolution suggestion.
+Once a loop is flagged, SaaSCheck schedules an asynchronous out-of-band task (using the platform-owned analysis API key SAASCHECK_ANALYSIS_API_KEY with DeepSeek) to compile the conversation history and generate the prescriptive resolution suggestion.
 
 ### A. Context Payload Compilation
 The proxy gathers:
@@ -118,7 +118,7 @@ Tests will be implemented under `scripts/verify-loop-resolution.js` checking:
    - Mocks the fetch call to the upstream high-reasoning model.
    - Verifies the prompt assembler constructs the correct context and saves the parsed JSON card into the `loop_resolutions` table.
 3. **Verification State**:
-   - **LIVE_VERIFIED: false** — The suggestion generation depends on the presence of a connected and funded organization integration key (OpenAI or Anthropic). Real-world loop resolution stays unverified until a live account key is set up.
+   - **LIVE_VERIFIED: false** — The suggestion generation depends on the presence of a configured platform analysis key (SAASCHECK_ANALYSIS_API_KEY). Real-world loop resolution stays unverified until a platform key is configured.
 
 ---
 

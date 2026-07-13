@@ -151,7 +151,8 @@ export async function pollGitHubUsage(token, org, orgId, integrationId, startDat
         quantity,
         unit,
         cost_usd: Number(costUsd.toFixed(6)),
-        raw_response_json: item
+        raw_response_json: item,
+        cost_is_estimated: false
       });
     }
 

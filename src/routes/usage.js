@@ -20,6 +20,7 @@ router.get('/usage', requireAuth, async (req, res) => {
          input_tokens::text as input_tokens,
          output_tokens::text as output_tokens,
          cost_usd::numeric as cost_usd,
+         false AS cost_is_estimated,
          fetched_at
        FROM provider_usage
        WHERE org_id = $1

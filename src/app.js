@@ -56,7 +56,7 @@ app.use((err, req, res, next) => {
 });
 
 // Start Server if not imported by test suites
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' || process.env.LISTEN_IN_TEST === 'true') {
   app.listen(PORT, () => {
     console.log(`[SaaSCheck Backend] Server is running on port ${PORT}`);
   });

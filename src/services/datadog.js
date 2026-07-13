@@ -66,7 +66,7 @@ export async function validateDatadogKey(apiKey) {
   }
 
 
-  if (ddApiKey.startsWith('mock-') || ddApiKey === 'mock') {
+  if (process.env.NODE_ENV === 'test' && (ddApiKey.startsWith('mock-') || ddApiKey === 'mock')) {
     return { valid: true };
   }
 
@@ -226,7 +226,8 @@ export async function pollDatadogUsage(ddApiKey, ddAppKey, region, orgId, integr
           quantity,
           unit,
           cost_usd: Number(costUsd.toFixed(6)),
-          raw_response_json: record
+          raw_response_json: record,
+          cost_is_estimated: true
         });
       }
     }

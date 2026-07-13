@@ -36,7 +36,7 @@ export async function validateTwilioKey(apiKey) {
   }
 
 
-  if (authToken.startsWith('mock-') || authToken === 'mock') {
+  if (process.env.NODE_ENV === 'test' && (authToken.startsWith('mock-') || authToken === 'mock')) {
     return { valid: true };
   }
 
@@ -163,7 +163,8 @@ export async function pollTwilioUsage(accountSid, authToken, orgId, integrationI
         quantity,
         unit: record.usage_unit || 'units',
         cost_usd: Number(costUsd.toFixed(6)),
-        raw_response_json: record
+        raw_response_json: record,
+        cost_is_estimated: false
       });
     }
 

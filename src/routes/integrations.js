@@ -226,15 +226,16 @@ router.post('/integrations/:id/poll', requireAuth, async (req, res) => {
       for (const row of finalRows) {
         await query(
           `INSERT INTO infra_usage (
-             org_id, integration_id, provider, resource_or_sku, date_bucket, quantity, unit, cost_usd, raw_response_json
+             org_id, integration_id, provider, resource_or_sku, date_bucket, quantity, unit, cost_usd, raw_response_json, cost_is_estimated
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (integration_id, resource_or_sku, date_bucket)
            DO UPDATE SET
              quantity = EXCLUDED.quantity,
              unit = EXCLUDED.unit,
              cost_usd = EXCLUDED.cost_usd,
              raw_response_json = EXCLUDED.raw_response_json,
+             cost_is_estimated = EXCLUDED.cost_is_estimated,
              fetched_at = now()`,
           [
             row.org_id,
@@ -245,7 +246,8 @@ router.post('/integrations/:id/poll', requireAuth, async (req, res) => {
             row.quantity,
             row.unit,
             row.cost_usd,
-            JSON.stringify(row.raw_response_json)
+            JSON.stringify(row.raw_response_json),
+            row.cost_is_estimated ?? false
           ]
         );
         upsertCount++;

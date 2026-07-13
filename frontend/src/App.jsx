@@ -27,7 +27,7 @@ const PROVIDER_TAGS = {
   mistral: { label: 'BLOCKED', color: 'text-rose-400 border-rose-500/20 bg-rose-500/10' }
 };
 
-const renderCostCell = (costUsd, provider, isManual = false) => {
+const renderCostCell = (costUsd, provider, isManual = false, isEstimated = false) => {
   const cost = Number(costUsd).toFixed(6);
   if (isManual) {
     return (
@@ -38,20 +38,11 @@ const renderCostCell = (costUsd, provider, isManual = false) => {
     );
   }
   
-  if (provider === 'vercel' || provider === 'github') {
+  if (isEstimated) {
     return (
       <div className="text-right font-mono">
         <div className="font-bold text-amber-400">${cost}</div>
         <div className="text-[9px] text-amber-500/80 font-semibold tracking-wider uppercase">estimated</div>
-      </div>
-    );
-  }
-  
-  if (provider === 'datadog') {
-    return (
-      <div className="text-right font-mono">
-        <div className="font-bold text-amber-400">${cost}</div>
-        <div className="text-[9px] text-amber-500/70 font-semibold tracking-wider uppercase">est. cost</div>
       </div>
     );
   }
@@ -923,7 +914,7 @@ export default function App() {
                         <td className="py-3 px-4 text-slate-400">{row.date_bucket}</td>
                         <td className="py-3 px-4 text-right font-mono text-slate-400">{Number(row.input_tokens).toLocaleString()}</td>
                         <td className="py-3 px-4 text-right font-mono text-slate-400">{Number(row.output_tokens).toLocaleString()}</td>
-                        <td className="py-3 px-4">{renderCostCell(row.cost_usd, row.provider)}</td>
+                        <td className="py-3 px-4">{renderCostCell(row.cost_usd, row.provider, false, row.cost_is_estimated)}</td>
                       </tr>
 
                     ))}
@@ -979,7 +970,7 @@ export default function App() {
                         <td className="py-3 px-4 text-slate-400">{row.date_bucket}</td>
                         <td className="py-3 px-4 text-right font-mono text-slate-400">{Number(row.quantity).toLocaleString()}</td>
                         <td className="py-3 px-4 text-slate-450">{row.unit}</td>
-                        <td className="py-3 px-4">{renderCostCell(row.cost_usd, row.provider)}</td>
+                        <td className="py-3 px-4">{renderCostCell(row.cost_usd, row.provider, false, row.cost_is_estimated)}</td>
                       </tr>
 
                     ))}

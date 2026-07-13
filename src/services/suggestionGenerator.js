@@ -32,25 +32,19 @@ export function parseResolutionResponse(rawText) {
  */
 export async function generateLoopResolution(orgId, sessionId, developerKeyId, projectName, provider, loopPrompts) {
   try {
-    // 1. Fetch the inference API key for the provider
-    const intRes = await query(
-      `SELECT encrypted_inference_api_key FROM integrations 
-       WHERE org_id = $1 AND provider = $2`,
-      [orgId, provider]
-    );
+    // 1. Retrieve the platform analysis API key
+    const realApiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
 
-    if (intRes.rows.length === 0 || !intRes.rows[0].encrypted_inference_api_key) {
-      console.warn(`[SaaSCheck Loop Analyst] Inference key missing for org ${orgId}, provider ${provider}.`);
+    if (!realApiKey) {
+      console.warn(`[SaaSCheck Loop Analyst] Platform analysis key (SAASCHECK_ANALYSIS_API_KEY) is not configured.`);
       await query(
         `UPDATE loop_resolutions 
-         SET status = 'failed_to_resolve', failed_reason = 'Inference API key not configured for this provider in the integrations settings.'
+         SET status = 'failed_to_resolve', failed_reason = 'Platform analysis key (SAASCHECK_ANALYSIS_API_KEY) is not configured on SaaSCheck.'
          WHERE org_id = $1 AND session_id = $2`,
         [orgId, sessionId]
       );
       return;
     }
-
-    const realApiKey = decrypt(intRes.rows[0].encrypted_inference_api_key);
 
     // 2. Fetch full chronological session prompts and completions to build context
     const fullSessionRes = await query(
@@ -91,82 +85,28 @@ Format: Output ONLY raw JSON matching this schema, no markdown wrappers:
 
     const userMessageContent = `Here is the transcript of the stuck session:\n\n${transcriptText}`;
 
-    let responseText = '';
+    // 4. Invoke LLM upstream using platform DeepSeek key and deepseek-v4-flash
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${realApiKey}`
+      },
+      body: JSON.stringify({
+        model: 'deepseek-v4-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userMessageContent }
+        ],
+        temperature: 0.1
+      })
+    });
 
-    // 4. Invoke LLM upstream based on provider
-    if (provider === 'openai') {
-      const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${realApiKey}`
-        },
-        body: JSON.stringify({
-          model: 'gpt-4o',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userMessageContent }
-          ],
-          temperature: 0.1
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`OpenAI API returned HTTP ${response.status}: ${await response.text()}`);
-      }
-      const data = await response.json();
-      responseText = data.choices?.[0]?.message?.content || '';
-
-    } else if (provider === 'deepseek') {
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${realApiKey}`
-        },
-        body: JSON.stringify({
-          model: 'deepseek-v4-flash',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userMessageContent }
-          ],
-          temperature: 0.1
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`DeepSeek API returned HTTP ${response.status}: ${await response.text()}`);
-      }
-      const data = await response.json();
-      responseText = data.choices?.[0]?.message?.content || '';
-
-    } else if (provider === 'anthropic') {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': realApiKey,
-          'anthropic-version': '2023-06-01'
-        },
-        body: JSON.stringify({
-          model: 'claude-3-5-sonnet-20241022',
-          system: systemPrompt,
-          messages: [
-            { role: 'user', content: userMessageContent }
-          ],
-          max_tokens: 4000,
-          temperature: 0.1
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error(`Anthropic API returned HTTP ${response.status}: ${await response.text()}`);
-      }
-      const data = await response.json();
-      responseText = data.content?.[0]?.text || '';
-    } else {
-      throw new Error(`Unsupported loop resolution provider: ${provider}`);
+    if (!response.ok) {
+      throw new Error(`DeepSeek API returned HTTP ${response.status}: ${await response.text()}`);
     }
+    const data = await response.json();
+    const responseText = data.choices?.[0]?.message?.content || '';
 
     // 5. Parse output and update database
     const card = parseResolutionResponse(responseText);

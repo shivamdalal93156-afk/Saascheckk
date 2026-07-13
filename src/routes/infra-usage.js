@@ -18,6 +18,7 @@ router.get('/infra-usage', requireAuth, async (req, res) => {
          quantity::numeric as quantity,
          unit,
          cost_usd::numeric as cost_usd,
+         cost_is_estimated,
          fetched_at
        FROM infra_usage
        WHERE org_id = $1

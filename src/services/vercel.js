@@ -45,7 +45,7 @@ export async function validateVercelKey(apiKey) {
   }
 
 
-  if (token.startsWith('mock-') || token === 'mock') {
+  if (process.env.NODE_ENV === 'test' && (token.startsWith('mock-') || token === 'mock')) {
     return { valid: true };
   }
 
@@ -121,7 +121,8 @@ export async function pollVercelUsage(token, teamId, orgId, integrationId, start
         quantity,
         unit,
         cost_usd: Number(costUsd.toFixed(6)),
-        raw_response_json: charge
+        raw_response_json: charge,
+        cost_is_estimated: true
       });
     } catch (err) {
       console.error('[Vercel Poller] Failed to parse JSONL line:', err.message);

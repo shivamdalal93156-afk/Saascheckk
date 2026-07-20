@@ -1,11 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { Key, Activity, Sparkles, Copy, Check, RefreshCw, AlertCircle, ShieldAlert, ArrowRight } from 'lucide-react';
+import {
+  Key,
+  Activity,
+  Sparkles,
+  Copy,
+  Check,
+  RefreshCw,
+  AlertCircle,
+  ShieldAlert,
+  BookOpen,
+  Sliders,
+  ChevronDown
+} from 'lucide-react';
 
 export default function DeveloperPortal({ token, onLogout }) {
-  const [activeTab, setActiveTab] = useState('key'); // 'key' | 'usage' | 'suggestions'
-  
-  // Developer Key State
-  const [keyDetails, setKeyDetails] = useState(null);
+  const [activeTab, setActiveTab] = useState('key'); // 'key' | 'usage' | 'suggestions' | 'library'
+
+  // Keys state
+  const [keysList, setKeysList] = useState([]);
+  const [selectedKeyId, setSelectedKeyId] = useState('');
   const [keyLoading, setKeyLoading] = useState(true);
   const [keyError, setKeyError] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
@@ -20,11 +33,18 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(true);
 
+  // Initial Fetch of Key Details
   useEffect(() => {
     fetchKeyDetails();
-    fetchUsage();
-    fetchSuggestions();
   }, [token]);
+
+  // Fetch Usage & Suggestions when selectedKeyId changes
+  useEffect(() => {
+    if (token) {
+      fetchUsage(selectedKeyId);
+      fetchSuggestions(selectedKeyId);
+    }
+  }, [token, selectedKeyId]);
 
   const fetchKeyDetails = async () => {
     setKeyLoading(true);
@@ -38,7 +58,11 @@ export default function DeveloperPortal({ token, onLogout }) {
         throw new Error(err.error || 'Failed to fetch key details.');
       }
       const data = await res.json();
-      setKeyDetails(data);
+      const list = data.keys || [];
+      setKeysList(list);
+      if (list.length > 0) {
+        setSelectedKeyId(list[0].key_id);
+      }
     } catch (err) {
       setKeyError(err.message);
     } finally {
@@ -46,10 +70,11 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
-  const fetchUsage = async () => {
+  const fetchUsage = async (keyId) => {
     setUsageLoading(true);
     try {
-      const res = await fetch('/api/developer/usage', {
+      const url = keyId ? `/api/developer/usage?developer_key_id=${keyId}` : '/api/developer/usage';
+      const res = await fetch(url, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -63,10 +88,11 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
-  const fetchSuggestions = async () => {
+  const fetchSuggestions = async (keyId) => {
     setSuggestionsLoading(true);
     try {
-      const res = await fetch('/api/developer/suggestions', {
+      const url = keyId ? `/api/developer/suggestions?developer_key_id=${keyId}` : '/api/developer/suggestions';
+      const res = await fetch(url, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -81,14 +107,19 @@ export default function DeveloperPortal({ token, onLogout }) {
   };
 
   const handleRotateKey = async () => {
-    if (!window.confirm('Are you sure you want to rotate your virtual developer API key? Upstream services using your old key will be invalidated immediately.')) {
+    if (!selectedKeyId) return;
+    if (!window.confirm('Are you sure you want to rotate this virtual developer API key? Upstream services using your old key will be invalidated immediately.')) {
       return;
     }
     setRotating(true);
     try {
       const res = await fetch('/api/developer/rotate-key', {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ developer_key_id: selectedKeyId })
       });
       if (!res.ok) {
         const err = await res.json();
@@ -113,6 +144,8 @@ export default function DeveloperPortal({ token, onLogout }) {
       setTimeout(() => setCopiedUrl(false), 2000);
     }
   };
+
+  const activeKeyObject = keysList.find(k => k.key_id === selectedKeyId) || keysList[0];
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
@@ -144,8 +177,29 @@ export default function DeveloperPortal({ token, onLogout }) {
       {/* Main Content Area */}
       <div className="flex-1 max-w-6xl w-full mx-auto p-6 flex flex-col gap-6">
 
+        {/* KEY SWITCHER BAR (If multiple keys assigned) */}
+        {keysList.length > 1 && (
+          <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-primary" />
+              <span>Select Active Developer Key Breakdown:</span>
+            </span>
+            <select
+              value={selectedKeyId}
+              onChange={(e) => setSelectedKeyId(e.target.value)}
+              className="h-9 px-3 rounded-lg bg-background border border-border text-xs font-mono font-bold text-primary focus:outline-none focus:border-primary"
+            >
+              {keysList.map((k) => (
+                <option key={k.key_id} value={k.key_id}>
+                  {k.key_label} ({k.proxy_route_label})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 border-b border-border pb-3">
+        <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto">
           <button
             onClick={() => setActiveTab('key')}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
@@ -155,7 +209,7 @@ export default function DeveloperPortal({ token, onLogout }) {
             }`}
           >
             <Key className="w-4 h-4" />
-            <span>My Key</span>
+            <span>My Key Details</span>
           </button>
 
           <button
@@ -167,7 +221,7 @@ export default function DeveloperPortal({ token, onLogout }) {
             }`}
           >
             <Activity className="w-4 h-4" />
-            <span>My Usage</span>
+            <span>Token Usage Breakdown</span>
           </button>
 
           <button
@@ -179,46 +233,59 @@ export default function DeveloperPortal({ token, onLogout }) {
             }`}
           >
             <Sparkles className="w-4 h-4" />
-            <span>My Suggestions</span>
+            <span>Prompt Optimizations</span>
             {suggestions.length > 0 && (
-              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">
+              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold">
                 {suggestions.length}
               </span>
             )}
           </button>
+
+          <button
+            onClick={() => setActiveTab('library')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+              activeTab === 'library'
+                ? 'bg-primary text-primary-foreground shadow-md'
+                : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>Prompt Library</span>
+            <span className="text-[9px] px-1.5 py-0.2 rounded bg-secondary text-muted-foreground uppercase font-bold">Soon</span>
+          </button>
         </div>
 
-        {/* TAB 1: MY KEY */}
+        {/* TAB 1: MY KEY DETAILS */}
         {activeTab === 'key' && (
           <div className="space-y-6">
             {keyLoading ? (
-              <div className="p-8 text-center text-muted-foreground">Loading key details...</div>
+              <div className="p-8 text-center text-muted-foreground text-xs">Loading key details...</div>
             ) : keyError ? (
-              <div className="p-6 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl flex items-center gap-3">
+              <div className="p-6 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl flex items-center gap-3 text-xs">
                 <AlertCircle className="w-5 h-5 flex-shrink-0" />
                 <span>{keyError}</span>
               </div>
-            ) : keyDetails ? (
+            ) : activeKeyObject ? (
               <div className="grid gap-6">
                 {/* Virtual Key Card */}
                 <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-base font-semibold">Virtual Developer API Key</h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">Use this key in your SDK or HTTP client headers</p>
+                      <h2 className="text-base font-bold text-foreground">{activeKeyObject.key_label}</h2>
+                      <p className="text-xs text-muted-foreground mt-0.5">Use this virtual key in your SDK or HTTP client headers</p>
                     </div>
-                    <span className="text-xs font-mono px-2.5 py-1 rounded bg-secondary text-foreground border border-border">
-                      {keyDetails.proxy_route_label || 'Default Gateway'}
+                    <span className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-secondary text-primary border border-border">
+                      {activeKeyObject.proxy_route_label || 'Default Gateway'}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-foreground tracking-wider overflow-x-auto">
-                      {keyDetails.api_key}
+                    <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-emerald-400 font-bold tracking-wider overflow-x-auto">
+                      {activeKeyObject.api_key}
                     </div>
                     <button
-                      onClick={() => copyToClipboard(keyDetails.api_key, 'key')}
-                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-medium flex items-center gap-1.5 border border-border transition-all"
+                      onClick={() => copyToClipboard(activeKeyObject.api_key, 'key')}
+                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
                     >
                       {copiedKey ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                       <span>{copiedKey ? 'Copied' : 'Copy'}</span>
@@ -226,11 +293,11 @@ export default function DeveloperPortal({ token, onLogout }) {
                   </div>
 
                   <div className="pt-2 flex items-center justify-between border-t border-border/50 text-xs">
-                    <span className="text-muted-foreground">Created: {new Date(keyDetails.created_at).toLocaleDateString()}</span>
+                    <span className="text-muted-foreground">Created: {new Date(activeKeyObject.created_at).toLocaleDateString()}</span>
                     <button
                       onClick={handleRotateKey}
                       disabled={rotating}
-                      className="text-xs text-amber-400 hover:text-amber-300 font-medium flex items-center gap-1.5 disabled:opacity-50"
+                      className="text-xs text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1.5 disabled:opacity-50"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${rotating ? 'animate-spin' : ''}`} />
                       <span>{rotating ? 'Rotating...' : 'Rotate Key'}</span>
@@ -238,20 +305,20 @@ export default function DeveloperPortal({ token, onLogout }) {
                   </div>
                 </div>
 
-                {/* Gateway Endpoint Configuration Card */}
+                {/* Proxy Base URL (custom_domain) Card */}
                 <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
                   <div>
-                    <h2 className="text-base font-semibold">Proxy Base URL</h2>
+                    <h2 className="text-base font-bold text-foreground">Proxy Base URL (Custom Domain)</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">Set this as `baseURL` in OpenAI or Anthropic SDKs</p>
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-foreground tracking-wider overflow-x-auto">
-                      {keyDetails.proxy_base_url}
+                    <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-primary font-bold tracking-wider overflow-x-auto">
+                      {activeKeyObject.custom_domain || activeKeyObject.proxy_base_url}
                     </div>
                     <button
-                      onClick={() => copyToClipboard(keyDetails.proxy_base_url, 'url')}
-                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-medium flex items-center gap-1.5 border border-border transition-all"
+                      onClick={() => copyToClipboard(activeKeyObject.custom_domain || activeKeyObject.proxy_base_url, 'url')}
+                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
                     >
                       {copiedUrl ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                       <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
@@ -267,27 +334,27 @@ export default function DeveloperPortal({ token, onLogout }) {
         {activeTab === 'usage' && (
           <div className="space-y-6">
             {usageLoading ? (
-              <div className="p-8 text-center text-muted-foreground">Loading usage metrics...</div>
+              <div className="p-8 text-center text-muted-foreground text-xs">Loading token usage metrics...</div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-card border border-border rounded-xl p-5">
-                  <span className="text-xs text-muted-foreground font-medium">Total Tokens Used</span>
-                  <div className="text-2xl font-bold font-mono mt-2">{usage.tokens_used.toLocaleString()}</div>
+                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
+                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Total Tokens Used</span>
+                  <div className="text-2xl font-black font-mono text-foreground">{usage.tokens_used.toLocaleString()}</div>
                 </div>
 
-                <div className="bg-card border border-border rounded-xl p-5">
-                  <span className="text-xs text-muted-foreground font-medium">Tokens Wasted in Loops</span>
-                  <div className="text-2xl font-bold font-mono text-amber-400 mt-2">{usage.tokens_wasted.toLocaleString()}</div>
+                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
+                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Tokens Wasted in Loops</span>
+                  <div className="text-2xl font-black font-mono text-amber-400">{usage.tokens_wasted.toLocaleString()}</div>
                 </div>
 
-                <div className="bg-card border border-border rounded-xl p-5">
-                  <span className="text-xs text-muted-foreground font-medium">Cost Wasted</span>
-                  <div className="text-2xl font-bold font-mono text-rose-400 mt-2">${usage.cost_wasted.toFixed(4)}</div>
+                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
+                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Cost Wasted</span>
+                  <div className="text-2xl font-black font-mono text-rose-400">${usage.cost_wasted.toFixed(4)}</div>
                 </div>
 
-                <div className="bg-card border border-border rounded-xl p-5">
-                  <span className="text-xs text-muted-foreground font-medium">Waste Percentage</span>
-                  <div className="text-2xl font-bold font-mono text-primary mt-2">{usage.waste_pct}%</div>
+                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
+                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Waste Ratio</span>
+                  <div className="text-2xl font-black font-mono text-primary">{usage.waste_pct}%</div>
                 </div>
               </div>
             )}
@@ -298,40 +365,56 @@ export default function DeveloperPortal({ token, onLogout }) {
         {activeTab === 'suggestions' && (
           <div className="space-y-4">
             {suggestionsLoading ? (
-              <div className="p-8 text-center text-muted-foreground">Loading prompt suggestions...</div>
+              <div className="p-8 text-center text-muted-foreground text-xs">Loading prompt suggestions...</div>
             ) : suggestions.length === 0 ? (
               <div className="bg-card border border-border rounded-xl p-8 text-center text-muted-foreground space-y-2">
                 <Sparkles className="w-8 h-8 text-emerald-400 mx-auto opacity-80" />
-                <h3 className="font-semibold text-foreground">No Active Loop Waste Detected</h3>
-                <p className="text-xs max-w-md mx-auto">Your prompts are running efficiently without redundant retry loops or repetitive context tokens.</p>
+                <h3 className="font-bold text-foreground text-sm">No Active Loop Waste Detected</h3>
+                <p className="text-xs max-w-md mx-auto">Your prompts for this key are running efficiently without redundant retry loops.</p>
               </div>
             ) : (
               suggestions.map((s) => (
-                <div key={s.id} className="bg-card border border-border rounded-xl p-5 space-y-3">
+                <div key={s.id} className="bg-card border border-border rounded-xl p-5 space-y-3 shadow-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                       <ShieldAlert className="w-4 h-4" />
                       Loop Flagged in {s.project_name || 'Session'}
                     </span>
-                    <span className="text-[11px] text-muted-foreground font-mono">{new Date(s.flagged_at).toLocaleTimeString()}</span>
+                    <span className="text-[11px] text-muted-foreground font-mono">{new Date(s.flagged_at).toLocaleString()}</span>
                   </div>
 
-                  <p className="text-xs text-muted-foreground">{s.failed_reason || s.loop_details}</p>
+                  <p className="text-xs text-muted-foreground">{s.failed_reason || 'Infinite loop pattern detected.'}</p>
 
                   {s.resolved_prompt && (
                     <div className="bg-secondary/40 border border-border rounded-lg p-3 text-xs font-mono space-y-1">
                       <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider block">Suggested Optimized Prompt:</span>
-                      <p className="text-foreground">{s.resolved_prompt}</p>
+                      <p className="text-foreground whitespace-pre-wrap">{s.resolved_prompt}</p>
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between text-xs pt-2 border-t border-border/50 text-muted-foreground">
-                    <span>Est. Tokens Saved: <strong className="text-foreground">{s.estimated_tokens_saved?.toLocaleString()}</strong></span>
-                    <span>Est. Cost Saved: <strong className="text-emerald-400">${Number(s.estimated_cost_saved || 0).toFixed(4)}</strong></span>
+                  <div className="flex items-center justify-between text-xs pt-2 border-t border-border/50 text-muted-foreground font-mono">
+                    <span>Tokens Saved: <strong className="text-foreground">{s.estimated_tokens_saved?.toLocaleString()}</strong></span>
+                    <span>Cost Saved: <strong className="text-emerald-400">${Number(s.estimated_cost_saved || 0).toFixed(4)}</strong></span>
                   </div>
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {/* TAB 4: PROMPT LIBRARY PLACEHOLDER */}
+        {activeTab === 'library' && (
+          <div className="bg-card border border-border rounded-xl p-12 text-center space-y-4 shadow-sm">
+            <BookOpen className="w-12 h-12 text-primary mx-auto opacity-80" />
+            <div>
+              <h3 className="text-base font-bold text-foreground">Prompt Library — Coming Soon</h3>
+              <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
+                Shared organizational prompt templates, version control, and automated prompt optimization benchmarks will be available here.
+              </p>
+            </div>
+            <span className="inline-block px-3 py-1 rounded-full bg-secondary border border-border text-xs text-primary font-bold">
+              Feature Roadmap v2.0
+            </span>
           </div>
         )}
 

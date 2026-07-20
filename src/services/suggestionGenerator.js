@@ -1,20 +1,40 @@
 import { query } from '../config/db.js';
 import { decrypt } from '../config/encrypt.js';
+import { verifyGrounding } from './groundingCheck.js';
+
+// Generic checklist fallback suggestion if grounding checks fail
+const GENERIC_FALLBACK_SUGGESTION = {
+  resolvedPrompt: "Before proceeding, please verify your configuration settings and trace the request path directly. Review the logs around the failing component, check if the required environment variables or tables are initialized, and outline a step-by-step test case to debug the inputs and outputs of the failed function.",
+  candidatePrompts: [
+    "Verify the configuration schema and trace the request path using debug assertions to ensure input inputs align with function signatures.",
+    "Add explicit logs around the failing component and verify that the target tables or keys are fully initialized before re-running."
+  ],
+  failedReason: "The session entered a repetitive pattern because the model lacks explicit error tracking and context on the environment configuration."
+};
 
 /**
  * Safely parses LLM JSON response, stripping markdown blocks if present.
  */
-export function parseResolutionResponse(rawText) {
+export function parseResolutionResponse(rawText, promptCount = 1) {
   try {
     let cleanText = rawText.trim();
-    
-    // Strip markdown code block fences if returned by the LLM
-    if (cleanText.startsWith('```')) {
-      cleanText = cleanText.replace(/^```(?:json)?\s*/i, '');
-      cleanText = cleanText.replace(/\s*```$/, '');
+    const firstBrace = cleanText.indexOf('{');
+    const lastBrace = cleanText.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+      cleanText = cleanText.substring(firstBrace, lastBrace + 1);
     }
     
-    const parsed = JSON.parse(cleanText.trim());
+    const parsed = JSON.parse(cleanText);
+    
+    if (promptCount === 2) {
+      return {
+        candidatePrompts: parsed.candidate_prompts || [],
+        failedReason: parsed.failed_reason || null,
+        estimatedTokensSaved: Number(parsed.estimated_tokens_saved) || 0,
+        estimatedCostSaved: Number(parsed.estimated_cost_saved) || 0.0
+      };
+    }
+    
     return {
       resolvedPrompt: parsed.resolved_prompt || null,
       failedReason: parsed.failed_reason || null,
@@ -22,81 +42,124 @@ export function parseResolutionResponse(rawText) {
       estimatedCostSaved: Number(parsed.estimated_cost_saved) || 0.0
     };
   } catch (err) {
-    console.error('[SaaSCheck Loop Analyst Parser Error]:', err.message);
+    console.error('[SaaSCheck Parser Error]:', err.message);
+    console.error('[SaaSCheck Parser Debug] rawText was:', JSON.stringify(rawText));
+    console.error('[SaaSCheck Parser Debug] cleanText was:', JSON.stringify(cleanText));
     return null;
   }
 }
 
 /**
- * Out-of-band runner to analyze a flagged loop and generate a suggestion card.
+ * Common internal runner to analyze session context and query DeepSeek.
  */
-export async function generateLoopResolution(orgId, sessionId, developerKeyId, projectName, provider, loopPrompts) {
-  try {
-    // 1. Retrieve the platform analysis API key
-    const realApiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
+export async function queryDeepSeekAnalyst(orgId, sessionId, promptCount = 1) {
+  const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
+  if (!apiKey || apiKey === 'sk-ds-mock-platform-key') {
+    throw new Error('Platform analysis key (SAASCHECK_ANALYSIS_API_KEY) is not configured.');
+  }
 
-    if (!realApiKey) {
-      console.warn(`[SaaSCheck Loop Analyst] Platform analysis key (SAASCHECK_ANALYSIS_API_KEY) is not configured.`);
-      await query(
-        `UPDATE loop_resolutions 
-         SET status = 'failed_to_resolve', failed_reason = 'Platform analysis key (SAASCHECK_ANALYSIS_API_KEY) is not configured on SaaSCheck.'
-         WHERE org_id = $1 AND session_id = $2`,
-        [orgId, sessionId]
-      );
-      return;
-    }
+  // 1. Fetch raw session transcript
+  const transcriptRes = await query(
+    `SELECT prompt_text, completion_text, created_at 
+     FROM prompt_logs 
+     WHERE session_id = $1 
+     ORDER BY created_at ASC`,
+    [sessionId]
+  );
+  
+  const transcriptLines = [];
+  for (const row of transcriptRes.rows) {
+    transcriptLines.push(`[User Prompt]: ${row.prompt_text}`);
+    transcriptLines.push(`[Model Completion]: ${row.completion_text}`);
+    transcriptLines.push('---');
+  }
+  const rawTranscript = transcriptLines.join('\n');
 
-    // 2. Fetch full chronological session prompts and completions to build context
-    const fullSessionRes = await query(
-      `SELECT prompt_text, completion_text, created_at 
-       FROM prompt_logs 
-       WHERE session_id = $1 
-       ORDER BY created_at ASC`,
-      [sessionId]
-    );
+  // 2. Fetch session state-graph
+  const graphRes = await query(
+    `SELECT graph_data FROM session_state_graphs WHERE org_id = $1 AND session_id = $2`,
+    [orgId, sessionId]
+  );
+  const stateGraphJson = graphRes.rows.length > 0 
+    ? JSON.stringify(graphRes.rows[0].graph_data, null, 2) 
+    : '{}';
 
-    const transcriptLines = [];
-    for (const row of fullSessionRes.rows) {
-      transcriptLines.push(`[User Prompt]: ${row.prompt_text}`);
-      transcriptLines.push(`[Model Completion]: ${row.completion_text}`);
-      transcriptLines.push('---');
-    }
-    const transcriptText = transcriptLines.join('\n');
-
-    // 3. Construct System Prompt & User Message
-    const systemPrompt = `You are a Senior Agent Debugger. Your task is to analyze a failed development session where a developer/agent got stuck in a repetitive loop trying to accomplish a coding task.
-
-Input: The sequence of prompts and responses from the session.
-
-Output Requirements:
-You must output a JSON object containing:
-1. "resolved_prompt": A single, high-quality, comprehensive prompt that would have achieved the correct result in the first turn, eliminating the loop.
-2. "failed_reason": A concise (one-sentence) explanation of why the original attempts failed (e.g., "The model lacked context on the routing table setup, causing repeated attempts to bind the wrong middleware").
-3. "estimated_tokens_saved": An estimate of the total tokens wasted in the redundant attempts.
-4. "estimated_cost_saved": The estimated cost wasted in the loop.
-
-Format: Output ONLY raw JSON matching this schema, no markdown wrappers:
+  // 3. System prompt construction
+  let outputSchemaText = '';
+  if (promptCount === 2) {
+    outputSchemaText = `Output ONLY a raw JSON object matching this schema, no markdown wrappers:
 {
-  "resolved_prompt": "...",
-  "failed_reason": "...",
+  "candidate_prompts": ["first candidate prompt", "second candidate prompt"],
+  "failed_reason": "concise explanation of why they got stuck",
   "estimated_tokens_saved": 12000,
   "estimated_cost_saved": 0.05
 }`;
+  } else {
+    outputSchemaText = `Output ONLY a raw JSON object matching this schema, no markdown wrappers:
+{
+  "resolved_prompt": "the single ideal prompt that would have succeeded on turn 1",
+  "failed_reason": "concise explanation of why they got stuck",
+  "estimated_tokens_saved": 12000,
+  "estimated_cost_saved": 0.05
+}`;
+  }
 
-    const userMessageContent = `Here is the transcript of the stuck session:\n\n${transcriptText}`;
+  const systemPrompt = `You are a Senior Agent Debugger. Your task is to analyze a failed development session where a developer/agent got stuck in a repetitive loop.
 
-    // 4. Invoke LLM upstream using platform DeepSeek key and deepseek-v4-flash
+Input Context:
+1. The State-Graph Timeline showing the decisions made, nodes status (current vs superseded), and replacing nodes.
+2. The full chronological raw session text.
+
+Rules:
+- You MUST only use facts and details present in the provided session. Do NOT introduce new specifics, packages, or unverified filenames.
+- ${outputSchemaText}`;
+
+  const userMessage = `=== STATE-GRAPH TIMELINE ===\n${stateGraphJson}\n\n=== RAW TRANSCRIPT ===\n${rawTranscript}`;
+
+  // 4. Hit selected platform-owned API
+  const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
+  let text = '';
+
+  if (provider === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        contents: [
+          { role: 'user', parts: [{ text: userMessage }] }
+        ],
+        systemInstruction: {
+          parts: [{ text: systemPrompt }]
+        },
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json'
+        }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Gemini API returned HTTP ${response.status}: ${await response.text()}`);
+    }
+
+    const data = await response.json();
+    text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  } else {
+    // DeepSeek API
     const response = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${realApiKey}`
+        'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
         model: 'deepseek-v4-flash',
         messages: [
           { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessageContent }
+          { role: 'user', content: userMessage }
         ],
         temperature: 0.1
       })
@@ -105,27 +168,71 @@ Format: Output ONLY raw JSON matching this schema, no markdown wrappers:
     if (!response.ok) {
       throw new Error(`DeepSeek API returned HTTP ${response.status}: ${await response.text()}`);
     }
+
     const data = await response.json();
-    const responseText = data.choices?.[0]?.message?.content || '';
+    text = data.choices?.[0]?.message?.content || '';
+  }
+  
+  const parsed = parseResolutionResponse(text, promptCount);
+  if (!parsed) {
+    throw new Error(`Failed to parse suggestions response from ${provider === 'gemini' ? 'Gemini' : 'DeepSeek'}.`);
+  }
 
-    // 5. Parse output and update database
-    const card = parseResolutionResponse(responseText);
-    if (!card) {
-      throw new Error('Upstream response format was malformed or failed to parse.');
+  // 5. Run Mechanical Grounding Check against raw transcript
+  if (promptCount === 2) {
+    const valid1 = verifyGrounding(parsed.candidatePrompts[0], rawTranscript);
+    const valid2 = verifyGrounding(parsed.candidatePrompts[1], rawTranscript);
+    if (!valid1 || !valid2) {
+      console.warn('[Grounding Check Failed] On-demand candidate prompts failed grounding check. Falling back to generic checklist.');
+      return {
+        candidatePrompts: GENERIC_FALLBACK_SUGGESTION.candidatePrompts,
+        failedReason: parsed.failedReason || GENERIC_FALLBACK_SUGGESTION.failedReason,
+        estimatedTokensSaved: parsed.estimatedTokensSaved,
+        estimatedCostSaved: parsed.estimatedCostSaved
+      };
     }
+  } else {
+    const valid = verifyGrounding(parsed.resolvedPrompt, rawTranscript);
+    if (!valid) {
+      console.warn('[Grounding Check Failed] Batch resolved prompt failed grounding check. Falling back to generic checklist.');
+      return {
+        resolvedPrompt: GENERIC_FALLBACK_SUGGESTION.resolvedPrompt,
+        failedReason: parsed.failedReason || GENERIC_FALLBACK_SUGGESTION.failedReason,
+        estimatedTokensSaved: parsed.estimatedTokensSaved,
+        estimatedCostSaved: parsed.estimatedCostSaved
+      };
+    }
+  }
 
+  return parsed;
+}
+
+/**
+ * Out-of-band runner to analyze a flagged loop and generate a suggestion card (Batch path).
+ */
+export async function generateLoopResolution(orgId, sessionId, developerKeyId, projectName, provider, loopPrompts) {
+  try {
+    const result = await queryDeepSeekAnalyst(orgId, sessionId, 1);
+    
     await query(
       `UPDATE loop_resolutions 
        SET resolved_prompt = $1, 
-       	   failed_reason = $2, 
-       	   estimated_tokens_saved = $3, 
-       	   estimated_cost_saved = $4,
-       	   status = 'resolved'
+           failed_reason = $2, 
+           estimated_tokens_saved = $3, 
+           estimated_cost_saved = $4,
+           status = 'resolved'
        WHERE org_id = $5 AND session_id = $6`,
-      [card.resolvedPrompt, card.failedReason, card.estimatedTokensSaved, card.estimatedCostSaved, orgId, sessionId]
+      [
+        result.resolvedPrompt, 
+        result.failedReason, 
+        result.estimatedTokensSaved, 
+        result.estimatedCostSaved, 
+        orgId, 
+        sessionId
+      ]
     );
 
-    console.log(`[SaaSCheck Loop Analyst] Successfully generated loop resolution for session ${sessionId}`);
+    console.log(`[SaaSCheck Loop Analyst] Successfully generated batch loop resolution for session ${sessionId}`);
 
   } catch (err) {
     console.error('[SaaSCheck Loop Analyst Exception] Fail-open catch:', err.message);
@@ -135,5 +242,173 @@ Format: Output ONLY raw JSON matching this schema, no markdown wrappers:
        WHERE org_id = $2 AND session_id = $3`,
       [`Resolution failed: ${err.message}`, orgId, sessionId]
     ).catch(e => console.error('Secondary error saving failed loop status:', e.message));
+  }
+}
+
+/**
+ * Incremental session state-graph builder
+ */
+export async function updateSessionStateGraph(orgId, sessionId, promptText, responseText) {
+  try {
+    const graphRes = await query(
+      `SELECT graph_data FROM session_state_graphs WHERE org_id = $1 AND session_id = $2`,
+      [orgId, sessionId]
+    );
+
+    let graph = { nodes: [] };
+    let isNew = true;
+    if (graphRes.rows.length > 0) {
+      graph = graphRes.rows[0].graph_data;
+      isNew = false;
+    }
+
+    const newNodeId = String(graph.nodes.length + 1);
+    const newNode = {
+      id: newNodeId,
+      prompt_text: promptText,
+      response_text: responseText,
+      status: 'current',
+      replaced_by: null
+    };
+
+    const activeNodes = graph.nodes.filter(n => n.status === 'current');
+
+    if (activeNodes.length > 0) {
+      let supersedesNodeId = null;
+
+      // Cheap Rule-Based Check First
+      const supersessionPhrases = [
+        /\binstead\b/i,
+        /\bno wait\b/i,
+        /\bscrap that\b/i,
+        /\bactually do\b/i,
+        /\bactually\b/i,
+        /\bno, do\b/i
+      ];
+      const matchesRule = supersessionPhrases.some(regex => regex.test(promptText));
+
+      if (matchesRule) {
+        supersedesNodeId = activeNodes[activeNodes.length - 1].id;
+      } else {
+        // Escalate to Classifier Call using platform key
+        const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
+        if (apiKey && apiKey !== 'sk-ds-mock-platform-key') {
+          try {
+            const systemPrompt = `You are a state-graph timeline analyzer. Determine if the new prompt in a coding session supersedes and replaces the decisions or context of previous prompts (indicating a change of direction, correction of an error, or scraping of previous approaches).
+Output ONLY a JSON object:
+{
+  "supersedes": true,
+  "superseded_node_id": "ID of the node that is superseded"
+}
+If it does not supersede any node, output:
+{
+  "supersedes": false,
+  "superseded_node_id": null
+}`;
+            const contextText = activeNodes.map(n => `Node ${n.id}: ${n.prompt_text}`).join('\n');
+            const userMessage = `Active Decisions:\n${contextText}\n\nNew Prompt:\n${promptText}`;
+
+            const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
+            let answerText = '';
+
+            if (provider === 'gemini') {
+              const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
+              const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  contents: [
+                    { role: 'user', parts: [{ text: userMessage }] }
+                  ],
+                  systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                  },
+                  generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: 'application/json'
+                  }
+                })
+              });
+
+              if (response.ok) {
+                const resData = await response.json();
+                answerText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+              } else {
+                console.error(`Gemini Classifier returned HTTP ${response.status}: ${await response.text()}`);
+              }
+            } else {
+              // DeepSeek API
+              const response = await fetch('https://api.deepseek.com/chat/completions', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${apiKey}`
+                },
+                body: JSON.stringify({
+                  model: 'deepseek-v4-flash',
+                  messages: [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: userMessage }
+                  ],
+                  temperature: 0.1
+                })
+              });
+
+              if (response.ok) {
+                const resData = await response.json();
+                answerText = resData.choices?.[0]?.message?.content || '';
+              }
+            }
+
+            if (answerText) {
+              let cleanText = answerText.trim();
+              const firstBrace = cleanText.indexOf('{');
+              const lastBrace = cleanText.lastIndexOf('}');
+              if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+                cleanText = cleanText.substring(firstBrace, lastBrace + 1);
+              }
+              const parsed = JSON.parse(cleanText);
+              if (parsed.supersedes && parsed.superseded_node_id) {
+                supersedesNodeId = String(parsed.superseded_node_id);
+              }
+            }
+          } catch (err) {
+            console.error('[State-Graph Classifier Exception] Fall-open:', err.message);
+          }
+        }
+      }
+
+      if (supersedesNodeId) {
+        for (const n of graph.nodes) {
+          if (n.id === supersedesNodeId) {
+            n.status = 'superseded';
+            n.replaced_by = newNodeId;
+            break;
+          }
+        }
+      }
+    }
+
+    graph.nodes.push(newNode);
+
+    if (isNew) {
+      await query(
+        `INSERT INTO session_state_graphs (org_id, session_id, graph_data, updated_at) 
+         VALUES ($1, $2, $3, NOW())`,
+        [orgId, sessionId, JSON.stringify(graph)]
+      );
+    } else {
+      await query(
+        `UPDATE session_state_graphs 
+         SET graph_data = $1, updated_at = NOW() 
+         WHERE org_id = $2 AND session_id = $3`,
+        [JSON.stringify(graph), orgId, sessionId]
+      );
+    }
+    console.log(`[Session State-Graph] Updated session ${sessionId} with node ${newNodeId}`);
+  } catch (err) {
+    console.error('[Session State-Graph Update Error]:', err.message);
   }
 }

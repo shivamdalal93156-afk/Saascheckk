@@ -81,17 +81,16 @@ graph TD
 
 To enable **Loop Resolution** (Plane 2's primary USP), we cannot treat prompts as isolated inputs. We group developer actions into cohesive development sessions.
 
-### A. Context Sniffing
-Explicit session headers (such as `X-Session-ID` or `X-Repository-URL`) are NOT currently sent by default by either Claude Code or OpenCode. Therefore, we do not rely on custom headers for session identification.
+### A. Session Grouping
+* **Session Identifier**: A session is defined by the tuple `(developer_id, project_name)`.
+* **Session Inactivity Timeout (Session Window)**: A session remains open until a gap of **30 minutes of inactivity** occurs, after which the next prompt initializes a new session.
+* **Loop Evaluation Sub-Window**: Loop detection evaluates the **last 5 consecutive prompts** within the active session (with a minimum requirement of 3 prompts).
 
-
-### B. Time-Based Slide Window (Fallback)
-If no explicit session identifier is provided, the proxy groups logs under a dynamic session:
-* **Window Definition**: A session is defined by a `(developer_id, project_name)` tuple.
-* **Inactivity Timeout**: A session remains open until a gap of **30 minutes of inactivity** occurs, after which the next prompt initializes a new session.
-
-### C. Loop Detection Trigger
-For loop detection logic, window thresholds, and Jaccard similarity details, see the canonical definition in [PHASE2_LOOP_RESOLUTION_SPEC.md §1](file:///c:/Users/SHIVAM/Desktop/new_saascheck/PHASE2_LOOP_RESOLUTION_SPEC.md).
+### B. Cascading Loop Detection Pipeline
+Loop detection is performed on raw, uncompressed text of consecutive prompts within the active session sub-window:
+1. **Jaccard Similarity** (Primary local check): If Jaccard similarity is $\ge 0.70$ for all consecutive pairs in the 10-minute sliding window, the loop is confirmed. If it is $< 0.50$, it is discarded.
+2. **Cosine Similarity on Embeddings** (Borderline escalation): Escalated if Jaccard similarity is between $0.50$ and $0.70$. Verified on raw text. If cosine similarity is $\ge 0.75$, the loop is confirmed.
+3. For the detailed cascading pipeline, delivery paths, and state-graph logic, see [PHASE2_LOOP_RESOLUTION_SPEC.md](file:///c:/Users/SHIVAM/Desktop/new_saascheck/PHASE2_LOOP_RESOLUTION_SPEC.md).
 
 ---
 

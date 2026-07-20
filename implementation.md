@@ -95,6 +95,10 @@ This is the ONE place in the pipeline where quality should be prioritized over u
 
 **Recommendation:** don't default to the same Haiku-tier model used for bulk Layer-2 rewrites. Run a small real-world A/B between Claude Sonnet 4.6 and DeepSeek V4 Pro/R1 on actual flagged loop transcripts once you have pilot data, and pick based on which output a human actually trusts more — not on price alone, since price differences here are pennies either way.
 
+> [!NOTE]
+> **Gemini Cost-Review Item (Follow-Up)**: 
+> `gemini-3.5-flash` is currently set as the active Gemini provider model for development/E2E testing (due to rate-limiting on older deprecated models). However, its commercial pricing is significantly higher (~15x input, ~22x output cost vs `gemini-2.0-flash`), which conflicts with low-cost design principles. Before transitioning to a paid commercial key, evaluate cheaper alternatives such as `gemini-2.5-flash-lite` or `gemini-3.1-flash-lite` for this summarization/suggestion task.
+
 ## 4. Pricing tiers (mapped to feature layers)
 
 | Tier | Features included | Buyer / trust-ladder stage | Price/seat/month (draft) | Est. margin at ~$1–2 COGS/seat (recalculated at 3,000 tok/prompt) |

@@ -12,6 +12,9 @@
     "lucide-react": "^1.24.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-is": "^19.2.7",
+    "recharts": "^3.9.2",
+    "simple-icons": "^16.27.0",
     "tailwindcss": "^4.3.2"
   },
   "devDependencies": {

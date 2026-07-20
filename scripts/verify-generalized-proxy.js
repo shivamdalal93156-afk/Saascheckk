@@ -102,8 +102,23 @@ async function main() {
       throw new Error(`Failed to provision proxy route: ${err.error}`);
     }
     const routeData = await routeRes.json();
-    const virtualDevKey = routeData.developer_key.api_key;
     const proxyRouteId = routeData.proxy_route.id;
+
+    // Provision developer key explicitly
+    const keyRes = await fetch(`${proxyUrl}/api/developer-keys`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        developer_name: 'Mock Developer Key',
+        proxy_route_id: proxyRouteId
+      })
+    });
+    if (!keyRes.ok) {
+      const err = await keyRes.json();
+      throw new Error(`Failed to provision developer key: ${err.error}`);
+    }
+    const keyData = await keyRes.json();
+    const virtualDevKey = keyData.api_key;
 
     assert('PROV-1', 'Successfully created proxy route row', !!proxyRouteId);
     assert('PROV-2', 'Successfully generated virtual developer key (sk-sc-dev-...)', virtualDevKey.startsWith('sk-sc-dev-'));

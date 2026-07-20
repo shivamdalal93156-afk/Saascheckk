@@ -1,0 +1,260 @@
+
+/* SaaSCheck — Connect Service modal styles. Reuses the same --bg, --surface,
+   --border, --text, --accent-teal tokens defined in dashboard.css. Import
+   dashboard.css before this file. */
+
+.csm-overlay {
+  --surface: var(--color-card, #ffffff);
+  --bg: var(--color-background, #f8f9fa);
+  --border: var(--color-border, #e9ecef);
+  --text: var(--color-foreground, #000000);
+  --text-secondary: var(--color-muted-foreground, #6c757d);
+
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 23, 26, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 20px;
+  backdrop-filter: blur(4px);
+}
+
+.csm-panel {
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+  position: relative;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.csm-panel-grid {
+  width: 100%;
+  max-width: 760px;
+  padding: 32px;
+}
+
+.csm-panel-split {
+  width: 100%;
+  max-width: 860px;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+}
+
+.csm-panel-left {
+  padding: 32px;
+}
+
+.csm-panel-right {
+  background: var(--bg);
+  padding: 32px;
+  border-left: 1px solid var(--border);
+}
+
+.csm-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.csm-close:hover {
+  background: var(--border);
+}
+
+.csm-title {
+  font-family: "General Sans", "Inter", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.csm-title-center {
+  text-align: center;
+}
+
+.csm-subtitle {
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  margin: 0 0 24px;
+}
+
+.csm-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.csm-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.csm-tile:hover {
+  border-color: var(--accent-teal);
+}
+.csm-tile img {
+  height: 28px;
+  width: 28px;
+  object-fit: contain;
+}
+
+.csm-other-icon {
+  border-radius: 50%;
+  background: var(--border);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.csm-cancel-full {
+  width: 100%;
+}
+
+.csm-provider-logo-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.csm-form {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.csm-field label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+
+.csm-field input,
+.csm-field select {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  color: var(--text);
+  background: var(--surface);
+}
+.csm-field input:focus,
+.csm-field select:focus {
+  outline: none;
+  border-color: var(--accent-teal);
+}
+
+.csm-error {
+  color: var(--accent-amber);
+  font-size: 12.5px;
+  margin: 0;
+}
+
+.csm-form-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.csm-form-actions .btn-primary,
+.csm-form-actions .btn-secondary {
+  flex: 1;
+  justify-content: center;
+}
+
+.csm-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+}
+.csm-steps > li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 30px;
+  margin-bottom: 22px;
+}
+.csm-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-teal-soft);
+  color: var(--accent-teal);
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.csm-steps strong {
+  display: block;
+  font-size: 13.5px;
+  margin-bottom: 4px;
+}
+.csm-steps ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.csm-steps a {
+  color: var(--accent-teal);
+  font-weight: 500;
+}
+
+.csm-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--accent-amber-soft);
+  border: 1px solid var(--accent-amber);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .csm-panel-split {
+    grid-template-columns: 1fr;
+  }
+  .csm-panel-right {
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .csm-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

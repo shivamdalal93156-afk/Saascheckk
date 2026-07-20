@@ -11,9 +11,9 @@ if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is missing.');
 }
 
-// POST /api/auth/signup - Create new admin user and organization workspace
+// POST /api/auth/signup - Create new user with 3 account types (organisation | developer | single_person)
 router.post('/auth/signup', async (req, res) => {
-  const { email, password, org_name } = req.body;
+  const { email, password, org_name, account_type = 'organisation', invite_token } = req.body;
 
   if (!email || typeof email !== 'string' || !email.includes('@')) {
     return res.status(400).json({ error: 'Valid email is required.' });
@@ -22,48 +22,89 @@ router.post('/auth/signup', async (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
 
-  const nameOfOrg = (org_name && typeof org_name === 'string' && org_name.trim() !== '')
-    ? org_name.trim()
-    : `${email.split('@')[0]}'s Org`;
+  const cleanEmail = email.trim().toLowerCase();
 
   try {
     // 1. Check if user already exists
-    const userCheck = await query('SELECT id FROM auth.users WHERE email = $1', [email.trim().toLowerCase()]);
+    const userCheck = await query('SELECT id FROM auth.users WHERE email = $1', [cleanEmail]);
     if (userCheck.rows.length > 0) {
       return res.status(400).json({ error: 'User already exists.' });
     }
 
-    // 2. Hash password and insert user into auth.users
+    // 2. Hash password and insert user
     const passwordHash = await bcrypt.hash(password, 10);
     const userInsert = await query(
       `INSERT INTO auth.users (id, email, encrypted_password, role, aud)
        VALUES (gen_random_uuid(), $1, $2, 'authenticated', 'authenticated')
        RETURNING id`,
-      [email.trim().toLowerCase(), passwordHash]
+      [cleanEmail, passwordHash]
     );
     const userId = userInsert.rows[0].id;
 
-    // 3. Create organization with owner_id
-    const orgInsert = await query(
-      `INSERT INTO organizations (id, name, owner_id)
-       VALUES (gen_random_uuid(), $1, $2)
-       RETURNING id`,
-      [nameOfOrg, userId]
-    );
-    const orgId = orgInsert.rows[0].id;
+    let orgId = null;
+    let appRole = 'admin';
 
-    // 4. Create public.user_roles row with app_role = 'admin'
+    // Account Type 1: DEVELOPER SIGNUP (Invited member)
+    if (account_type === 'developer' || invite_token) {
+      if (!invite_token) {
+        return res.status(400).json({ error: 'Invite token is required for developer signup.' });
+      }
+
+      const inviteRes = await query(
+        `SELECT workspace_id, role FROM invites WHERE invite_token = $1 AND status = 'pending'`,
+        [invite_token]
+      );
+      if (inviteRes.rows.length === 0) {
+        return res.status(400).json({ error: 'Invalid or expired invite token.' });
+      }
+
+      orgId = inviteRes.rows[0].workspace_id;
+      appRole = inviteRes.rows[0].role || 'developer';
+
+      // Mark invite accepted
+      await query(`UPDATE invites SET status = 'accepted' WHERE invite_token = $1`, [invite_token]);
+    } 
+    // Account Type 2 & 3: ORGANISATION or SINGLE PERSON (Solo Workspace)
+    else {
+      appRole = 'admin';
+      const defaultOrgName = account_type === 'single_person'
+        ? (org_name || `${cleanEmail.split('@')[0]}'s Workspace`)
+        : (org_name || `${cleanEmail.split('@')[0]}'s Organisation`);
+
+      const orgInsert = await query(
+        `INSERT INTO organizations (id, name, owner_id)
+         VALUES (gen_random_uuid(), $1, $2)
+         RETURNING id`,
+        [defaultOrgName, userId]
+      );
+      orgId = orgInsert.rows[0].id;
+
+      // Auto-provision default team row for both Organisation and Single Person accounts
+      const defaultTeamName = account_type === 'single_person' ? 'Personal Workspace' : 'Engineering';
+      await query(
+        `INSERT INTO teams (org_id, name) VALUES ($1, $2) ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name`,
+        [orgId, defaultTeamName]
+      );
+
+      // Create team_members entry for owner
+      await query(
+        `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT DO NOTHING`,
+        [orgId, userId]
+      );
+    }
+
+    // 4. Create public.user_roles row
     await query(
       `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
-       VALUES ($1, $2, 'admin')
-       ON CONFLICT (user_id) DO UPDATE SET app_role = 'admin', workspace_id = $2`,
-      [userId, orgId]
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE SET app_role = $3, workspace_id = $2`,
+      [userId, orgId, appRole]
     );
 
     // 5. Generate JWT
-    const token = jwt.sign({ userId, orgId, role: 'admin' }, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ userId, orgId, role: appRole }, JWT_SECRET, { expiresIn: '7d' });
 
-    return res.status(201).json({ token, userId, orgId, role: 'admin' });
+    return res.status(201).json({ token, userId, orgId, role: appRole, account_type });
   } catch (err) {
     console.error('[Auth Signup Error]:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });

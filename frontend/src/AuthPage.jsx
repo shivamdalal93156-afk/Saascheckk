@@ -3,8 +3,8 @@ import { ShieldAlert, Loader2, ArrowRight, ArrowLeft } from 'lucide-react';
 import './auth.css';
 
 export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
-  // 'org' = Organization Account, 'personal' = Personal Sandbox Account
-  const [accountType, setAccountType] = useState('org');
+  // 'organisation' | 'developer' | 'single_person'
+  const [accountType, setAccountType] = useState('organisation');
   // 'login' | 'signup'
   const [mode, setMode] = useState('login');
 
@@ -12,6 +12,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [orgName, setOrgName] = useState('');
+  const [inviteToken, setInviteToken] = useState('');
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -25,11 +26,22 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
     const payload = {
       email: email.trim(),
-      password
+      password,
+      account_type: accountType
     };
 
-    if (mode === 'signup' && accountType === 'org' && orgName.trim() !== '') {
-      payload.org_name = orgName.trim();
+    if (mode === 'signup') {
+      if (accountType === 'organisation' && orgName.trim() !== '') {
+        payload.org_name = orgName.trim();
+      }
+      if (accountType === 'developer') {
+        if (!inviteToken.trim()) {
+          setError('Please paste your developer invite token.');
+          setLoading(false);
+          return;
+        }
+        payload.invite_token = inviteToken.trim();
+      }
     }
 
     const endpoint = mode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
@@ -99,33 +111,39 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
             SaaSCheck<sup>®</sup>
           </a>
           <p className="auth-subtitle">
-            {mode === 'login' ? 'Access your cost sandbox' : 'Provision a new optimizer'}
+            {mode === 'login' ? 'Access your cost sandbox' : 'Provision a new workspace account'}
           </p>
         </div>
 
-        {/* Options Switcher: Organization vs Personal */}
-        <div className="auth-options">
-          <button
-            type="button"
-            className={`auth-opt-btn ${accountType === 'org' ? 'active' : ''}`}
-            onClick={() => {
-              setAccountType('org');
-              setError('');
-            }}
-          >
-            Organization Workspace
-          </button>
-          <button
-            type="button"
-            className={`auth-opt-btn ${accountType === 'personal' ? 'active' : ''}`}
-            onClick={() => {
-              setAccountType('personal');
-              setError('');
-            }}
-          >
-            Personal Sandbox
-          </button>
-        </div>
+        {/* Options Switcher: Organisation vs Developer vs Single Person */}
+        {mode === 'signup' && (
+          <div className="auth-options" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '4px' }}>
+            <button
+              type="button"
+              className={`auth-opt-btn ${accountType === 'organisation' ? 'active' : ''}`}
+              onClick={() => { setAccountType('organisation'); setError(''); }}
+              style={{ fontSize: '10px', padding: '6px 4px' }}
+            >
+              Organisation
+            </button>
+            <button
+              type="button"
+              className={`auth-opt-btn ${accountType === 'developer' ? 'active' : ''}`}
+              onClick={() => { setAccountType('developer'); setError(''); }}
+              style={{ fontSize: '10px', padding: '6px 4px' }}
+            >
+              Developer
+            </button>
+            <button
+              type="button"
+              className={`auth-opt-btn ${accountType === 'single_person' ? 'active' : ''}`}
+              onClick={() => { setAccountType('single_person'); setError(''); }}
+              style={{ fontSize: '10px', padding: '6px 4px' }}
+            >
+              Single Person
+            </button>
+          </div>
+        )}
 
         {/* Auth Error Display */}
         {error && (
@@ -161,8 +179,8 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
             />
           </div>
 
-          {/* Org name field shown only for Org Signups */}
-          {mode === 'signup' && accountType === 'org' && (
+          {/* Org Name field for Organisation Signups */}
+          {mode === 'signup' && accountType === 'organisation' && (
             <div className="auth-input-group">
               <label className="auth-input-label">Organization Name</label>
               <input
@@ -171,6 +189,21 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                 placeholder="e.g. Acme Corp"
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
+                className="auth-input"
+              />
+            </div>
+          )}
+
+          {/* Invite Token field for Developer Signups */}
+          {mode === 'signup' && accountType === 'developer' && (
+            <div className="auth-input-group">
+              <label className="auth-input-label">Developer Invite Token</label>
+              <input
+                type="text"
+                required
+                placeholder="Paste your invite token..."
+                value={inviteToken}
+                onChange={(e) => setInviteToken(e.target.value)}
                 className="auth-input"
               />
             </div>

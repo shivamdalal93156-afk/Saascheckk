@@ -33,6 +33,11 @@ import LogSubscriptionModal from './LogSubscriptionModal.jsx';
 import TeamTab from './TeamTab.jsx';
 import AlertsTab from './AlertsTab.jsx';
 import DeveloperPortal from './DeveloperPortal.jsx';
+import ServicesTab from './ServicesTab.jsx';
+import ApiUsageTab from './ApiUsageTab.jsx';
+import BudgetAlertsTab from './BudgetAlertsTab.jsx';
+import IntegrationsTab from './IntegrationsTab.jsx';
+import TeamMembersTab from './TeamMembersTab.jsx';
 import './connect-service.css';
 
 const PROVIDER_TAGS = {
@@ -545,10 +550,11 @@ export default function App() {
   // Admin Portal consolidated 5-item menu navigation (Dashboard, Team & Routes, Alerts, Integrations, Settings)
   const menuItems = [
     { id: 'overview', label: 'Dashboard', icon: Activity },
-    { id: 'team', label: 'Team & Routes', icon: UserCheck },
-    { id: 'alerts', label: 'Alerts', icon: ShieldAlert },
-    { id: 'pipelines', label: 'Integrations', icon: Database, badge: integrations.length > 0 ? String(integrations.length) : null },
-    { id: 'settings', label: 'Settings', icon: Settings }
+    { id: 'services', label: 'Services', icon: Layers },
+    { id: 'api_usage', label: 'API Usage', icon: Database },
+    { id: 'budget_alerts', label: 'Budget & Alerts', icon: ShieldAlert },
+    { id: 'pipelines', label: 'Integrations', icon: HardDrive, badge: integrations.length > 0 ? String(integrations.length) : null },
+    { id: 'team', label: 'Team / Members', icon: UserCheck }
   ];
 
   const generalItems = [
@@ -757,6 +763,9 @@ export default function App() {
             <div>
               <h2 className="text-xl md:text-2xl font-extrabold tracking-tight capitalize text-foreground">
                 {activeTab === 'overview' && 'SaaSCheck Cost Overview'}
+                {activeTab === 'services' && 'Services & Subscriptions Summary'}
+                {activeTab === 'api_usage' && 'Per-Request API Usage Logs'}
+                {activeTab === 'budget_alerts' && 'Budget Governance & Loop Alerts'}
                 {activeTab === 'team' && 'Team Cost Governance'}
                 {activeTab === 'alerts' && 'Governance & Cost Alerts'}
                 {activeTab === 'pipelines' && 'Cost Pipelines Manager'}
@@ -768,6 +777,9 @@ export default function App() {
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {activeTab === 'overview' && 'AI spend visibility + efficiency for small agency/startup teams.'}
+                {activeTab === 'services' && 'Section A (API Key Services) and Section B (SaaS Subscriptions) stacked breakdown.'}
+                {activeTab === 'api_usage' && 'Granular per-request prompt logs, token counts, cost rates, and loop flags.'}
+                {activeTab === 'budget_alerts' && 'Unified governance panel for loop detection alerts and organizational budget limits.'}
                 {activeTab === 'team' && 'Manage developer proxy keys, track API usage, and analyze cost waste summaries.'}
                 {activeTab === 'alerts' && 'Monitor infinite loops, configure budget thresholds, and manage savings policies.'}
                 {activeTab === 'pipelines' && 'Manage API integrations and manual spend streams.'}
@@ -810,258 +822,29 @@ export default function App() {
           {/* Overview Dashboard Widgets */}
           {activeTab === 'overview' && <Dashboard token={token} />}
 
-          {/* Team Settings and Developer Key Usage directory */}
-          {activeTab === 'team' && <TeamTab token={token} />}
+          {/* Services Tab: Section A (API Key Services) & Section B (SaaS Subscriptions) */}
+          {activeTab === 'services' && (
+            <ServicesTab
+              token={token}
+              onOpenLogSubModal={() => setShowSubModal(true)}
+              onOpenConnectModal={() => setShowConnectModal(true)}
+            />
+          )}
+
+          {/* API Usage Tab: Per-Request Granular Logs */}
+          {activeTab === 'api_usage' && <ApiUsageTab token={token} />}
+
+          {/* Budget & Alerts Tab: Merged Loop Alerts & Budget Governance */}
+          {activeTab === 'budget_alerts' && <BudgetAlertsTab token={token} />}
+
+          {/* Team / Members Tab: Directory View of Teams & Member Key Assignments */}
+          {activeTab === 'team' && <TeamMembersTab token={token} />}
 
           {/* Governance alerts and Budget settings */}
           {activeTab === 'alerts' && <AlertsTab token={token} />}
 
-          {/* Connected Integrations & Manual Spend Forms */}
-          {activeTab === 'pipelines' && (
-            <div className="space-y-6">
-
-              {/* Connected Integrations table */}
-              <div className="bg-card border border-border rounded-lg p-5 shadow-lg animate-slide-in-up">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-bold text-foreground">Connected Integrations</h3>
-
-                  {/* Optional Polling Dates */}
-                  <div className="flex items-center gap-2 bg-secondary border border-border px-2.5 py-1 rounded-lg text-[10px]">
-                    <span className="text-muted-foreground font-bold">Start:</span>
-                    <input
-                      type="date"
-                      value={pollDates.startDate}
-                      onChange={(e) => setPollDates(prev => ({ ...prev, startDate: e.target.value }))}
-                      className="bg-transparent border-none outline-none text-foreground w-20 text-[10px]"
-                    />
-                    <span className="text-muted-foreground font-bold">End:</span>
-                    <input
-                      type="date"
-                      value={pollDates.endDate}
-                      onChange={(e) => setPollDates(prev => ({ ...prev, endDate: e.target.value }))}
-                      className="bg-transparent border-none outline-none text-foreground w-20 text-[10px]"
-                    />
-                  </div>
-                </div>
-
-                {integrations.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-4 text-center">No pipelines synced to this workspace.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                          <th className="py-2.5 px-3">Pipeline ID</th>
-                          <th className="py-2.5 px-3">Provider</th>
-                          <th className="py-2.5 px-3">Created</th>
-                          <th className="py-2.5 px-3 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {integrations.map((item) => {
-                          const status = pollStatus[item.id] || {};
-                          return (
-                            <tr key={item.id} className="border-b border-border hover:bg-secondary transition-all">
-                              <td className="py-3 px-3 font-mono text-[11px] text-muted-foreground truncate max-w-[120px]">{item.id}</td>
-                              <td className="py-3 px-3">
-                                <span className="font-semibold text-foreground mr-2">{item.provider}</span>
-                                {PROVIDER_TAGS[item.provider] && (
-                                  <span className={`text-[8px] px-1.5 py-0.2 rounded border font-extrabold ${PROVIDER_TAGS[item.provider].color}`}>
-                                    {PROVIDER_TAGS[item.provider].label}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-3 px-3 text-muted-foreground">{new Date(item.created_at).toLocaleDateString()}</td>
-                              <td className="py-3 px-3 text-right">
-                                <button
-                                  onClick={() => handleTriggerPoll(item.id, item.provider)}
-                                  disabled={status.loading}
-                                  className="bg-secondary border border-border text-foreground text-xs px-2.5 py-1 rounded hover:bg-primary hover:text-white transition-all font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
-                                >
-                                  {status.loading ? (
-                                    <>
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                      <span>Syncing...</span>
-                                    </>
-                                  ) : (
-                                    <span>Trigger Poll</span>
-                                  )}
-                                </button>
-                                {status.result && <div className="text-[9px] text-emerald-400 mt-1">{status.result}</div>}
-                                {status.error && <div className="text-[9px] text-rose-500 mt-1 max-w-[200px] ml-auto">{status.error}</div>}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* Token usage table */}
-              <div className="bg-card border border-border rounded-lg p-5 shadow-lg animate-slide-in-up">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-bold text-foreground">LLM Token Usage Logs (provider_usage)</h3>
-                  <button
-                    onClick={fetchUsageData}
-                    className="text-[10px] font-semibold text-muted-foreground hover:text-foreground bg-secondary px-2.5 py-1 rounded-lg border border-border transition-all cursor-pointer"
-                  >
-                    Refresh
-                  </button>
-                </div>
-
-                {usageRows.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-4 text-center">No token logs synchronized.</p>
-                ) : (
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px] sticky top-0 bg-card z-10">
-                          <th className="py-2.5 px-3">Provider</th>
-                          <th className="py-2.5 px-3">Model</th>
-                          <th className="py-2.5 px-3">Date</th>
-                          <th className="py-2.5 px-3 text-right">Input</th>
-                          <th className="py-2.5 px-3 text-right">Output</th>
-                          <th className="py-2.5 px-3 text-right">Cost (USD)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {usageRows.map((row) => (
-                          <tr key={row.id} className="border-b border-border hover:bg-secondary transition-all">
-                            <td className="py-3 px-3">
-                              <span className="font-semibold text-foreground mr-1.5">{row.provider}</span>
-                              {PROVIDER_TAGS[row.provider] && (
-                                <span className={`text-[7px] px-1 py-0.2 rounded border font-extrabold ${PROVIDER_TAGS[row.provider].color}`}>
-                                  {PROVIDER_TAGS[row.provider].label}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 font-semibold text-foreground text-[11px]">{row.model}</td>
-                            <td className="py-3 px-3 text-muted-foreground text-[11px]">{row.date_bucket}</td>
-                            <td className="py-3 px-3 text-right font-mono text-[11px] text-muted-foreground">{Number(row.input_tokens).toLocaleString()}</td>
-                            <td className="py-3 px-3 text-right font-mono text-[11px] text-muted-foreground">{Number(row.output_tokens).toLocaleString()}</td>
-                            <td className="py-3 px-3">{renderCostCell(row.cost_usd, row.provider, false, row.cost_is_estimated)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* Cloud Infrastructure table */}
-              <div className="bg-card border border-border rounded-lg p-5 shadow-lg animate-slide-in-up">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-bold text-foreground">Cloud Infrastructure Logs (infra_usage)</h3>
-                  <button
-                    onClick={fetchInfraData}
-                    className="text-[10px] font-semibold text-muted-foreground hover:text-foreground bg-secondary px-2.5 py-1 rounded-lg border border-border transition-all cursor-pointer"
-                  >
-                    Refresh
-                  </button>
-                </div>
-
-                {infraRows.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-4 text-center">No infra logs synchronized.</p>
-                ) : (
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px] sticky top-0 bg-card z-10">
-                          <th className="py-2.5 px-3">Provider</th>
-                          <th className="py-2.5 px-3">SKU / Service</th>
-                          <th className="py-2.5 px-3">Date</th>
-                          <th className="py-2.5 px-3 text-right">Quantity</th>
-                          <th className="py-2.5 px-3">Unit</th>
-                          <th className="py-2.5 px-3 text-right">Billed Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {infraRows.map((row) => (
-                          <tr key={row.id} className="border-b border-border hover:bg-secondary transition-all">
-                            <td className="py-3 px-3">
-                              <span className="font-semibold text-foreground mr-1.5">{row.provider}</span>
-                              {PROVIDER_TAGS[row.provider] && (
-                                <span className={`text-[7px] px-1 py-0.2 rounded border font-extrabold ${PROVIDER_TAGS[row.provider].color}`}>
-                                  {PROVIDER_TAGS[row.provider].label}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 font-semibold text-foreground text-[11px]">{row.resource_or_sku}</td>
-                            <td className="py-3 px-3 text-muted-foreground text-[11px]">{row.date_bucket}</td>
-                            <td className="py-3 px-3 text-right font-mono text-[11px] text-muted-foreground">{Number(row.quantity).toLocaleString()}</td>
-                            <td className="py-3 px-3 text-muted-foreground text-[11px]">{row.unit}</td>
-                            <td className="py-3 px-3">{renderCostCell(row.cost_usd, row.provider, false, row.cost_is_estimated)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* Manual Spend table */}
-              <div className="bg-card border border-border rounded-lg p-5 shadow-lg animate-slide-in-up">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-bold text-foreground">Manual Spend Logs (manual_spend)</h3>
-                  <button
-                    onClick={fetchManualData}
-                    className="text-[10px] font-semibold text-muted-foreground hover:text-foreground bg-secondary px-2.5 py-1 rounded-lg border border-border transition-all cursor-pointer"
-                  >
-                    Refresh
-                  </button>
-                </div>
-
-                {manualRows.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-4 text-center">No manual spend logs entered.</p>
-                ) : (
-                  <div className="overflow-x-auto max-h-72 overflow-y-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                          <th className="py-2.5 px-3">Provider</th>
-                          <th className="py-2.5 px-3">Date</th>
-                          <th className="py-2.5 px-3 text-right">Cost (USD)</th>
-                          <th className="py-2.5 px-3 text-right">Quantity</th>
-                          <th className="py-2.5 px-3">Unit</th>
-                          <th className="py-2.5 px-3">Description</th>
-                          <th className="py-2.5 px-3 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {manualRows.map((row) => (
-                          <tr key={row.id} className="border-b border-border hover:bg-secondary transition-all">
-                            <td className="py-3 px-3">
-                              <span className="font-semibold text-foreground mr-1.5">{row.provider}</span>
-                              {PROVIDER_TAGS[row.provider] && (
-                                <span className={`text-[7px] px-1 py-0.2 rounded border font-extrabold ${PROVIDER_TAGS[row.provider].color}`}>
-                                  {PROVIDER_TAGS[row.provider].label}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-muted-foreground text-[11px]">{row.date_bucket}</td>
-                            <td className="py-3 px-3">{renderCostCell(row.cost_usd, row.provider, true)}</td>
-                            <td className="py-3 px-3 text-right font-mono text-[11px] text-muted-foreground">{Number(row.quantity).toLocaleString()}</td>
-                            <td className="py-3 px-3 text-muted-foreground text-[11px]">{row.unit}</td>
-                            <td className="py-3 px-3 text-foreground text-[11px] truncate max-w-[120px]">{row.description || 'N/A'}</td>
-                            <td className="py-3 px-3 text-right">
-                              <button
-                                onClick={() => handleDeleteManualSpend(row.id)}
-                                className="text-destructive hover:bg-destructive/10 p-1.5 rounded transition-all cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          {/* Integrations Tab: Redesigned N-Key Generator Flow */}
+          {activeTab === 'pipelines' && <IntegrationsTab token={token} />}
 
           {/* Other tab placeholders */}
           {activeTab === 'calendar' && (

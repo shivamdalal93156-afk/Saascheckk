@@ -1,0 +1,304 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Cpu,
+  CreditCard,
+  CheckCircle2,
+  AlertTriangle,
+  Loader2,
+  ExternalLink,
+  Trash2,
+  PlusCircle,
+  Sparkles,
+  Search,
+  Filter
+} from 'lucide-react';
+
+function formatUsd(n) {
+  return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
+}
+
+export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectModal }) {
+  const [loading, setLoading] = useState(true);
+  const [servicesData, setServicesData] = useState({ api_services: [], saas_subscriptions: [] });
+  const [error, setError] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const fetchServices = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/services/summary', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP error ${res.status}`);
+      }
+      const data = await res.json();
+      setServicesData(data);
+    } catch (err) {
+      setError(err.message || 'Failed to load services data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (token) fetchServices();
+  }, [token]);
+
+  const handleDeleteSubscription = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this subscription record?')) return;
+    try {
+      const res = await fetch(`/api/manual-spend/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to delete subscription');
+      fetchServices();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="h-64 flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        <span className="text-xs text-muted-foreground">Loading connected services & subscriptions...</span>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+        {error}
+      </div>
+    );
+  }
+
+  const filteredApiServices = servicesData.api_services.filter(s =>
+    (s.label || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (s.provider || '').toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const filteredSaasSubs = servicesData.saas_subscriptions.filter(s =>
+    (s.provider || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (s.description || '').toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-8">
+
+      {/* Header controls & filter */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search AI providers or SaaS tools..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full h-9 pl-9 pr-4 rounded-lg bg-background border border-border text-xs focus:outline-none focus:border-primary"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          {onOpenLogSubModal && (
+            <button
+              onClick={onOpenLogSubModal}
+              className="h-9 px-3.5 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-primary" />
+              <span>Log SaaS Subscription</span>
+            </button>
+          )}
+          {onOpenConnectModal && (
+            <button
+              onClick={onOpenConnectModal}
+              className="h-9 px-3.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Connect AI Route</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* SECTION A — API Key Services */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
+        <div className="flex items-center justify-between border-b border-border/60 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+              <Cpu className="w-5 h-5 text-emerald-400" />
+              <span>Section A — API Key Services</span>
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Connected AI provider model routes & real-time proxy token spend</p>
+          </div>
+          <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-extrabold">
+            {filteredApiServices.length} Routes Connected
+          </span>
+        </div>
+
+        {filteredApiServices.length === 0 ? (
+          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
+            No API key routes configured. Click "Connect AI Route" to set up an AI gateway endpoint.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                  <th className="py-3 px-4">Service</th>
+                  <th className="py-3 px-4 text-right">Tokens / Spent</th>
+                  <th className="py-3 px-4 text-right">$/1K Tokens</th>
+                  <th className="py-3 px-4">AI Insights</th>
+                  <th className="py-3 px-4 text-center">Anomalies</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredApiServices.map((row) => (
+                  <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center font-bold text-emerald-400 uppercase text-[10px]">
+                          {row.provider.slice(0, 2)}
+                        </div>
+                        <div>
+                          <div className="font-bold text-foreground">{row.label}</div>
+                          <div className="text-[10px] text-muted-foreground font-mono">{row.compatibility_mode}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-foreground">{formatUsd(row.total_cost)}</div>
+                      <div className="text-[10px] text-muted-foreground">{row.tokens_used.toLocaleString()} tokens</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono font-semibold text-foreground">
+                      {row.cost_per_1k != null ? `$${row.cost_per_1k}` : '—'}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-primary" />
+                        <span>{row.ai_insights}</span>
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      {row.anomalies_count > 0 ? (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center justify-center gap-1 mx-auto w-fit">
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>{row.anomalies_count} Flagged</span>
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mx-auto w-fit block">
+                          Clean
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        {row.status.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <span className="text-[11px] font-mono text-muted-foreground">Proxy Active</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* SECTION B — SaaS Subscriptions */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
+        <div className="flex items-center justify-between border-b border-border/60 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+              <CreditCard className="w-5 h-5 text-primary" />
+              <span>Section B — SaaS Subscriptions</span>
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Manually logged recurring SaaS software & cloud infrastructure subscriptions</p>
+          </div>
+          <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold">
+            {filteredSaasSubs.length} Subscriptions Logged
+          </span>
+        </div>
+
+        {filteredSaasSubs.length === 0 ? (
+          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
+            No SaaS subscriptions logged yet. Click "Log SaaS Subscription" to record recurring tool costs.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                  <th className="py-3 px-4">Service</th>
+                  <th className="py-3 px-4 text-right">Tokens / Spent</th>
+                  <th className="py-3 px-4 text-right">$/1K Tokens</th>
+                  <th className="py-3 px-4">AI Insights</th>
+                  <th className="py-3 px-4 text-center">Anomalies</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredSaasSubs.map((row) => (
+                  <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-primary uppercase text-[10px]">
+                          {row.provider.slice(0, 2)}
+                        </div>
+                        <div>
+                          <div className="font-bold text-foreground uppercase">{row.provider}</div>
+                          <div className="text-[10px] text-muted-foreground">{row.description || 'Subscription log'}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-foreground">{formatUsd(row.cost_usd)}</div>
+                      <div className="text-[10px] text-muted-foreground">{row.tokens_spent}</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono text-muted-foreground">
+                      {row.cost_per_1k != null ? `$${row.cost_per_1k}` : '—'}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-primary" />
+                        <span>{row.ai_insights}</span>
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        None
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        ACTIVE
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        onClick={() => handleDeleteSubscription(row.id)}
+                        className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
+                        title="Delete Subscription Log"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+    </div>
+  );
+}

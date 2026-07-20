@@ -1,5 +1,5 @@
 import express from 'express';
-import { query } from '../config/db.js';
+import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
@@ -472,7 +472,17 @@ router.get('/team-usage-summary', requireAuth, requireAdmin, async (req, res) =>
 // GET /api/loop-resolutions - List loop resolutions (Admin Only)
 router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
+  const { developer_key_id } = req.query;
+
   try {
+    let whereClause = `WHERE lr.org_id = $1 AND lr.status != 'dismissed'`;
+    const params = [org_id];
+
+    if (developer_key_id && developer_key_id.trim() !== '') {
+      params.push(developer_key_id.trim());
+      whereClause += ` AND lr.developer_key_id = $${params.length}`;
+    }
+
     const loopsRes = await query(
       `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
               lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
@@ -482,9 +492,9 @@ router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
        FROM loop_resolutions lr
        JOIN developer_keys dk ON lr.developer_key_id = dk.id
        JOIN auth.users u ON dk.user_id = u.id
-       WHERE lr.org_id = $1 AND lr.status != 'dismissed'
+       ${whereClause}
        ORDER BY lr.flagged_at DESC`,
-      [org_id]
+      params
     );
     return res.json(loopsRes.rows);
   } catch (err) {
@@ -572,16 +582,27 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const savingsRes = await query('SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
     const routesRes = await query('SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1', [org_id]);
     const teamsRes = await query('SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1', [org_id]);
+    const tokensRes = await query('SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as total_tokens FROM prompt_logs WHERE org_id = $1', [org_id]);
+    const wastedTokensRes = await query('SELECT COALESCE(SUM(estimated_tokens_saved), 0)::bigint as wasted_tokens FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
 
-    const plane1Spend = Number(infraRes.rows[0].plane1_spend) + Number(manualRes.rows[0].manual_spend);
-    const plane2Spend = Number(proxyRes.rows[0].plane2_spend);
-    const totalSpend = plane1Spend + plane2Spend;
+    const saasSpend = Number(manualRes.rows[0].manual_spend);
+    const apiSpend = Number(proxyRes.rows[0].plane2_spend) + Number(infraRes.rows[0].plane1_spend);
+    const totalSpend = saasSpend + apiSpend;
+
+    const totalTokens = Number(tokensRes.rows[0].total_tokens);
+    const wastedTokens = Number(wastedTokensRes.rows[0].wasted_tokens);
+    const wastePercentage = totalTokens === 0 ? 0.0 : Number(((wastedTokens / totalTokens) * 100).toFixed(2));
 
     return res.json({
       total_spend: Number(totalSpend.toFixed(6)),
-      plane1_spend: Number(plane1Spend.toFixed(6)),
-      plane2_spend: Number(plane2Spend.toFixed(6)),
+      saas_spend: Number(saasSpend.toFixed(6)),
+      api_spend: Number(apiSpend.toFixed(6)),
+      plane1_spend: Number(Number(infraRes.rows[0].plane1_spend || 0).toFixed(6)),
+      plane2_spend: Number(Number(proxyRes.rows[0].plane2_spend || 0).toFixed(6)),
       estimated_savings_total: Number(Number(savingsRes.rows[0].savings_total).toFixed(6)),
+      waste_percentage: wastePercentage,
+      wasted_tokens: wastedTokens,
+      total_tokens_used: totalTokens,
       routes_count: routesRes.rows[0].routes_count,
       teams_count: teamsRes.rows[0].teams_count
     });
@@ -591,23 +612,469 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+// GET /api/teams/spend-summary - Aggregated SaaS + API spend per team (Admin Only)
+router.get('/teams/spend-summary', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
+
+  try {
+    const dbRes = await query(
+      `SELECT t.id as team_id, t.name as team_name,
+              COALESCE(SUM(pl.cost_usd), 0)::numeric as api_spend,
+              0.0::numeric as saas_spend
+       FROM teams t
+       LEFT JOIN developer_keys dk ON t.id = dk.team_id
+       LEFT JOIN prompt_logs pl ON dk.id = pl.developer_key_id
+       WHERE t.org_id = $1
+       GROUP BY t.id, t.name
+       ORDER BY t.name ASC`,
+      [org_id]
+    );
+
+    const teams = dbRes.rows.map(row => {
+      const apiSpend = Number(row.api_spend || 0);
+      const saasSpend = Number(row.saas_spend || 0);
+      return {
+        team_id: row.team_id,
+        team_name: row.team_name,
+        api_spend: Number(apiSpend.toFixed(6)),
+        saas_spend: Number(saasSpend.toFixed(6)),
+        total_spend: Number((apiSpend + saasSpend).toFixed(6))
+      };
+    });
+
+    return res.json(teams);
+  } catch (err) {
+    console.error('Error fetching team spend summary:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/services/summary - Summary of API Key Services (Section A) and SaaS Subscriptions (Section B)
+router.get('/services/summary', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
+
+  try {
+    // Section A: API Key Services (group by proxy route)
+    const apiRoutesRes = await query(
+      `SELECT pr.id, pr.label, pr.compatibility_mode, pr.upstream_base_url, pr.created_at,
+              COALESCE(SUM(pl.input_tokens + pl.output_tokens), 0)::bigint as tokens_used,
+              COALESCE(SUM(pl.cost_usd), 0)::numeric as total_cost,
+              COUNT(DISTINCT lr.id)::integer as anomalies_count
+       FROM proxy_routes pr
+       LEFT JOIN developer_keys dk ON pr.id = dk.proxy_route_id
+       LEFT JOIN prompt_logs pl ON dk.id = pl.developer_key_id
+       LEFT JOIN loop_resolutions lr ON dk.id = lr.developer_key_id AND lr.status = 'pending'
+       WHERE pr.org_id = $1
+       GROUP BY pr.id, pr.label, pr.compatibility_mode, pr.upstream_base_url, pr.created_at
+       ORDER BY pr.created_at DESC`,
+      [org_id]
+    );
+
+    const apiServices = apiRoutesRes.rows.map(row => {
+      const tokensUsed = Number(row.tokens_used || 0);
+      const totalCost = Number(row.total_cost || 0);
+      const costPer1k = tokensUsed > 0 ? Number((totalCost / (tokensUsed / 1000)).toFixed(6)) : 0.0;
+      
+      let provider = 'ai-gateway';
+      const labelLower = (row.label || '').toLowerCase();
+      if (labelLower.includes('openai') || row.upstream_base_url.includes('openai')) provider = 'openai';
+      else if (labelLower.includes('anthropic') || row.upstream_base_url.includes('anthropic')) provider = 'anthropic';
+      else if (labelLower.includes('deepseek') || row.upstream_base_url.includes('deepseek')) provider = 'deepseek';
+      else if (labelLower.includes('gemini') || row.upstream_base_url.includes('googleapis')) provider = 'google';
+
+      return {
+        id: row.id,
+        provider,
+        label: row.label,
+        compatibility_mode: row.compatibility_mode,
+        upstream_base_url: row.upstream_base_url,
+        tokens_used: tokensUsed,
+        total_cost: Number(totalCost.toFixed(6)),
+        cost_per_1k: costPer1k,
+        anomalies_count: row.anomalies_count || 0,
+        status: 'active',
+        ai_insights: row.anomalies_count > 0 ? `${row.anomalies_count} active loop anomaly detected` : 'Optimal performance'
+      };
+    });
+
+    // Section B: SaaS Subscriptions
+    const manualRes = await query(
+      `SELECT id, provider, date_bucket::text, cost_usd, quantity, unit, description, created_at
+       FROM manual_spend
+       WHERE org_id = $1
+       ORDER BY date_bucket DESC`,
+      [org_id]
+    );
+
+    const saasSubscriptions = manualRes.rows.map(row => {
+      const costUsd = Number(row.cost_usd || 0);
+      return {
+        id: row.id,
+        provider: row.provider,
+        label: row.provider.toUpperCase(),
+        tokens_spent: row.quantity ? `${row.quantity} ${row.unit}` : 'N/A',
+        cost_usd: Number(costUsd.toFixed(6)),
+        cost_per_1k: null,
+        anomalies_count: 0,
+        status: 'active',
+        description: row.description || '',
+        date_bucket: row.date_bucket,
+        ai_insights: 'Subscription log synced'
+      };
+    });
+
+    return res.json({
+      api_services: apiServices,
+      saas_subscriptions: saasSubscriptions
+    });
+  } catch (err) {
+    console.error('Error fetching services summary:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/proxy/logs - Granular per-request prompt logs table (Admin Only)
+router.get('/proxy/logs', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
+  const { provider, developer_key_id, limit = 100, offset = 0 } = req.query;
+
+  try {
+    let whereClause = `WHERE pl.org_id = $1`;
+    const params = [org_id];
+
+    if (provider && provider.trim() !== '') {
+      params.push(provider.trim().toLowerCase());
+      whereClause += ` AND LOWER(pl.provider) = $${params.length}`;
+    }
+
+    if (developer_key_id && developer_key_id.trim() !== '') {
+      params.push(developer_key_id.trim());
+      whereClause += ` AND pl.developer_key_id = $${params.length}`;
+    }
+
+    const countRes = await query(`SELECT COUNT(*)::integer as total_count FROM prompt_logs pl ${whereClause}`, params);
+
+    params.push(parseInt(limit) || 100);
+    const limitParamIdx = params.length;
+
+    params.push(parseInt(offset) || 0);
+    const offsetParamIdx = params.length;
+
+    const logsQuery = `
+      SELECT pl.id, pl.created_at as timestamp, pl.provider, pl.model,
+             pl.input_tokens, pl.output_tokens, pl.cost_usd, pl.project_name,
+             u.email as developer_email,
+             COUNT(lr.id)::integer as anomalies_count
+      FROM prompt_logs pl
+      JOIN developer_keys dk ON pl.developer_key_id = dk.id
+      JOIN auth.users u ON dk.user_id = u.id
+      LEFT JOIN loop_resolutions lr ON pl.session_id = lr.session_id AND lr.status = 'pending'
+      ${whereClause}
+      GROUP BY pl.id, pl.created_at, pl.provider, pl.model, pl.input_tokens, pl.output_tokens, pl.cost_usd, pl.project_name, u.email
+      ORDER BY pl.created_at DESC
+      LIMIT $${limitParamIdx} OFFSET $${offsetParamIdx}
+    `;
+
+    const logsRes = await query(logsQuery, params);
+
+    const formattedLogs = logsRes.rows.map(row => {
+      const inputTokens = Number(row.input_tokens || 0);
+      const outputTokens = Number(row.output_tokens || 0);
+      const totalTokens = inputTokens + outputTokens;
+      const costUsd = Number(row.cost_usd || 0);
+      const costPer1k = totalTokens > 0 ? Number((costUsd / (totalTokens / 1000)).toFixed(6)) : 0.0;
+
+      return {
+        id: row.id,
+        timestamp: row.timestamp,
+        service_model: `${row.provider}/${row.model}`,
+        provider: row.provider,
+        model: row.model,
+        input_tokens: inputTokens,
+        output_tokens: outputTokens,
+        total_tokens: totalTokens,
+        cost_usd: Number(costUsd.toFixed(6)),
+        cost_per_1k: costPer1k,
+        type: row.project_name || 'chat.completions',
+        anomaly: row.anomalies_count > 0,
+        developer_email: row.developer_email
+      };
+    });
+
+    return res.json({
+      logs: formattedLogs,
+      total_count: countRes.rows[0].total_count
+    });
+  } catch (err) {
+    console.error('Error fetching proxy logs:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/integrations/batch-generate-keys - Atomic batch generation of N virtual keys off 1 real key (Admin Only)
+router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
+  const { provider, model, upstream_api_key, keys } = req.body;
+
+  if (!provider || typeof provider !== 'string' || provider.trim() === '') {
+    return res.status(400).json({ error: 'provider is required.' });
+  }
+  if (!model || typeof model !== 'string' || model.trim() === '') {
+    return res.status(400).json({ error: 'model is required (e.g. gpt-4o, claude-3-5-sonnet).' });
+  }
+  if (!upstream_api_key || typeof upstream_api_key !== 'string' || upstream_api_key.trim() === '') {
+    return res.status(400).json({ error: 'upstream_api_key is required.' });
+  }
+  if (!Array.isArray(keys) || keys.length === 0) {
+    return res.status(400).json({ error: 'keys array with at least 1 entry is required.' });
+  }
+
+  // Validate each key payload before starting transaction
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!k.name || typeof k.name !== 'string' || k.name.trim() === '') {
+      return res.status(400).json({ error: `Key #${i + 1} is missing a name.` });
+    }
+  }
+
+  const client = await pool.connect();
+
+  try {
+    // 1. BEGIN TRANSACTION for atomicity guarantee
+    await client.query('BEGIN');
+
+    const pLower = provider.trim().toLowerCase();
+    const compatibilityMode = pLower.includes('anthropic') ? 'anthropic-compatible' : 'openai-compatible';
+    const label = `${provider.toUpperCase()} (${model.trim()})`;
+
+    const encryptedKey = encrypt(upstream_api_key.trim());
+    const baseUrl = pLower.includes('anthropic') ? 'https://api.anthropic.com' : 'https://api.openai.com/v1';
+
+    const routeRes = await client.query(
+      `INSERT INTO proxy_routes (org_id, label, upstream_base_url, encrypted_upstream_api_key, compatibility_mode)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, label, compatibility_mode, upstream_base_url`,
+      [org_id, label, baseUrl, encryptedKey, compatibilityMode]
+    );
+
+    const routeId = routeRes.rows[0].id;
+    const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${compatibilityMode}`;
+
+    const generatedKeys = [];
+
+    // 2. Loop & insert N developer keys inside transaction
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const keyName = k.name.trim();
+      const assigneeType = k.assignee_type || 'user';
+      const assigneeId = k.assignee_id || null;
+
+      let userId = null;
+      let teamId = null;
+      let assigneeDisplay = 'Unassigned';
+
+      if (assigneeType === 'team' && assigneeId) {
+        const teamCheck = await client.query('SELECT id, name FROM teams WHERE id = $1 AND org_id = $2', [assigneeId, org_id]);
+        if (teamCheck.rows.length === 0) {
+          throw new Error(`Invalid team assignee for key "${keyName}". Team not found.`);
+        }
+        teamId = assigneeId;
+        assigneeDisplay = `${teamCheck.rows[0].name} (Team)`;
+      } else if (assigneeId) {
+        const userCheck = await client.query('SELECT id, email FROM auth.users WHERE id = $1', [assigneeId]);
+        if (userCheck.rows.length === 0) {
+          throw new Error(`Invalid user assignee for key "${keyName}". User not found.`);
+        }
+        userId = assigneeId;
+        assigneeDisplay = `${userCheck.rows[0].email} (User)`;
+      } else {
+        userId = req.user.userId;
+        const adminCheck = await client.query('SELECT email FROM auth.users WHERE id = $1', [userId]);
+        assigneeDisplay = adminCheck.rows.length > 0 ? adminCheck.rows[0].email : 'Admin';
+      }
+
+      const virtualKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
+
+      const devKeyRes = await client.query(
+        `INSERT INTO developer_keys (org_id, user_id, team_id, api_key, proxy_route_id, key_label, custom_domain)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, key_label, api_key, created_at`,
+        [org_id, userId, teamId, virtualKey, routeId, keyName, proxyBaseUrl]
+      );
+
+      generatedKeys.push({
+        id: devKeyRes.rows[0].id,
+        name: keyName,
+        virtual_key: virtualKey,
+        assigned_to: assigneeDisplay,
+        assigned_type: assigneeType,
+        proxy_base_url: proxyBaseUrl
+      });
+    }
+
+    // 3. COMMIT TRANSACTION
+    await client.query('COMMIT');
+
+    const envVarName = pLower.includes('anthropic') ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL';
+
+    return res.status(201).json({
+      proxy_route_id: routeId,
+      proxy_base_url: proxyBaseUrl,
+      generated_keys: generatedKeys,
+      setup_instructions: {
+        env_var: `${envVarName}=${proxyBaseUrl}`,
+        header: 'Authorization: Bearer <virtual_key>'
+      }
+    });
+  } catch (err) {
+    // 4. ROLLBACK TRANSACTION on error (Atomicity guarantee)
+    await client.query('ROLLBACK');
+    console.error('[Batch Key Generation Error]:', err.message);
+    return res.status(400).json({ error: err.message || 'Batch key generation failed.' });
+  } finally {
+    client.release();
+  }
+});
+
+// GET /api/members/assignments - Directory view of all members and teams with assigned keys & SaaS subscriptions (Admin Only)
+router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
+
+  try {
+    // 1. Fetch individual members
+    const usersRes = await query(
+      `SELECT u.id as user_id, u.email, ur.app_role
+       FROM auth.users u
+       JOIN public.user_roles ur ON u.id = ur.user_id
+       WHERE ur.workspace_id = $1
+       ORDER BY u.email ASC`,
+      [org_id]
+    );
+
+    // 2. Fetch keys assigned to users
+    const userKeysRes = await query(
+      `SELECT dk.id, dk.user_id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+       FROM developer_keys dk
+       LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
+       WHERE dk.org_id = $1 AND dk.user_id IS NOT NULL AND dk.team_id IS NULL
+       ORDER BY dk.created_at DESC`,
+      [org_id]
+    );
+
+    // 3. Fetch SaaS subscriptions logged in org
+    const manualRes = await query(
+      `SELECT id, provider, cost_usd, quantity, unit, description, date_bucket
+       FROM manual_spend
+       WHERE org_id = $1
+       ORDER BY date_bucket DESC`,
+      [org_id]
+    );
+
+    const members = usersRes.rows.map(user => {
+      const userKeys = userKeysRes.rows
+        .filter(k => k.user_id === user.user_id)
+        .map(k => {
+          let maskedKey = 'sk-sc-dev-xxxx...';
+          if (k.api_key && k.api_key.length > 15) {
+            maskedKey = k.api_key.slice(0, 14) + 'xxxx...' + k.api_key.slice(-4);
+          }
+          return {
+            id: k.id,
+            key_label: k.key_label || 'Developer Key',
+            virtual_key: maskedKey,
+            proxy_route_label: k.proxy_route_label || 'Default Gateway',
+            created_at: k.created_at
+          };
+        });
+
+      return {
+        user_id: user.user_id,
+        email: user.email,
+        role: user.app_role,
+        assigned_keys: userKeys,
+        assigned_subscriptions: manualRes.rows.map(m => ({
+          id: m.id,
+          provider: m.provider,
+          cost_usd: Number(m.cost_usd || 0),
+          description: m.description
+        }))
+      };
+    });
+
+    // 4. Fetch Teams and their team-assigned keys
+    const teamsRes = await query(
+      `SELECT t.id as team_id, t.name as team_name, t.created_at
+       FROM teams t
+       WHERE t.org_id = $1
+       ORDER BY t.name ASC`,
+      [org_id]
+    );
+
+    const teamKeysRes = await query(
+      `SELECT dk.id, dk.team_id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+       FROM developer_keys dk
+       LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
+       WHERE dk.org_id = $1 AND dk.team_id IS NOT NULL
+       ORDER BY dk.created_at DESC`,
+      [org_id]
+    );
+
+    const teams = teamsRes.rows.map(team => {
+      const teamKeys = teamKeysRes.rows
+        .filter(k => k.team_id === team.team_id)
+        .map(k => {
+          let maskedKey = 'sk-sc-dev-xxxx...';
+          if (k.api_key && k.api_key.length > 15) {
+            maskedKey = k.api_key.slice(0, 14) + 'xxxx...' + k.api_key.slice(-4);
+          }
+          return {
+            id: k.id,
+            key_label: k.key_label || 'Team Key',
+            virtual_key: maskedKey,
+            proxy_route_label: k.proxy_route_label || 'Default Gateway',
+            created_at: k.created_at
+          };
+        });
+
+      return {
+        team_id: team.team_id,
+        team_name: team.team_name,
+        assigned_keys: teamKeys
+      };
+    });
+
+    return res.json({
+      members,
+      teams
+    });
+  } catch (err) {
+    console.error('Error fetching member assignments:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 // =====================================================================
 // DEVELOPER PORTAL ENDPOINTS (Accessible to Developer-role users)
 // =====================================================================
 
-// GET /api/developer/key-details - Fetch logged-in developer's key details & proxy base URL
+// =====================================================================
+// DEVELOPER PORTAL ENDPOINTS (Accessible to Developer-role users)
+// =====================================================================
+
+// GET /api/developer/key-details - Fetch logged-in developer's key details array (including custom_domain proxy URLs)
 router.get('/developer/key-details', requireAuth, async (req, res) => {
   const userId = req.user.userId;
   const orgId = req.user.orgId;
 
   try {
+    // Fetch keys assigned to user or organization
     const keyRes = await query(
-      `SELECT dk.id, dk.api_key, dk.created_at, pr.label as proxy_route_label, 
-              pr.compatibility_mode, pr.upstream_base_url
+      `SELECT dk.id, dk.key_label, dk.api_key, dk.custom_domain, dk.created_at, 
+              pr.label as proxy_route_label, pr.compatibility_mode
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.user_id = $1 AND dk.org_id = $2
-       LIMIT 1`,
+       WHERE dk.org_id = $2 AND (dk.user_id = $1 OR dk.user_id IS NULL)
+       ORDER BY dk.created_at DESC`,
       [userId, orgId]
     );
 
@@ -615,16 +1082,31 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
       return res.status(404).json({ error: 'No virtual developer key found for this user.' });
     }
 
-    const keyData = keyRes.rows[0];
-    const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${keyData.compatibility_mode || 'openai-compatible'}`;
+    const keys = keyRes.rows.map(row => {
+      const proxyBaseUrl = row.custom_domain || `${req.protocol}://${req.get('host')}/api/proxy/${row.compatibility_mode || 'openai-compatible'}`;
+      return {
+        key_id: row.id,
+        key_label: row.key_label || 'Developer Key',
+        api_key: row.api_key,
+        proxy_route_label: row.proxy_route_label,
+        compatibility_mode: row.compatibility_mode,
+        custom_domain: proxyBaseUrl,
+        proxy_base_url: proxyBaseUrl,
+        created_at: row.created_at
+      };
+    });
 
     return res.json({
-      key_id: keyData.id,
-      api_key: keyData.api_key,
-      proxy_route_label: keyData.proxy_route_label,
-      compatibility_mode: keyData.compatibility_mode,
-      proxy_base_url: proxyBaseUrl,
-      created_at: keyData.created_at
+      keys,
+      active_key_id: keys[0].key_id,
+      // Backwards compatibility top-level fields
+      key_id: keys[0].key_id,
+      api_key: keys[0].api_key,
+      proxy_route_label: keys[0].proxy_route_label,
+      compatibility_mode: keys[0].compatibility_mode,
+      proxy_base_url: keys[0].proxy_base_url,
+      custom_domain: keys[0].custom_domain,
+      created_at: keys[0].created_at
     });
   } catch (err) {
     console.error('Error fetching developer key details:', err.message);
@@ -636,17 +1118,22 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
 router.post('/developer/rotate-key', requireAuth, async (req, res) => {
   const userId = req.user.userId;
   const orgId = req.user.orgId;
+  const { developer_key_id } = req.body;
 
   try {
-    const keyCheck = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2', [userId, orgId]);
-    if (keyCheck.rows.length === 0) {
-      return res.status(404).json({ error: 'No developer key found to rotate.' });
+    let devKeyId = developer_key_id;
+    if (!devKeyId) {
+      const keyCheck = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 LIMIT 1', [userId, orgId]);
+      if (keyCheck.rows.length === 0) {
+        return res.status(404).json({ error: 'No developer key found to rotate.' });
+      }
+      devKeyId = keyCheck.rows[0].id;
     }
 
     const newKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
     const updateRes = await query(
-      `UPDATE developer_keys SET api_key = $1 WHERE user_id = $2 AND org_id = $3 RETURNING id, api_key, created_at`,
-      [newKey, userId, orgId]
+      `UPDATE developer_keys SET api_key = $1 WHERE id = $2 AND org_id = $3 RETURNING id, key_label, api_key, created_at`,
+      [newKey, devKeyId, orgId]
     );
 
     return res.json(updateRes.rows[0]);
@@ -656,29 +1143,40 @@ router.post('/developer/rotate-key', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/developer/usage - Fetch logged-in developer's own token usage metrics
+// GET /api/developer/usage - Fetch developer usage metrics (supports ?developer_key_id= for per-key breakdown)
 router.get('/developer/usage', requireAuth, async (req, res) => {
   const userId = req.user.userId;
   const orgId = req.user.orgId;
+  const { developer_key_id } = req.query;
 
   try {
-    const keyRes = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2', [userId, orgId]);
-    if (keyRes.rows.length === 0) {
+    let keyIds = [];
+    if (developer_key_id && developer_key_id.trim() !== '') {
+      keyIds = [developer_key_id.trim()];
+    } else {
+      const keysRes = await query(
+        `SELECT dk.id FROM developer_keys dk
+         WHERE dk.org_id = $2 AND (dk.user_id = $1 OR dk.user_id IS NULL)`,
+        [userId, orgId]
+      );
+      keyIds = keysRes.rows.map(r => r.id);
+    }
+
+    if (keyIds.length === 0) {
       return res.json({ tokens_used: 0, tokens_wasted: 0, cost_wasted: 0.0, waste_pct: 0.0 });
     }
-    const devKeyId = keyRes.rows[0].id;
 
     const usageRes = await query(
       `SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as tokens_used
-       FROM prompt_logs WHERE developer_key_id = $1 AND org_id = $2`,
-      [devKeyId, orgId]
+       FROM prompt_logs WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2`,
+      [keyIds, orgId]
     );
 
     const wasteRes = await query(
       `SELECT COALESCE(SUM(estimated_tokens_saved), 0)::bigint as tokens_wasted,
               COALESCE(SUM(estimated_cost_saved), 0.0)::numeric as cost_wasted
-       FROM loop_resolutions WHERE developer_key_id = $1 AND org_id = $2 AND status != 'dismissed'`,
-      [devKeyId, orgId]
+       FROM loop_resolutions WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2 AND status != 'dismissed'`,
+      [keyIds, orgId]
     );
 
     const tokensUsed = Number(usageRes.rows[0].tokens_used);
@@ -687,6 +1185,7 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
     const wastePct = tokensUsed === 0 ? 0.0 : Number((tokensWasted / tokensUsed * 100).toFixed(2));
 
     return res.json({
+      developer_key_id: developer_key_id || 'all',
       tokens_used: tokensUsed,
       tokens_wasted: tokensWasted,
       cost_wasted: Number(costWasted.toFixed(6)),
@@ -698,27 +1197,39 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/developer/suggestions - Fetch logged-in developer's own loop resolution suggestions
+// GET /api/developer/suggestions - Fetch developer suggestions (supports ?developer_key_id= for per-key filtering)
 router.get('/developer/suggestions', requireAuth, async (req, res) => {
   const userId = req.user.userId;
   const orgId = req.user.orgId;
+  const { developer_key_id } = req.query;
 
   try {
-    const keyRes = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2', [userId, orgId]);
-    if (keyRes.rows.length === 0) {
+    let keyIds = [];
+    if (developer_key_id && developer_key_id.trim() !== '') {
+      keyIds = [developer_key_id.trim()];
+    } else {
+      const keysRes = await query(
+        `SELECT dk.id FROM developer_keys dk
+         WHERE dk.org_id = $2 AND (dk.user_id = $1 OR dk.user_id IS NULL)`,
+        [userId, orgId]
+      );
+      keyIds = keysRes.rows.map(r => r.id);
+    }
+
+    if (keyIds.length === 0) {
       return res.json([]);
     }
-    const devKeyId = keyRes.rows[0].id;
 
     const suggestionsRes = await query(
       `SELECT id, session_id, project_name, flagged_at::text as flagged_at, 
               loop_details, resolved_prompt, failed_reason, 
               estimated_tokens_saved::bigint as estimated_tokens_saved, 
-              estimated_cost_saved::numeric as estimated_cost_saved, status
+              estimated_cost_saved::numeric as estimated_cost_saved, status,
+              developer_key_id
        FROM loop_resolutions
-       WHERE developer_key_id = $1 AND org_id = $2
+       WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2
        ORDER BY flagged_at DESC`,
-      [devKeyId, orgId]
+      [keyIds, orgId]
     );
 
     return res.json(suggestionsRes.rows);

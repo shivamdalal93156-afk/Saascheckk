@@ -1,7 +1,9 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { query } from '../config/db.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -9,7 +11,7 @@ if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is missing.');
 }
 
-// POST /api/auth/signup - Create new user and organization
+// POST /api/auth/signup - Create new admin user and organization workspace
 router.post('/auth/signup', async (req, res) => {
   const { email, password, org_name } = req.body;
 
@@ -31,7 +33,7 @@ router.post('/auth/signup', async (req, res) => {
       return res.status(400).json({ error: 'User already exists.' });
     }
 
-    // 2. Hash password and insert user
+    // 2. Hash password and insert user into auth.users
     const passwordHash = await bcrypt.hash(password, 10);
     const userInsert = await query(
       `INSERT INTO auth.users (id, email, encrypted_password, role, aud)
@@ -41,7 +43,7 @@ router.post('/auth/signup', async (req, res) => {
     );
     const userId = userInsert.rows[0].id;
 
-    // 3. Create organization with owner_id (sync trigger sets team_members automatically)
+    // 3. Create organization with owner_id
     const orgInsert = await query(
       `INSERT INTO organizations (id, name, owner_id)
        VALUES (gen_random_uuid(), $1, $2)
@@ -50,15 +52,62 @@ router.post('/auth/signup', async (req, res) => {
     );
     const orgId = orgInsert.rows[0].id;
 
-    // 4. Generate JWT
-    const token = jwt.sign({ userId, orgId }, JWT_SECRET, { expiresIn: '7d' });
+    // 4. Create public.user_roles row with app_role = 'admin'
+    await query(
+      `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
+       VALUES ($1, $2, 'admin')
+       ON CONFLICT (user_id) DO UPDATE SET app_role = 'admin', workspace_id = $2`,
+      [userId, orgId]
+    );
 
-    return res.status(201).json({ token, userId, orgId });
+    // 5. Generate JWT
+    const token = jwt.sign({ userId, orgId, role: 'admin' }, JWT_SECRET, { expiresIn: '7d' });
+
+    return res.status(201).json({ token, userId, orgId, role: 'admin' });
   } catch (err) {
     console.error('[Auth Signup Error]:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
+
+// Helper function to resolve workspace_id and app_role for any authenticated user
+export async function getUserRoleAndWorkspace(userId) {
+  const roleRes = await query(
+    'SELECT workspace_id, app_role FROM public.user_roles WHERE user_id = $1',
+    [userId]
+  );
+
+  if (roleRes.rows.length > 0 && roleRes.rows[0].app_role) {
+    return {
+      orgId: roleRes.rows[0].workspace_id,
+      appRole: roleRes.rows[0].app_role
+    };
+  }
+
+  const memberRes = await query(
+    'SELECT org_id, role FROM team_members WHERE user_id = $1 LIMIT 1',
+    [userId]
+  );
+  if (memberRes.rows.length > 0) {
+    return {
+      orgId: memberRes.rows[0].org_id,
+      appRole: memberRes.rows[0].role === 'developer' ? 'developer' : 'admin'
+    };
+  }
+
+  const orgRes = await query(
+    'SELECT id FROM organizations WHERE owner_id = $1 LIMIT 1',
+    [userId]
+  );
+  if (orgRes.rows.length > 0) {
+    return {
+      orgId: orgRes.rows[0].id,
+      appRole: 'admin'
+    };
+  }
+
+  return { orgId: null, appRole: null };
+}
 
 // POST /api/auth/login - Authenticate user and return JWT
 router.post('/auth/login', async (req, res) => {
@@ -87,33 +136,168 @@ router.post('/auth/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password.' });
     }
 
-    // 3. Get user organization
-    const memberRes = await query(
-      'SELECT org_id FROM team_members WHERE user_id = $1 LIMIT 1',
-      [user.id]
-    );
+    // 3. Get user organization & app_role from public.user_roles
+    const { orgId, appRole } = await getUserRoleAndWorkspace(user.id);
 
-    let orgId;
-    if (memberRes.rows.length > 0) {
-      orgId = memberRes.rows[0].org_id;
-    } else {
-      // Fallback check
-      const orgRes = await query(
-        'SELECT id FROM organizations WHERE owner_id = $1 LIMIT 1',
-        [user.id]
-      );
-      if (orgRes.rows.length === 0) {
-        return res.status(404).json({ error: 'Organization not found for user.' });
-      }
-      orgId = orgRes.rows[0].id;
+    if (!appRole || !orgId) {
+      return res.status(401).json({ error: 'Account role not configured. Please contact workspace administrator.' });
     }
 
     // 4. Generate JWT
-    const token = jwt.sign({ userId: user.id, orgId }, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign({ userId: user.id, orgId, role: appRole }, JWT_SECRET, { expiresIn: '7d' });
 
-    return res.json({ token, userId: user.id, orgId });
+    return res.json({ token, userId: user.id, orgId, role: appRole });
   } catch (err) {
     console.error('[Auth Login Error]:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/auth/oauth/callback - OAuth callback handler issuing JWT with app_role & workspace_id
+router.get('/auth/oauth/callback', async (req, res) => {
+  const userId = req.user?.userId || req.query.userId;
+  if (!userId) {
+    return res.status(401).json({ error: 'OAuth authentication failed.' });
+  }
+
+  try {
+    const { orgId, appRole } = await getUserRoleAndWorkspace(userId);
+    if (!appRole || !orgId) {
+      return res.status(401).json({ error: 'Account role not configured. Please contact workspace administrator.' });
+    }
+
+    const token = jwt.sign({ userId, orgId, role: appRole }, JWT_SECRET, { expiresIn: '7d' });
+    return res.json({ token, userId, orgId, role: appRole });
+  } catch (err) {
+    console.error('[OAuth Callback Error]:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/invites - Create developer or admin invite (Admin Only)
+router.post('/invites', requireAuth, requireAdmin, async (req, res) => {
+  const { email, role } = req.body;
+  const workspace_id = req.user.orgId;
+
+  if (!email || typeof email !== 'string' || !email.includes('@')) {
+    return res.status(400).json({ error: 'Valid email is required.' });
+  }
+  const inviteRole = (role === 'admin' || role === 'developer') ? role : 'developer';
+
+  try {
+    const inviteToken = crypto.randomBytes(24).toString('hex');
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    const inviteRes = await query(
+      `INSERT INTO invites (email, workspace_id, role, invite_token, expires_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, email, workspace_id, role, invite_token, status, expires_at`,
+      [email.trim().toLowerCase(), workspace_id, inviteRole, inviteToken, expiresAt]
+    );
+
+    return res.status(201).json(inviteRes.rows[0]);
+  } catch (err) {
+    console.error('Error creating invite:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/auth/accept-invite - Redeem invite token, create user account & provision key if developer
+router.post('/auth/accept-invite', async (req, res) => {
+  const { invite_token, password } = req.body;
+
+  if (!invite_token || typeof invite_token !== 'string') {
+    return res.status(400).json({ error: 'invite_token is required.' });
+  }
+  if (!password || typeof password !== 'string' || password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  try {
+    // 1. Fetch & validate invite token
+    const inviteRes = await query(
+      `SELECT id, email, workspace_id, role, status, expires_at 
+       FROM invites WHERE invite_token = $1`,
+      [invite_token.trim()]
+    );
+
+    if (inviteRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Invalid or expired invite token.' });
+    }
+
+    const invite = inviteRes.rows[0];
+
+    // Replay check
+    if (invite.status === 'accepted') {
+      return res.status(400).json({ error: 'This invite link has already been used.' });
+    }
+
+    // Expiration check
+    if (new Date() > new Date(invite.expires_at)) {
+      return res.status(400).json({ error: 'This invite link has expired.' });
+    }
+
+    // 2. Check if email already registered
+    const userCheck = await query('SELECT id FROM auth.users WHERE email = $1', [invite.email.toLowerCase()]);
+    if (userCheck.rows.length > 0) {
+      return res.status(400).json({ error: 'User with this email already exists.' });
+    }
+
+    // 3. Create auth.users row
+    const passwordHash = await bcrypt.hash(password, 10);
+    const userInsert = await query(
+      `INSERT INTO auth.users (id, email, encrypted_password, role, aud)
+       VALUES (gen_random_uuid(), $1, $2, 'authenticated', 'authenticated')
+       RETURNING id`,
+      [invite.email.toLowerCase(), passwordHash]
+    );
+    const userId = userInsert.rows[0].id;
+
+    // 4. Create public.user_roles row
+    await query(
+      `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
+       VALUES ($1, $2, $3)`,
+      [userId, invite.workspace_id, invite.role]
+    );
+
+    // 5. Add user to team_members
+    const teamMemberRole = invite.role === 'developer' ? 'member' : invite.role;
+    await query(
+      `INSERT INTO team_members (org_id, user_id, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+      [invite.workspace_id, userId, teamMemberRole]
+    );
+
+    // 6. If role is 'developer', auto-create virtual key in developer_keys
+    if (invite.role === 'developer') {
+      const routeRes = await query(
+        'SELECT id FROM proxy_routes WHERE org_id = $1 LIMIT 1',
+        [invite.workspace_id]
+      );
+      const routeId = routeRes.rows.length > 0 ? routeRes.rows[0].id : null;
+      const virtualKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
+
+      await query(
+        `INSERT INTO developer_keys (org_id, user_id, api_key, proxy_route_id)
+         VALUES ($1, $2, $3, $4)`,
+        [invite.workspace_id, userId, virtualKey, routeId]
+      );
+    }
+
+    // 7. Mark invite status = 'accepted' to prevent reuse
+    await query(`UPDATE invites SET status = 'accepted' WHERE id = $1`, [invite.id]);
+
+    // 8. Sign JWT and return session
+    const token = jwt.sign(
+      { userId, orgId: invite.workspace_id, role: invite.role },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    return res.status(201).json({ token, userId, orgId: invite.workspace_id, role: invite.role });
+  } catch (err) {
+    console.error('Error accepting invite:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

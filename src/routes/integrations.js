@@ -8,12 +8,12 @@ import { validateGitHubKey, pollGitHubUsage } from '../services/github.js';
 import { validateTwilioKey, pollTwilioUsage } from '../services/twilio.js';
 import { validateDatadogKey, pollDatadogUsage } from '../services/datadog.js';
 import { validateMistralKey, pollMistralUsage } from '../services/mistral.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
 // POST /api/integrations - Validate key live and save for the authenticated organization
-router.post('/integrations', requireAuth, async (req, res) => {
+router.post('/integrations', requireAuth, requireAdmin, async (req, res) => {
   const { provider, api_key, team_id, github_org } = req.body;
   const org_id = req.user.orgId;
 
@@ -95,8 +95,8 @@ router.post('/integrations', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/integrations - List integrations for the authenticated organization (excluding key)
-router.get('/integrations', requireAuth, async (req, res) => {
+// GET /api/integrations - List integrations for the authenticated organization
+router.get('/integrations', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
@@ -114,8 +114,27 @@ router.get('/integrations', requireAuth, async (req, res) => {
   }
 });
 
+// DELETE /api/integrations/:id - Remove integration route (Admin Only)
+router.delete('/integrations/:id', requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const org_id = req.user.orgId;
+
+  try {
+    const checkRes = await query('SELECT id FROM integrations WHERE id = $1 AND org_id = $2', [id, org_id]);
+    if (checkRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Integration not found.' });
+    }
+
+    await query('DELETE FROM integrations WHERE id = $1 AND org_id = $2', [id, org_id]);
+    return res.json({ message: 'Integration deleted successfully.' });
+  } catch (err) {
+    console.error('Error deleting integration:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 // POST /api/integrations/:id/poll - Trigger a live poll for the authenticated organization
-router.post('/integrations/:id/poll', requireAuth, async (req, res) => {
+router.post('/integrations/:id/poll', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const { start_date, end_date } = req.query;
   const org_id = req.user.orgId;

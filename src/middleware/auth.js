@@ -16,18 +16,26 @@ export function requireAuth(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    if (!decoded.userId || !decoded.orgId) {
-      return res.status(401).json({ error: 'Invalid token payload.' });
+    if (!decoded.userId || !decoded.orgId || !decoded.role) {
+      return res.status(401).json({ error: 'Session expired, please log in again.' });
     }
     
     // Attach user session details
     req.user = {
       userId: decoded.userId,
-      orgId: decoded.orgId
+      orgId: decoded.orgId,
+      role: decoded.role
     };
 
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Invalid or expired authorization token.' });
   }
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden: Admin access required.' });
+  }
+  next();
 }

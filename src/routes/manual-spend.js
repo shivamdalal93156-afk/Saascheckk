@@ -1,11 +1,11 @@
 import express from 'express';
 import { query } from '../config/db.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
 // POST /api/manual-spend - Insert or update manual spend tracking record for the authenticated organization
-router.post('/manual-spend', requireAuth, async (req, res) => {
+router.post('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
   const { provider, date_bucket, cost_usd, quantity, unit, description } = req.body;
   const org_id = req.user.orgId;
 
@@ -42,36 +42,27 @@ router.post('/manual-spend', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/manual-spend - List manual spend records for the authenticated organization
-router.get('/manual-spend', requireAuth, async (req, res) => {
+// GET /api/manual-spend - List manual spend tracking records for the authenticated organization
+router.get('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
     const dbRes = await query(
-      `SELECT 
-         id,
-         provider,
-         date_bucket::text as date_bucket,
-         cost_usd::numeric as cost_usd,
-         quantity::numeric as quantity,
-         unit,
-         description,
-         created_at
-       FROM manual_spend
-       WHERE org_id = $1
-       ORDER BY date_bucket DESC, provider ASC`,
+      `SELECT id, org_id, provider, date_bucket::text, cost_usd, quantity, unit, description, created_at, updated_at 
+       FROM manual_spend 
+       WHERE org_id = $1 
+       ORDER BY date_bucket DESC`,
       [org_id]
     );
-
     return res.json(dbRes.rows);
   } catch (err) {
-    console.error('Error fetching manual spend data:', err.message);
+    console.error('Error listing manual spend:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
 
-// DELETE /api/manual-spend/:id - Delete a manual spend record for the authenticated organization
-router.delete('/manual-spend/:id', requireAuth, async (req, res) => {
+// DELETE /api/manual-spend/:id - Delete a manual spend tracking record for the authenticated organization
+router.delete('/manual-spend/:id', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
 

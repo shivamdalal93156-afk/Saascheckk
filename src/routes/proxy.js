@@ -1,7 +1,7 @@
 import express from 'express';
 import { query } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
 
 const router = express.Router();
@@ -30,565 +30,16 @@ export function calculateCost(model, inputTokens, outputTokens) {
   } else if (m.includes('o1') || m.includes('o3')) {
     inputRate = 15 / 1000000;
     outputRate = 60 / 1000000;
+  } else if (m.includes('deepseek')) {
+    inputRate = 0.14 / 1000000;
+    outputRate = 0.28 / 1000000;
   }
 
-  const cost = (inputTokens * inputRate) + (outputTokens * outputRate);
-  return Number(cost.toFixed(6));
+  return (inputTokens * inputRate) + (outputTokens * outputRate);
 }
 
-// Out-of-band logger function (strict fail-open)
-export async function logRequestAsync({
-  orgId,
-  developerKeyId,
-  sessionId,
-  provider,
-  model,
-  promptText,
-  completionText,
-  usage,
-  projectName
-}) {
-  try {
-    const inputTokens = usage
-      ? (usage.input_tokens || usage.prompt_tokens || 0)
-      : 0;
-    const outputTokens = usage
-      ? (usage.output_tokens || usage.completion_tokens || 0)
-      : 0;
-    const costUsd = calculateCost(model, inputTokens, outputTokens);
-
-    // 1. Insert prompt log record
-    const logRes = await query(
-      `INSERT INTO prompt_logs (
-        org_id, developer_key_id, session_id, provider, model, 
-        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-      [
-        orgId,
-        developerKeyId,
-        sessionId,
-        provider,
-        model,
-        promptText,
-        completionText,
-        Number(inputTokens),
-        Number(outputTokens),
-        costUsd,
-        projectName,
-        true
-      ]
-    );
-    const newLogId = logRes.rows[0].id;
-
-    // Dynamically import services to avoid circular dependencies
-    const { detectLoop, evaluateContinuationAndBreakout } = await import('../services/loopDetector.js');
-    const { generateLoopResolution, updateSessionStateGraph } = await import('../services/suggestionGenerator.js');
-
-    // 2. Update Session State-Graph
-    await updateSessionStateGraph(orgId, sessionId, promptText, completionText);
-
-    // 3. Check for any active pending loop
-    const pendingRes = await query(
-      `SELECT id, loop_details, loop_sequence_number, estimated_tokens_saved, estimated_cost_saved 
-       FROM loop_resolutions 
-       WHERE org_id = $1 AND session_id = $2 AND status = 'pending'
-       ORDER BY loop_sequence_number DESC LIMIT 1`,
-      [orgId, sessionId]
-    );
-
-    if (pendingRes.rows.length > 0) {
-      const activeLoop = pendingRes.rows[0];
-      const lastPromptText = activeLoop.loop_details.last_prompt_text || '';
-
-      // Run continuation check
-      const contCheck = await evaluateContinuationAndBreakout(lastPromptText, promptText, orgId);
-
-      if (contCheck.status === 'continuation') {
-        console.log(`[Loop Suppressor] Ongoing loop detected in session ${sessionId}. Suppressing LLM call.`);
-
-        // Append prompt details
-        const updatedDetails = {
-          ...activeLoop.loop_details,
-          prompt_ids: [...(activeLoop.loop_details.prompt_ids || []), newLogId],
-          last_prompt_text: promptText
-        };
-
-        const wastedTokens = Number(activeLoop.estimated_tokens_saved || 0) + Number(inputTokens) + Number(outputTokens);
-        const wastedCost = Number(activeLoop.estimated_cost_saved || 0) + Number(costUsd);
-
-        await query(
-          `UPDATE loop_resolutions 
-           SET loop_details = $1, 
-               estimated_tokens_saved = $2, 
-               estimated_cost_saved = $3,
-               last_evaluated_prompt_index = last_evaluated_prompt_index + 1
-           WHERE id = $4`,
-          [JSON.stringify(updatedDetails), wastedTokens, wastedCost, activeLoop.id]
-        );
-        return; // Suppressed
-      } else {
-        console.log(`[Loop Breakout] Developer broke out of the pending loop in session ${sessionId}.`);
-        await query(
-          `UPDATE loop_resolutions 
-           SET status = 'resolved', resolved_at = NOW() 
-           WHERE id = $1`,
-          [activeLoop.id]
-        );
-
-        // Evaluate if they immediately entered a NEW loop sequence with this breakout prompt
-        const sessionLogs = await query(
-          `SELECT id, prompt_text, created_at, input_tokens, output_tokens, cost_usd 
-           FROM prompt_logs 
-           WHERE session_id = $1 
-           ORDER BY created_at ASC`,
-          [sessionId]
-        );
-
-        const detection = await detectLoop(sessionLogs.rows, orgId);
-        if (detection.isLoop) {
-          const nextSeq = activeLoop.loop_sequence_number + 1;
-          const promptIds = detection.loopPrompts.map(p => p.id);
-          const totalWastedTokens = detection.loopPrompts.reduce((acc, p) => acc + Number(p.input_tokens || 0) + Number(p.output_tokens || 0), 0);
-          const totalWastedCost = detection.loopPrompts.reduce((acc, p) => acc + Number(p.cost_usd || 0.0), 0.0);
-
-          const loopDetails = {
-            prompt_ids: promptIds,
-            jaccard_scores: detection.jaccardScores,
-            flagged_at: new Date().toISOString(),
-            last_prompt_text: promptText
-          };
-
-          await query(
-            `INSERT INTO loop_resolutions (
-              org_id, session_id, developer_key_id, project_name, 
-              loop_details, estimated_tokens_saved, estimated_cost_saved, status, loop_sequence_number, last_evaluated_prompt_index
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9)`,
-            [
-              orgId,
-              sessionId,
-              developerKeyId,
-              projectName,
-              JSON.stringify(loopDetails),
-              Number(totalWastedTokens),
-              Number(totalWastedCost),
-              nextSeq,
-              promptIds.length
-            ]
-          );
-
-          generateLoopResolution(
-            orgId,
-            sessionId,
-            developerKeyId,
-            projectName,
-            provider,
-            detection.loopPrompts
-          ).catch(e => console.error('[Loop Resolution Trigger Error]:', e.message));
-        }
-      }
-    } else {
-      // 4. No pending loop exists: run loop detection
-      const sessionLogs = await query(
-        `SELECT id, prompt_text, created_at, input_tokens, output_tokens, cost_usd 
-         FROM prompt_logs 
-         WHERE session_id = $1 
-         ORDER BY created_at ASC`,
-        [sessionId]
-      );
-
-      const detection = await detectLoop(sessionLogs.rows, orgId);
-
-      if (detection.isLoop) {
-        const promptIds = detection.loopPrompts.map(p => p.id);
-        const totalWastedTokens = detection.loopPrompts.reduce((acc, p) => acc + Number(p.input_tokens || 0) + Number(p.output_tokens || 0), 0);
-        const totalWastedCost = detection.loopPrompts.reduce((acc, p) => acc + Number(p.cost_usd || 0.0), 0.0);
-
-        const loopDetails = {
-          prompt_ids: promptIds,
-          jaccard_scores: detection.jaccardScores,
-          flagged_at: new Date().toISOString(),
-          last_prompt_text: promptText
-        };
-
-        await query(
-          `INSERT INTO loop_resolutions (
-            org_id, session_id, developer_key_id, project_name, 
-            loop_details, estimated_tokens_saved, estimated_cost_saved, status, loop_sequence_number, last_evaluated_prompt_index
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 1, $8)`,
-          [
-            orgId,
-            sessionId,
-            developerKeyId,
-            projectName,
-            JSON.stringify(loopDetails),
-            Number(totalWastedTokens),
-            Number(totalWastedCost),
-            promptIds.length
-          ]
-        );
-
-        generateLoopResolution(
-          orgId,
-          sessionId,
-          developerKeyId,
-          projectName,
-          provider,
-          detection.loopPrompts
-        ).catch(e => console.error('[Loop Resolution Trigger Error]:', e.message));
-      }
-    }
-  } catch (err) {
-    console.error('[SaaSCheck Proxy Logging Error] Fail-open catch:', err.message);
-  }
-}
-
-// Extract prompt text in a standardized conversational JSON string
-function formatPromptText(body) {
-  if (body && body.messages) {
-    return JSON.stringify(body.messages);
-  }
-  return '';
-}
-
-// Helper to determine session id (30-min window)
-async function getOrCreateSession(developerKeyId, projectName) {
-  try {
-    const res = await query(
-      `SELECT session_id, created_at FROM prompt_logs 
-       WHERE developer_key_id = $1 AND project_name = $2 
-       ORDER BY created_at DESC LIMIT 1`,
-      [developerKeyId, projectName]
-    );
-
-    if (res.rows.length > 0) {
-      const lastCreatedAt = new Date(res.rows[0].created_at).getTime();
-      const diffMs = Date.now() - lastCreatedAt;
-      if (diffMs < 30 * 60 * 1000) {
-        return res.rows[0].session_id;
-      }
-    }
-  } catch (err) {
-    console.error('[SaaSCheck Proxy Session Resolution Error] Fail-open fallback:', err.message);
-  }
-  return crypto.randomUUID();
-}
-
-// ----------------------------------------------------
-// Endpoints
-// ----------------------------------------------------
-
-// 1. OpenAI-Compatible Proxy Endpoint
-router.post('/proxy/openai-compatible/*', async (req, res) => {
-  const authHeader = req.headers.authorization || '';
-  const xApiKey = req.headers['x-api-key'] || '';
-  let virtualKey = '';
-  if (authHeader.startsWith('Bearer ')) {
-    virtualKey = authHeader.slice(7).trim();
-  } else if (xApiKey) {
-    virtualKey = xApiKey.trim();
-  }
-
-  if (!virtualKey) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
-  }
-
-  try {
-    const devKeyRes = await query(
-      `SELECT dk.id as developer_key_id, dk.org_id, dk.developer_name, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
-       FROM developer_keys dk 
-       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
-       WHERE dk.api_key = $1`,
-      [virtualKey]
-    );
-    if (devKeyRes.rows.length === 0) {
-      return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
-    }
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
-
-    // Validate compatibility mode
-    if (compatibilityMode !== 'openai-compatible') {
-      return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is openai-compatible.` });
-    }
-
-    const realApiKey = decrypt(encryptedUpstreamApiKey);
-    const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
-    const sessionId = await getOrCreateSession(developerKeyId, projectName);
-
-    const model = req.body.model || 'unknown-model';
-    const promptText = formatPromptText(req.body);
-
-    const trailingPath = req.params[0] || '';
-    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
-    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
-    const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-    const upstreamUrl = `${base}${cleanPath}${queryString}`;
-
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${realApiKey}`
-    };
-
-    console.log(`[Proxy] Forwarding OpenAI-compatible request to ${upstreamUrl} for org ${orgId}...`);
-    const upstreamResponse = await fetch(upstreamUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(req.body)
-    });
-
-    if (!upstreamResponse.ok) {
-      const errorText = await upstreamResponse.text();
-      return res.status(upstreamResponse.status)
-        .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
-        .send(errorText);
-    }
-
-    if (req.body.stream) {
-      res.writeHead(upstreamResponse.status, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-      });
-
-      const reader = upstreamResponse.body.getReader();
-      const decoder = new TextDecoder();
-      let fullCompletionText = '';
-      let aggregatedUsage = null;
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          res.write(value);
-
-          try {
-            const chunkStr = decoder.decode(value, { stream: true });
-            const lines = chunkStr.split('\n');
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (trimmed.startsWith('data: ')) {
-                const dataStr = trimmed.slice(6);
-                if (dataStr === '[DONE]') continue;
-                try {
-                  const parsed = JSON.parse(dataStr);
-                  if (parsed.choices?.[0]?.delta?.content) {
-                    fullCompletionText += parsed.choices[0].delta.content;
-                  }
-                  if (parsed.usage) {
-                    aggregatedUsage = parsed.usage;
-                  }
-                } catch (e) {
-                  // Ignore parser issues on partial event chunks
-                }
-              }
-            }
-          } catch (err) {
-            // Fail-open response parsing error
-          }
-        }
-      } finally {
-        res.end();
-      }
-
-      logRequestAsync({
-        orgId,
-        developerKeyId,
-        sessionId,
-        provider: 'openai',
-        model,
-        promptText,
-        completionText: fullCompletionText,
-        usage: aggregatedUsage,
-        projectName
-      });
-
-    } else {
-      const responseData = await upstreamResponse.json();
-      res.status(upstreamResponse.status).json(responseData);
-
-      logRequestAsync({
-        orgId,
-        developerKeyId,
-        sessionId,
-        provider: 'openai',
-        model,
-        promptText,
-        completionText: responseData.choices?.[0]?.message?.content || '',
-        usage: responseData.usage || null,
-        projectName
-      });
-    }
-
-  } catch (err) {
-    console.error('[OpenAI Proxy Error]:', err.message, err.stack, err.cause);
-    return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
-  }
-});
-
-// 2. Anthropic-Compatible Proxy Endpoint
-router.post('/proxy/anthropic-compatible/*', async (req, res) => {
-  const authHeader = req.headers.authorization || '';
-  const xApiKey = req.headers['x-api-key'] || '';
-  let virtualKey = '';
-  if (authHeader.startsWith('Bearer ')) {
-    virtualKey = authHeader.slice(7).trim();
-  } else if (xApiKey) {
-    virtualKey = xApiKey.trim();
-  }
-
-  if (!virtualKey) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
-  }
-
-  try {
-    const devKeyRes = await query(
-      `SELECT dk.id as developer_key_id, dk.org_id, dk.developer_name, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
-       FROM developer_keys dk 
-       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
-       WHERE dk.api_key = $1`,
-      [virtualKey]
-    );
-    if (devKeyRes.rows.length === 0) {
-      return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
-    }
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
-
-    // Validate compatibility mode
-    if (compatibilityMode !== 'anthropic-compatible') {
-      return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is anthropic-compatible.` });
-    }
-
-    const realApiKey = decrypt(encryptedUpstreamApiKey);
-    const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
-    const sessionId = await getOrCreateSession(developerKeyId, projectName);
-
-    const model = req.body.model || 'unknown-model';
-    const promptText = formatPromptText(req.body);
-
-    const trailingPath = req.params[0] || '';
-    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
-    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
-    const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-    const upstreamUrl = `${base}${cleanPath}${queryString}`;
-
-    const headers = {
-      'Content-Type': 'application/json',
-      'x-api-key': realApiKey,
-      'anthropic-version': req.headers['anthropic-version'] || '2023-06-01'
-    };
-
-    console.log(`[Proxy] Forwarding Anthropic-compatible request to ${upstreamUrl} for org ${orgId}...`);
-    const upstreamResponse = await fetch(upstreamUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(req.body)
-    });
-
-    if (!upstreamResponse.ok) {
-      const errorText = await upstreamResponse.text();
-      return res.status(upstreamResponse.status)
-        .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
-        .send(errorText);
-    }
-
-    if (req.body.stream) {
-      res.writeHead(upstreamResponse.status, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-      });
-
-      const reader = upstreamResponse.body.getReader();
-      const decoder = new TextDecoder();
-      let fullCompletionText = '';
-      let aggregatedUsage = null;
-
-      try {
-        let currentEvent = '';
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          res.write(value);
-
-          try {
-            const chunkStr = decoder.decode(value, { stream: true });
-            const lines = chunkStr.split('\n');
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (trimmed.startsWith('event: ')) {
-                currentEvent = trimmed.slice(7);
-              } else if (trimmed.startsWith('data: ')) {
-                const dataStr = trimmed.slice(6);
-                try {
-                  const parsed = JSON.parse(dataStr);
-                  if (currentEvent === 'content_block_delta' && parsed.delta?.text) {
-                    fullCompletionText += parsed.delta.text;
-                  }
-                  if (parsed.message?.usage) {
-                    aggregatedUsage = parsed.message.usage;
-                  }
-                  if (parsed.usage) {
-                    aggregatedUsage = { ...aggregatedUsage, ...parsed.usage };
-                  }
-                } catch (e) {
-                  // Ignore JSON parse errors on fragments
-                }
-              }
-            }
-          } catch (err) {
-            // Fail-open response parsing error
-          }
-        }
-      } finally {
-        res.end();
-      }
-
-      logRequestAsync({
-        orgId,
-        developerKeyId,
-        sessionId,
-        provider: 'anthropic',
-        model,
-        promptText,
-        completionText: fullCompletionText,
-        usage: aggregatedUsage,
-        projectName
-      });
-
-    } else {
-      const responseData = await upstreamResponse.json();
-      res.status(upstreamResponse.status).json(responseData);
-
-      let textContent = '';
-      if (responseData.content && Array.isArray(responseData.content)) {
-        textContent = responseData.content
-          .filter(c => c.type === 'text')
-          .map(c => c.text)
-          .join('');
-      }
-
-      logRequestAsync({
-        orgId,
-        developerKeyId,
-        sessionId,
-        provider: 'anthropic',
-        model,
-        promptText,
-        completionText: textContent,
-        usage: responseData.usage || null,
-        projectName
-      });
-    }
-
-  } catch (err) {
-    console.error('[Anthropic Proxy Error]:', err.message);
-    return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
-  }
-});
-
-// POST /api/proxy-routes - Provision a new proxy route
-router.post('/proxy-routes', requireAuth, async (req, res) => {
+// POST /api/proxy-routes - Provision a new proxy route (Admin Only)
+router.post('/proxy-routes', requireAuth, requireAdmin, async (req, res) => {
   const { label, upstream_base_url, upstream_api_key, compatibility_mode } = req.body;
   const org_id = req.user.orgId;
 
@@ -606,83 +57,22 @@ router.post('/proxy-routes', requireAuth, async (req, res) => {
   }
 
   try {
-    // 1. Encrypt upstream key
     const encryptedKey = encrypt(upstream_api_key.trim());
-
-    // 2. Insert proxy route
     const routeRes = await query(
       `INSERT INTO proxy_routes (org_id, label, upstream_base_url, encrypted_upstream_api_key, compatibility_mode)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING id, label, upstream_base_url, compatibility_mode, created_at`,
       [org_id, label.trim(), upstream_base_url.trim(), encryptedKey, compatibility_mode]
     );
-    const proxyRoute = routeRes.rows[0];
-
-    return res.status(201).json({
-      proxy_route: proxyRoute
-    });
+    return res.status(201).json({ proxy_route: routeRes.rows[0] });
   } catch (err) {
     console.error('[Proxy Route Provisioning Error]:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
 
-// POST /api/sessions/:sessionId/stuck - On-demand loop analysis stuck button endpoint
-router.post('/sessions/:sessionId/stuck', async (req, res) => {
-  const authHeader = req.headers.authorization || '';
-  const xApiKey = req.headers['x-api-key'] || '';
-  let virtualKey = '';
-  if (authHeader.startsWith('Bearer ')) {
-    virtualKey = authHeader.slice(7).trim();
-  } else if (xApiKey) {
-    virtualKey = xApiKey.trim();
-  }
-
-  if (!virtualKey) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
-  }
-
-  try {
-    const devKeyRes = await query(
-      `SELECT dk.id as developer_key_id, dk.org_id, dk.developer_name 
-       FROM developer_keys dk 
-       WHERE dk.api_key = $1`,
-      [virtualKey]
-    );
-    if (devKeyRes.rows.length === 0) {
-      return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
-    }
-    const { org_id: orgId } = devKeyRes.rows[0];
-    const { sessionId } = req.params;
-
-    // Trigger analysis using platform-owned DeepSeek key (requesting 2 candidates)
-    const { queryDeepSeekAnalyst } = await import('../services/suggestionGenerator.js');
-    const result = await queryDeepSeekAnalyst(orgId, sessionId, 2);
-
-    return res.json({
-      candidate_prompts: result.candidatePrompts,
-      failed_reason: result.failedReason,
-      estimated_tokens_saved: result.estimatedTokensSaved,
-      estimated_cost_saved: result.estimatedCostSaved
-    });
-
-  } catch (err) {
-    console.error('[Stuck Endpoint Exception] Fallback to generic card:', err.message);
-    // Return generic fallback suggestions on failure
-    return res.json({
-      candidate_prompts: [
-        "Verify the configuration schema and trace the request path using debug assertions to ensure input inputs align with function signatures.",
-        "Add explicit logs around the failing component and verify that the target tables or keys are fully initialized before re-running."
-      ],
-      failed_reason: `The session was analyzed but encountered an upstream processing error (Error: ${err.message}).`,
-      estimated_tokens_saved: 0,
-      estimated_cost_saved: 0.0
-    });
-  }
-});
-
-// GET /api/loop-resolutions/summary - Fetch aggregated loop resolution metrics for the authenticated organization
-router.get('/loop-resolutions/summary', requireAuth, async (req, res) => {
+// GET /api/loop-resolutions/summary - Aggregated loop resolution metrics (Admin Only)
+router.get('/loop-resolutions/summary', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
@@ -703,8 +93,8 @@ router.get('/loop-resolutions/summary', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/proxy-routes - List proxy routes for the authenticated organization with linked keys count
-router.get('/proxy-routes', requireAuth, async (req, res) => {
+// GET /api/proxy-routes - List proxy routes for organization (Admin Only)
+router.get('/proxy-routes', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
@@ -726,17 +116,14 @@ router.get('/proxy-routes', requireAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/proxy-routes/:id - Edit proxy route label/URL or rotate upstream API key
-router.patch('/proxy-routes/:id', requireAuth, async (req, res) => {
+// PATCH /api/proxy-routes/:id - Edit proxy route (Admin Only)
+router.patch('/proxy-routes/:id', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
   const { label, upstream_base_url, upstream_api_key } = req.body;
 
   try {
-    const routeCheck = await query(
-      'SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2',
-      [id, org_id]
-    );
+    const routeCheck = await query('SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2', [id, org_id]);
     if (routeCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Proxy route not found.' });
     }
@@ -776,24 +163,18 @@ router.patch('/proxy-routes/:id', requireAuth, async (req, res) => {
   }
 });
 
-// DELETE /api/proxy-routes/:id - Delete proxy route (blocked if keys are linked)
-router.delete('/proxy-routes/:id', requireAuth, async (req, res) => {
+// DELETE /api/proxy-routes/:id - Delete proxy route (Admin Only)
+router.delete('/proxy-routes/:id', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
 
   try {
-    const routeCheck = await query(
-      'SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2',
-      [id, org_id]
-    );
+    const routeCheck = await query('SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2', [id, org_id]);
     if (routeCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Proxy route not found.' });
     }
 
-    const keysCheck = await query(
-      'SELECT COUNT(*)::integer as key_count FROM developer_keys WHERE proxy_route_id = $1',
-      [id]
-    );
+    const keysCheck = await query('SELECT COUNT(*)::integer as key_count FROM developer_keys WHERE proxy_route_id = $1', [id]);
     if (keysCheck.rows[0].key_count > 0) {
       return res.status(400).json({
         error: 'Cannot delete route while developer keys are still linked to it. Reassign or remove those keys first.'
@@ -808,31 +189,28 @@ router.delete('/proxy-routes/:id', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/developer-keys - List developer keys for the authenticated organization (masked)
-router.get('/developer-keys', requireAuth, async (req, res) => {
+// GET /api/developer-keys - List developer keys for organization (Admin Only)
+router.get('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   try {
     const keysRes = await query(
-      `SELECT dk.id, dk.developer_name, dk.api_key, dk.created_at, dk.proxy_route_id,
+      `SELECT dk.id, u.email as developer_email, dk.api_key, dk.created_at, dk.proxy_route_id,
               pr.label as proxy_route_label
        FROM developer_keys dk
+       JOIN auth.users u ON dk.user_id = u.id
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
        WHERE dk.org_id = $1
        ORDER BY dk.created_at DESC`,
       [org_id]
     );
 
-    // Mask the api_key column (e.g. sk-sc-dev-xxxx...abcd)
     const maskedKeys = keysRes.rows.map(row => {
       const key = row.api_key;
       let maskedKey = 'sk-sc-dev-xxxx...';
       if (key && key.length > 15) {
         maskedKey = key.slice(0, 14) + 'xxxx...' + key.slice(-4);
       }
-      return {
-        ...row,
-        api_key: maskedKey
-      };
+      return { ...row, api_key: maskedKey };
     });
 
     return res.json(maskedKeys);
@@ -842,8 +220,8 @@ router.get('/developer-keys', requireAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/developer-keys/:id/reassign - Reassign developer key to a different proxy route
-router.patch('/developer-keys/:id/reassign', requireAuth, async (req, res) => {
+// PATCH /api/developer-keys/:id/reassign - Reassign key to a different proxy route (Admin Only)
+router.patch('/developer-keys/:id/reassign', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
   const { proxy_route_id } = req.body;
@@ -853,18 +231,12 @@ router.patch('/developer-keys/:id/reassign', requireAuth, async (req, res) => {
   }
 
   try {
-    const keyCheck = await query(
-      'SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2',
-      [id, org_id]
-    );
+    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
 
-    const routeCheck = await query(
-      'SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2',
-      [proxy_route_id, org_id]
-    );
+    const routeCheck = await query('SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2', [proxy_route_id, org_id]);
     if (routeCheck.rows.length === 0) {
       return res.status(400).json({ error: 'Invalid proxy_route_id for this organization.' });
     }
@@ -873,7 +245,7 @@ router.patch('/developer-keys/:id/reassign', requireAuth, async (req, res) => {
       `UPDATE developer_keys
        SET proxy_route_id = $1
        WHERE id = $2 AND org_id = $3
-       RETURNING id, developer_name, proxy_route_id`,
+       RETURNING id, user_id, proxy_route_id`,
       [proxy_route_id, id, org_id]
     );
 
@@ -884,36 +256,30 @@ router.patch('/developer-keys/:id/reassign', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/developer-keys - Create a developer key for a named developer
-router.post('/developer-keys', requireAuth, async (req, res) => {
-  const { developer_name, proxy_route_id } = req.body;
+// POST /api/developer-keys - Create developer key (Admin Only)
+router.post('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
+  const { user_id, proxy_route_id } = req.body;
   const org_id = req.user.orgId;
 
-  if (!developer_name || typeof developer_name !== 'string' || developer_name.trim() === '') {
-    return res.status(400).json({ error: 'developer_name is required.' });
+  if (!user_id) {
+    return res.status(400).json({ error: 'user_id is required.' });
   }
   if (!proxy_route_id) {
     return res.status(400).json({ error: 'proxy_route_id is required.' });
   }
 
   try {
-    // Validate that the proxy route belongs to the organization
-    const routeCheck = await query(
-      'SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2',
-      [proxy_route_id, org_id]
-    );
+    const routeCheck = await query('SELECT id FROM proxy_routes WHERE id = $1 AND org_id = $2', [proxy_route_id, org_id]);
     if (routeCheck.rows.length === 0) {
       return res.status(400).json({ error: 'Invalid proxy_route_id for this organization.' });
     }
 
-    // Generate virtual key
     const virtualKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
-
     const devKeyRes = await query(
-      `INSERT INTO developer_keys (org_id, developer_name, api_key, proxy_route_id)
+      `INSERT INTO developer_keys (org_id, user_id, api_key, proxy_route_id)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, developer_name, api_key, created_at, proxy_route_id`,
-      [org_id, developer_name.trim(), virtualKey, proxy_route_id]
+       RETURNING id, user_id, api_key, created_at, proxy_route_id`,
+      [org_id, user_id, virtualKey, proxy_route_id]
     );
 
     return res.status(201).json(devKeyRes.rows[0]);
@@ -923,29 +289,23 @@ router.post('/developer-keys', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/developer-keys/:id/rotate - Rotate an existing developer API key
-router.post('/developer-keys/:id/rotate', requireAuth, async (req, res) => {
+// POST /api/developer-keys/:id/rotate - Rotate developer key (Admin Only)
+router.post('/developer-keys/:id/rotate', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
 
   try {
-    // Verify ownership
-    const keyCheck = await query(
-      'SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2',
-      [id, org_id]
-    );
+    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
 
-    // Generate new virtual key
     const virtualKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
-
     const rotateRes = await query(
       `UPDATE developer_keys
        SET api_key = $1
        WHERE id = $2 AND org_id = $3
-       RETURNING id, developer_name, api_key, created_at, proxy_route_id`,
+       RETURNING id, user_id, api_key, created_at, proxy_route_id`,
       [virtualKey, id, org_id]
     );
 
@@ -956,37 +316,149 @@ router.post('/developer-keys/:id/rotate', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/team-usage-summary - Fetch usage summary metrics aggregated per developer key
-router.get('/team-usage-summary', requireAuth, async (req, res) => {
+// DELETE /api/developer-keys/:id - Revoke developer key (Admin Only)
+router.delete('/developer-keys/:id', requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const org_id = req.user.orgId;
+
+  try {
+    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    if (keyCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Developer key not found.' });
+    }
+
+    await query('DELETE FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    return res.json({ message: 'Developer key revoked successfully.' });
+  } catch (err) {
+    console.error('Error deleting developer key:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/teams - Create team (Admin Only)
+router.post('/teams', requireAuth, requireAdmin, async (req, res) => {
+  const { name } = req.body;
+  const org_id = req.user.orgId;
+
+  if (!name || typeof name !== 'string' || name.trim() === '') {
+    return res.status(400).json({ error: 'Team name is required.' });
+  }
+
+  try {
+    const teamRes = await query(
+      `INSERT INTO teams (org_id, name)
+       VALUES ($1, $2)
+       RETURNING id, org_id, name, created_at`,
+      [org_id, name.trim()]
+    );
+    return res.status(201).json(teamRes.rows[0]);
+  } catch (err) {
+    console.error('Error creating team:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/teams - Teams overview (Admin Only)
+router.get('/teams', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
+
+  try {
+    const teamsRes = await query(
+      `SELECT t.id as team_id, t.name as team_name, t.created_at,
+              COUNT(DISTINCT dk.id)::integer as member_count
+       FROM teams t
+       LEFT JOIN developer_keys dk ON t.id = dk.team_id
+       WHERE t.org_id = $1
+       GROUP BY t.id, t.name, t.created_at
+       ORDER BY t.name ASC`,
+      [org_id]
+    );
+
+    return res.json(teamsRes.rows);
+  } catch (err) {
+    console.error('Error listing teams:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/teams/:id/members - Team members directory (Admin Only)
+router.get('/teams/:id/members', requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const org_id = req.user.orgId;
+
+  try {
+    const membersRes = await query(
+      `SELECT dk.id as developer_key_id, u.email as developer_email, dk.api_key,
+              pr.label as proxy_route_label
+       FROM developer_keys dk
+       JOIN auth.users u ON dk.user_id = u.id
+       LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
+       WHERE dk.team_id = $1 AND dk.org_id = $2`,
+      [id, org_id]
+    );
+
+    return res.json({ team_id: id, members: membersRes.rows });
+  } catch (err) {
+    console.error('Error fetching team members:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/team-routes - Assign route to team (Admin Only)
+router.post('/team-routes', requireAuth, requireAdmin, async (req, res) => {
+  const { team_id, proxy_route_id } = req.body;
+
+  if (!team_id || !proxy_route_id) {
+    return res.status(400).json({ error: 'team_id and proxy_route_id are required.' });
+  }
+
+  try {
+    await query(
+      `INSERT INTO team_routes (team_id, proxy_route_id)
+       VALUES ($1, $2)
+       ON CONFLICT (team_id, proxy_route_id) DO NOTHING`,
+      [team_id, proxy_route_id]
+    );
+    return res.status(201).json({ message: 'Route assigned to team.' });
+  } catch (err) {
+    console.error('Error assigning team route:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// DELETE /api/team-routes - Unassign route from team (Admin Only)
+router.delete('/team-routes', requireAuth, requireAdmin, async (req, res) => {
+  const { team_id, proxy_route_id } = req.body;
+
+  if (!team_id || !proxy_route_id) {
+    return res.status(400).json({ error: 'team_id and proxy_route_id are required.' });
+  }
+
+  try {
+    await query(
+      `DELETE FROM team_routes WHERE team_id = $1 AND proxy_route_id = $2`,
+      [team_id, proxy_route_id]
+    );
+    return res.json({ message: 'Route unassigned from team.' });
+  } catch (err) {
+    console.error('Error unassigning team route:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/team-usage-summary - Usage metrics aggregated per key (Admin Only)
+router.get('/team-usage-summary', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
     const summaryRes = await query(
-      `SELECT 
-         dk.id as developer_key_id,
-         dk.developer_name,
-         COALESCE(pl_summary.tokens_used, 0)::bigint as tokens_used,
-         COALESCE(lr_summary.tokens_wasted, 0)::bigint as tokens_wasted,
-         COALESCE(lr_summary.cost_wasted, 0.000000)::numeric as cost_wasted,
-         CASE 
-           WHEN COALESCE(pl_summary.tokens_used, 0) = 0 THEN 0.0
-           ELSE ROUND((COALESCE(lr_summary.tokens_wasted, 0)::numeric / pl_summary.tokens_used::numeric * 100), 2)::double precision
-         END as waste_pct
+      `SELECT dk.id as developer_key_id, u.email as developer_email,
+              COALESCE(SUM(pl.input_tokens + pl.output_tokens), 0)::bigint as tokens_used
        FROM developer_keys dk
-       LEFT JOIN (
-         SELECT developer_key_id, SUM(input_tokens + output_tokens) as tokens_used
-         FROM prompt_logs
-         WHERE org_id = $1
-         GROUP BY developer_key_id
-       ) pl_summary ON dk.id = pl_summary.developer_key_id
-       LEFT JOIN (
-         SELECT developer_key_id, SUM(estimated_tokens_saved) as tokens_wasted, SUM(estimated_cost_saved) as cost_wasted
-         FROM loop_resolutions
-         WHERE org_id = $1 AND status != 'dismissed'
-         GROUP BY developer_key_id
-       ) lr_summary ON dk.id = lr_summary.developer_key_id
+       JOIN auth.users u ON dk.user_id = u.id
+       LEFT JOIN prompt_logs pl ON dk.id = pl.developer_key_id
        WHERE dk.org_id = $1
-       ORDER BY waste_pct DESC`,
+       GROUP BY dk.id, u.email`,
       [org_id]
     );
 
@@ -997,8 +469,8 @@ router.get('/team-usage-summary', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/loop-resolutions - List loop resolutions (status != 'dismissed')
-router.get('/loop-resolutions', requireAuth, async (req, res) => {
+// GET /api/loop-resolutions - List loop resolutions (Admin Only)
+router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   try {
     const loopsRes = await query(
@@ -1006,9 +478,10 @@ router.get('/loop-resolutions', requireAuth, async (req, res) => {
               lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
               lr.estimated_tokens_saved::bigint as estimated_tokens_saved, 
               lr.estimated_cost_saved::numeric as estimated_cost_saved, 
-              lr.status, dk.developer_name
+              lr.status, u.email as developer_email
        FROM loop_resolutions lr
        JOIN developer_keys dk ON lr.developer_key_id = dk.id
+       JOIN auth.users u ON dk.user_id = u.id
        WHERE lr.org_id = $1 AND lr.status != 'dismissed'
        ORDER BY lr.flagged_at DESC`,
       [org_id]
@@ -1020,8 +493,8 @@ router.get('/loop-resolutions', requireAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/loop-resolutions/:id - Dismiss loop resolution
-router.patch('/loop-resolutions/:id', requireAuth, async (req, res) => {
+// PATCH /api/loop-resolutions/:id - Dismiss loop resolution (Admin Only)
+router.patch('/loop-resolutions/:id', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
   const { status } = req.body;
@@ -1032,10 +505,7 @@ router.patch('/loop-resolutions/:id', requireAuth, async (req, res) => {
 
   try {
     const updateRes = await query(
-      `UPDATE loop_resolutions
-       SET status = $1
-       WHERE id = $2 AND org_id = $3
-       RETURNING id, status`,
+      `UPDATE loop_resolutions SET status = $1 WHERE id = $2 AND org_id = $3 RETURNING id, status`,
       [status, id, org_id]
     );
 
@@ -1050,14 +520,11 @@ router.patch('/loop-resolutions/:id', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/org-settings/budget-threshold - Fetch monthly budget threshold for organization
-router.get('/org-settings/budget-threshold', requireAuth, async (req, res) => {
+// GET /api/org-settings/budget-threshold - Fetch budget threshold (Admin Only)
+router.get('/org-settings/budget-threshold', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   try {
-    const orgRes = await query(
-      'SELECT budget_threshold_usd::numeric as budget_threshold_usd FROM organizations WHERE id = $1',
-      [org_id]
-    );
+    const orgRes = await query('SELECT budget_threshold_usd::numeric as budget_threshold_usd FROM organizations WHERE id = $1', [org_id]);
     if (orgRes.rows.length === 0) {
       return res.status(404).json({ error: 'Organization not found.' });
     }
@@ -1068,8 +535,8 @@ router.get('/org-settings/budget-threshold', requireAuth, async (req, res) => {
   }
 });
 
-// POST /api/org-settings/budget-threshold - Update monthly budget threshold for organization
-router.post('/org-settings/budget-threshold', requireAuth, async (req, res) => {
+// POST /api/org-settings/budget-threshold - Update budget threshold (Admin Only)
+router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   const { budget_threshold_usd } = req.body;
 
@@ -1079,10 +546,7 @@ router.post('/org-settings/budget-threshold', requireAuth, async (req, res) => {
 
   try {
     const updateRes = await query(
-      `UPDATE organizations
-       SET budget_threshold_usd = $1
-       WHERE id = $2
-       RETURNING id, budget_threshold_usd::numeric as budget_threshold_usd`,
+      `UPDATE organizations SET budget_threshold_usd = $1 WHERE id = $2 RETURNING id, budget_threshold_usd::numeric as budget_threshold_usd`,
       [parseFloat(budget_threshold_usd), org_id]
     );
 
@@ -1097,5 +561,171 @@ router.post('/org-settings/budget-threshold', requireAuth, async (req, res) => {
   }
 });
 
-export default router;
+// GET /api/dashboard/rollup - Org-wide spend rollup (Admin Only)
+router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user.orgId;
 
+  try {
+    const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [org_id]);
+    const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [org_id]);
+    const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [org_id]);
+    const savingsRes = await query('SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
+    const routesRes = await query('SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1', [org_id]);
+    const teamsRes = await query('SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1', [org_id]);
+
+    const plane1Spend = Number(infraRes.rows[0].plane1_spend) + Number(manualRes.rows[0].manual_spend);
+    const plane2Spend = Number(proxyRes.rows[0].plane2_spend);
+    const totalSpend = plane1Spend + plane2Spend;
+
+    return res.json({
+      total_spend: Number(totalSpend.toFixed(6)),
+      plane1_spend: Number(plane1Spend.toFixed(6)),
+      plane2_spend: Number(plane2Spend.toFixed(6)),
+      estimated_savings_total: Number(Number(savingsRes.rows[0].savings_total).toFixed(6)),
+      routes_count: routesRes.rows[0].routes_count,
+      teams_count: teamsRes.rows[0].teams_count
+    });
+  } catch (err) {
+    console.error('Error fetching dashboard rollup:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// =====================================================================
+// DEVELOPER PORTAL ENDPOINTS (Accessible to Developer-role users)
+// =====================================================================
+
+// GET /api/developer/key-details - Fetch logged-in developer's key details & proxy base URL
+router.get('/developer/key-details', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+
+  try {
+    const keyRes = await query(
+      `SELECT dk.id, dk.api_key, dk.created_at, pr.label as proxy_route_label, 
+              pr.compatibility_mode, pr.upstream_base_url
+       FROM developer_keys dk
+       LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
+       WHERE dk.user_id = $1 AND dk.org_id = $2
+       LIMIT 1`,
+      [userId, orgId]
+    );
+
+    if (keyRes.rows.length === 0) {
+      return res.status(404).json({ error: 'No virtual developer key found for this user.' });
+    }
+
+    const keyData = keyRes.rows[0];
+    const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${keyData.compatibility_mode || 'openai-compatible'}`;
+
+    return res.json({
+      key_id: keyData.id,
+      api_key: keyData.api_key,
+      proxy_route_label: keyData.proxy_route_label,
+      compatibility_mode: keyData.compatibility_mode,
+      proxy_base_url: proxyBaseUrl,
+      created_at: keyData.created_at
+    });
+  } catch (err) {
+    console.error('Error fetching developer key details:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/developer/rotate-key - Developer rotates their own key
+router.post('/developer/rotate-key', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+
+  try {
+    const keyCheck = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2', [userId, orgId]);
+    if (keyCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'No developer key found to rotate.' });
+    }
+
+    const newKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
+    const updateRes = await query(
+      `UPDATE developer_keys SET api_key = $1 WHERE user_id = $2 AND org_id = $3 RETURNING id, api_key, created_at`,
+      [newKey, userId, orgId]
+    );
+
+    return res.json(updateRes.rows[0]);
+  } catch (err) {
+    console.error('Error rotating developer key:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/developer/usage - Fetch logged-in developer's own token usage metrics
+router.get('/developer/usage', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+
+  try {
+    const keyRes = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2', [userId, orgId]);
+    if (keyRes.rows.length === 0) {
+      return res.json({ tokens_used: 0, tokens_wasted: 0, cost_wasted: 0.0, waste_pct: 0.0 });
+    }
+    const devKeyId = keyRes.rows[0].id;
+
+    const usageRes = await query(
+      `SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as tokens_used
+       FROM prompt_logs WHERE developer_key_id = $1 AND org_id = $2`,
+      [devKeyId, orgId]
+    );
+
+    const wasteRes = await query(
+      `SELECT COALESCE(SUM(estimated_tokens_saved), 0)::bigint as tokens_wasted,
+              COALESCE(SUM(estimated_cost_saved), 0.0)::numeric as cost_wasted
+       FROM loop_resolutions WHERE developer_key_id = $1 AND org_id = $2 AND status != 'dismissed'`,
+      [devKeyId, orgId]
+    );
+
+    const tokensUsed = Number(usageRes.rows[0].tokens_used);
+    const tokensWasted = Number(wasteRes.rows[0].tokens_wasted);
+    const costWasted = Number(wasteRes.rows[0].cost_wasted);
+    const wastePct = tokensUsed === 0 ? 0.0 : Number((tokensWasted / tokensUsed * 100).toFixed(2));
+
+    return res.json({
+      tokens_used: tokensUsed,
+      tokens_wasted: tokensWasted,
+      cost_wasted: Number(costWasted.toFixed(6)),
+      waste_pct: wastePct
+    });
+  } catch (err) {
+    console.error('Error fetching developer usage:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/developer/suggestions - Fetch logged-in developer's own loop resolution suggestions
+router.get('/developer/suggestions', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+
+  try {
+    const keyRes = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2', [userId, orgId]);
+    if (keyRes.rows.length === 0) {
+      return res.json([]);
+    }
+    const devKeyId = keyRes.rows[0].id;
+
+    const suggestionsRes = await query(
+      `SELECT id, session_id, project_name, flagged_at::text as flagged_at, 
+              loop_details, resolved_prompt, failed_reason, 
+              estimated_tokens_saved::bigint as estimated_tokens_saved, 
+              estimated_cost_saved::numeric as estimated_cost_saved, status
+       FROM loop_resolutions
+       WHERE developer_key_id = $1 AND org_id = $2
+       ORDER BY flagged_at DESC`,
+      [devKeyId, orgId]
+    );
+
+    return res.json(suggestionsRes.rows);
+  } catch (err) {
+    console.error('Error fetching developer suggestions:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+export default router;

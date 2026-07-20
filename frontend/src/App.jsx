@@ -32,6 +32,7 @@ import ConnectServiceModal from './ConnectServiceModal.jsx';
 import LogSubscriptionModal from './LogSubscriptionModal.jsx';
 import TeamTab from './TeamTab.jsx';
 import AlertsTab from './AlertsTab.jsx';
+import DeveloperPortal from './DeveloperPortal.jsx';
 import './connect-service.css';
 
 const PROVIDER_TAGS = {
@@ -84,6 +85,7 @@ export default function App() {
   // Auth & Session State
   const [token, setToken] = useState(() => localStorage.getItem('saascheck_token') || '');
   const [orgId, setOrgId] = useState(() => localStorage.getItem('saascheck_org_id') || '');
+  const [userRole, setUserRole] = useState(() => localStorage.getItem('saascheck_user_role') || 'admin');
   const [orgName, setOrgName] = useState(() => localStorage.getItem('saascheck_org_name') || '');
   const [newOrgName, setNewOrgName] = useState('');
   const [authView, setAuthView] = useState('landing'); // 'landing' | 'auth'
@@ -505,8 +507,10 @@ export default function App() {
   const handleLogout = () => {
     setToken('');
     setOrgId('');
+    setUserRole('admin');
     localStorage.removeItem('saascheck_token');
     localStorage.removeItem('saascheck_org_id');
+    localStorage.removeItem('saascheck_user_role');
     setAuthView('landing');
   };
 
@@ -514,11 +518,13 @@ export default function App() {
     if (authView === 'auth') {
       return (
         <AuthPage
-          onEnterDashboard={(newOrgId, newToken) => {
+          onEnterDashboard={(newOrgId, newToken, newRole = 'admin') => {
             setToken(newToken);
             setOrgId(newOrgId);
+            setUserRole(newRole);
             localStorage.setItem('saascheck_token', newToken);
             localStorage.setItem('saascheck_org_id', newOrgId);
+            localStorage.setItem('saascheck_user_role', newRole);
           }}
           onBackToLanding={() => setAuthView('landing')}
         />
@@ -531,19 +537,21 @@ export default function App() {
     );
   }
 
-  // Sidebar navigation sections
+  // If user role is developer, render Developer Portal
+  if (userRole === 'developer') {
+    return <DeveloperPortal token={token} onLogout={handleLogout} />;
+  }
+
+  // Admin Portal consolidated 5-item menu navigation (Dashboard, Team & Routes, Alerts, Integrations, Settings)
   const menuItems = [
     { id: 'overview', label: 'Dashboard', icon: Activity },
-    { id: 'team', label: 'Team', icon: UserCheck },
+    { id: 'team', label: 'Team & Routes', icon: UserCheck },
     { id: 'alerts', label: 'Alerts', icon: ShieldAlert },
-    { id: 'pipelines', label: 'Cost Pipelines', icon: Database, badge: integrations.length > 0 ? String(integrations.length) : null },
-    { id: 'calendar', label: 'Calendar', icon: Calendar },
-    { id: 'analytics', label: 'Analytics', icon: TrendingUp },
-    { id: 'loops', label: 'Cost Loops', icon: RefreshCcw }
+    { id: 'pipelines', label: 'Integrations', icon: Database, badge: integrations.length > 0 ? String(integrations.length) : null },
+    { id: 'settings', label: 'Settings', icon: Settings }
   ];
 
   const generalItems = [
-    { id: 'settings', label: 'Settings', icon: Settings },
     { id: 'help', label: 'Help', icon: Info }
   ];
 
@@ -773,21 +781,25 @@ export default function App() {
 
             {/* Header Actions Slot */}
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowConnectModal(true)}
-                className="h-9 px-4 rounded-full bg-primary hover:shadow-lg hover:shadow-primary/30 text-white text-xs font-semibold flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Add Pipeline</span>
-              </button>
+              {activeTab === 'pipelines' && (
+                <button
+                  onClick={() => setShowConnectModal(true)}
+                  className="h-9 px-4 rounded-full bg-primary hover:shadow-lg hover:shadow-primary/30 text-white text-xs font-semibold flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Add Pipeline</span>
+                </button>
+              )}
 
-              <button
-                onClick={() => setShowSubModal(true)}
-                className="h-9 px-4 rounded-full border border-border text-foreground hover:bg-secondary text-xs font-semibold flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Log Subscription</span>
-              </button>
+              {activeTab === 'overview' && (
+                <button
+                  onClick={() => setShowSubModal(true)}
+                  className="h-9 px-4 rounded-full border border-border text-foreground hover:bg-secondary text-xs font-semibold flex items-center gap-1.5 transition-all duration-300 hover:scale-105 cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>Log Spend</span>
+                </button>
+              )}
             </div>
           </div>
         </header>

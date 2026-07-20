@@ -1,10 +1,11 @@
 import express from 'express';
 import { query } from '../config/db.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// POST /api/organizations - Create an organization (name only)
-router.post('/organizations', async (req, res) => {
+// POST /api/organizations - Create an organization (Admin Only)
+router.post('/organizations', requireAuth, requireAdmin, async (req, res) => {
   const { name } = req.body;
 
   if (!name || typeof name !== 'string' || name.trim() === '') {
@@ -13,8 +14,8 @@ router.post('/organizations', async (req, res) => {
 
   try {
     const dbRes = await query(
-      'INSERT INTO organizations (name) VALUES ($1) RETURNING id',
-      [name.trim()]
+      'INSERT INTO organizations (name, owner_id) VALUES ($1, $2) RETURNING id',
+      [name.trim(), req.user.userId]
     );
     return res.status(201).json({ id: dbRes.rows[0].id });
   } catch (err) {

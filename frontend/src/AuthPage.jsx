@@ -48,8 +48,8 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
       }
 
       // Success
-      if (data.token && data.orgId) {
-        onEnterDashboard(data.orgId, data.token);
+      if (onEnterDashboard) {
+        onEnterDashboard(data.orgId, data.token, data.role || 'admin');
       } else {
         throw new Error('Authentication succeeded but session keys were missing.');
       }
@@ -62,7 +62,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
   return (
     <div className="auth-wrapper">
-      
+
       {/* Decorative Curving Background Lines */}
       <div className="auth-lines">
         <div className="auth-bg-line" />
@@ -71,16 +71,16 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
       {/* Main card */}
       <div className="auth-card">
-        
+
         {/* Back Link */}
-        <button 
+        <button
           onClick={onBackToLanding}
           style={{
             background: 'none',
             border: 'none',
-            color: 'var(--muted)',
+            color: '#0F172A',
             fontSize: '12px',
-            fontWeight: 600,
+            fontWeight: 700,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
@@ -105,7 +105,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
         {/* Options Switcher: Organization vs Personal */}
         <div className="auth-options">
-          <button 
+          <button
             type="button"
             className={`auth-opt-btn ${accountType === 'org' ? 'active' : ''}`}
             onClick={() => {
@@ -115,7 +115,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
           >
             Organization Workspace
           </button>
-          <button 
+          <button
             type="button"
             className={`auth-opt-btn ${accountType === 'personal' ? 'active' : ''}`}
             onClick={() => {
@@ -139,8 +139,8 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="auth-input-group">
             <label className="auth-input-label">Email Address</label>
-            <input 
-              type="email" 
+            <input
+              type="email"
               required
               placeholder="e.g. name@company.com"
               value={email}
@@ -151,8 +151,8 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
           <div className="auth-input-group">
             <label className="auth-input-label">Password</label>
-            <input 
-              type="password" 
+            <input
+              type="password"
               required
               placeholder="••••••••"
               value={password}
@@ -165,8 +165,8 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
           {mode === 'signup' && accountType === 'org' && (
             <div className="auth-input-group">
               <label className="auth-input-label">Organization Name</label>
-              <input 
-                type="text" 
+              <input
+                type="text"
                 required
                 placeholder="e.g. Acme Corp"
                 value={orgName}

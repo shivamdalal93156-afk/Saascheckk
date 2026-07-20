@@ -766,12 +766,8 @@ export default function App() {
                 {activeTab === 'services' && 'Services & Subscriptions Summary'}
                 {activeTab === 'api_usage' && 'Per-Request API Usage Logs'}
                 {activeTab === 'budget_alerts' && 'Budget Governance & Loop Alerts'}
-                {activeTab === 'team' && 'Team Cost Governance'}
-                {activeTab === 'alerts' && 'Governance & Cost Alerts'}
-                {activeTab === 'pipelines' && 'Cost Pipelines Manager'}
-                {activeTab === 'calendar' && 'Task & Schedule Calendar'}
-                {activeTab === 'analytics' && 'Detailed Cost Analytics'}
-                {activeTab === 'loops' && 'Governance & Stuck Loops'}
+                {activeTab === 'pipelines' && 'Virtual Key Integrations'}
+                {activeTab === 'team' && 'Team & Members Directory'}
                 {activeTab === 'settings' && 'Workspace Settings'}
                 {activeTab === 'help' && 'SaaSCheck Support Help'}
               </h2>
@@ -780,12 +776,8 @@ export default function App() {
                 {activeTab === 'services' && 'Section A (API Key Services) and Section B (SaaS Subscriptions) stacked breakdown.'}
                 {activeTab === 'api_usage' && 'Granular per-request prompt logs, token counts, cost rates, and loop flags.'}
                 {activeTab === 'budget_alerts' && 'Unified governance panel for loop detection alerts and organizational budget limits.'}
-                {activeTab === 'team' && 'Manage developer proxy keys, track API usage, and analyze cost waste summaries.'}
-                {activeTab === 'alerts' && 'Monitor infinite loops, configure budget thresholds, and manage savings policies.'}
-                {activeTab === 'pipelines' && 'Manage API integrations and manual spend streams.'}
-                {activeTab === 'calendar' && 'Track synchronization polling times and scheduled thresholds.'}
-                {activeTab === 'analytics' && 'Deep-dive analysis of token counts, projects, and vendor billing.'}
-                {activeTab === 'loops' && 'Review AI cost optimization logs and stuck loop mitigation metrics.'}
+                {activeTab === 'pipelines' && 'Provision N virtual developer proxy keys off 1 upstream provider key.'}
+                {activeTab === 'team' && 'Manage team directory, member roles, and assigned virtual developer keys.'}
                 {activeTab === 'settings' && 'Configure workspace parameters, API security and encryption keys.'}
                 {activeTab === 'help' && 'Browse API references, view documentation, or contact support engineering.'}
               </p>
@@ -837,45 +829,11 @@ export default function App() {
           {/* Budget & Alerts Tab: Merged Loop Alerts & Budget Governance */}
           {activeTab === 'budget_alerts' && <BudgetAlertsTab token={token} />}
 
-          {/* Team / Members Tab: Directory View of Teams & Member Key Assignments */}
-          {activeTab === 'team' && <TeamMembersTab token={token} />}
-
-          {/* Governance alerts and Budget settings */}
-          {activeTab === 'alerts' && <AlertsTab token={token} />}
-
           {/* Integrations Tab: Redesigned N-Key Generator Flow */}
           {activeTab === 'pipelines' && <IntegrationsTab token={token} />}
 
-          {/* Other tab placeholders */}
-          {activeTab === 'calendar' && (
-            <div className="p-6 rounded-lg bg-card border border-border shadow-lg animate-slide-in-up">
-              <h3 className="text-base font-bold text-foreground mb-2">Polling Schedule & Calendars</h3>
-              <p className="text-xs text-muted-foreground">Threshold monitoring scheduled calendar view details.</p>
-              <div className="h-64 mt-4 border border-dashed border-border rounded-lg flex items-center justify-center text-xs text-muted-foreground">
-                Calendar visual logs display is currently a mock placeholder.
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'analytics' && (
-            <div className="p-6 rounded-lg bg-card border border-border shadow-lg animate-slide-in-up">
-              <h3 className="text-base font-bold text-foreground mb-2">Deep Cost Analytics Report</h3>
-              <p className="text-xs text-muted-foreground">Analyze infrastructure and API spending details with advanced filtering.</p>
-              <div className="h-64 mt-4 border border-dashed border-border rounded-lg flex items-center justify-center text-xs text-muted-foreground">
-                Advanced filtration logs display is currently a mock placeholder.
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'loops' && (
-            <div className="p-6 rounded-lg bg-card border border-border shadow-lg animate-slide-in-up">
-              <h3 className="text-base font-bold text-foreground mb-2">Cost Waste Loops Mitigation</h3>
-              <p className="text-xs text-muted-foreground">Inspect detected infinite API cost loop incidents and action resolution states.</p>
-              <div className="h-64 mt-4 border border-dashed border-border rounded-lg flex items-center justify-center text-xs text-muted-foreground">
-                Live cost mitigation logs display is currently a mock placeholder.
-              </div>
-            </div>
-          )}
+          {/* Team / Members Tab: Directory View of Teams & Member Key Assignments */}
+          {activeTab === 'team' && <TeamMembersTab token={token} />}
 
           {activeTab === 'settings' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

@@ -580,6 +580,7 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [org_id]);
     const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [org_id]);
     const savingsRes = await query('SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
+    const compressionRes = await query('SELECT COALESCE(SUM(llmlingua_savings_tokens), 0)::bigint as compression_tokens_saved FROM prompt_logs WHERE org_id = $1', [org_id]);
     const routesRes = await query('SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1', [org_id]);
     const teamsRes = await query('SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1', [org_id]);
     const tokensRes = await query('SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as total_tokens FROM prompt_logs WHERE org_id = $1', [org_id]);
@@ -588,6 +589,12 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const saasSpend = Number(manualRes.rows[0].manual_spend);
     const apiSpend = Number(proxyRes.rows[0].plane2_spend) + Number(infraRes.rows[0].plane1_spend);
     const totalSpend = saasSpend + apiSpend;
+
+    const loopSavings = Number(savingsRes.rows[0].savings_total || 0);
+    const compressionTokensSaved = Number(compressionRes.rows[0].compression_tokens_saved || 0);
+    // Estimate cost savings for compressed prompt tokens ($5 per MTok average rate)
+    const compressionSavings = Number(((compressionTokensSaved / 1000000) * 5.0).toFixed(6));
+    const estimatedSavingsTotal = Number((loopSavings + compressionSavings).toFixed(6));
 
     const totalTokens = Number(tokensRes.rows[0].total_tokens);
     const wastedTokens = Number(wastedTokensRes.rows[0].wasted_tokens);
@@ -599,7 +606,10 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       api_spend: Number(apiSpend.toFixed(6)),
       plane1_spend: Number(Number(infraRes.rows[0].plane1_spend || 0).toFixed(6)),
       plane2_spend: Number(Number(proxyRes.rows[0].plane2_spend || 0).toFixed(6)),
-      estimated_savings_total: Number(Number(savingsRes.rows[0].savings_total).toFixed(6)),
+      estimated_savings_total: estimatedSavingsTotal,
+      loop_resolution_savings: Number(loopSavings.toFixed(6)),
+      prompt_compression_savings: compressionSavings,
+      prompt_compression_tokens_saved: compressionTokensSaved,
       waste_percentage: wastePercentage,
       wasted_tokens: wastedTokens,
       total_tokens_used: totalTokens,

@@ -148,17 +148,29 @@ export default function Dashboard({ token }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
         {/* Estimated Savings Identified ($) */}
-        <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
+        <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Estimated Savings Identified</span>
             </div>
-            <div className="text-2xl font-black text-amber-400 font-mono">{formatUsd(savingsTotal)}</div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Potential cost reduction from loop & prompt resolution suggestions</p>
+            <div className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[11px] font-bold">
+              Total: {formatUsd(savingsTotal)}
+            </div>
           </div>
-          <div className="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-bold">
-            Actionable
+          
+          {/* Distinct Sub-Values / Line Items */}
+          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/50">
+            <div className="bg-secondary/40 p-2.5 rounded-lg border border-border/40">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground block">Loop Resolution</span>
+              <span className="text-sm font-black text-amber-400 font-mono">{formatUsd(rollup?.loop_resolution_savings || 0)}</span>
+              <span className="text-[9px] text-muted-foreground block mt-0.5">Code loop fixes</span>
+            </div>
+            <div className="bg-secondary/40 p-2.5 rounded-lg border border-border/40">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground block">LLMLingua-2 Compression</span>
+              <span className="text-sm font-black text-emerald-400 font-mono">{formatUsd(rollup?.prompt_compression_savings || 0)}</span>
+              <span className="text-[9px] text-muted-foreground block mt-0.5">Prompt token pruning</span>
+            </div>
           </div>
         </div>
 

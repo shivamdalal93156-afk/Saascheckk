@@ -19,16 +19,19 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || 'dummy_key
 
 // Resend Email Helper
 async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
-  if (!process.env.RESEND_API_KEY) {
-    console.log(`[Resend Email Mock]: RESEND_API_KEY missing. Invite link for ${email}: https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`);
+  if (!process.env.RESEND_API_KEY || !process.env.RESEND_API_KEY.trim()) {
+    console.log(`[Resend Email Mock]: RESEND_API_KEY missing in process.env. Invite link for ${email}: https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`);
     return { success: true, mock: true };
   }
 
   try {
-    const resend = new Resend(process.env.RESEND_API_KEY);
+    const apiKey = process.env.RESEND_API_KEY.trim();
+    const resend = new Resend(apiKey);
     const inviteLink = `https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`;
     
-    const data = await resend.emails.send({
+    console.log(`[Resend Invoking]: Attempting to send invite email to ${email} (Key prefix: ${apiKey.slice(0, 7)}...)`);
+
+    const result = await resend.emails.send({
       from: 'SaaSCheck <onboarding@resend.dev>',
       to: [email],
       subject: `You have been invited to join ${workspaceName || 'SaaSCheck Workspace'}`,
@@ -44,9 +47,16 @@ async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
         </div>
       `
     });
-    return { success: true, data };
+
+    if (result.error) {
+      console.error('[Resend Error Response]:', result.error);
+      return { success: false, error: result.error.message || result.error };
+    }
+
+    console.log('[Resend Success Response]: Message ID =', result.data?.id || JSON.stringify(result.data));
+    return { success: true, data: result.data };
   } catch (err) {
-    console.error('Error sending Resend invite email:', err.message);
+    console.error('[Resend Exception Error]:', err.message);
     return { success: false, error: err.message };
   }
 }
@@ -383,7 +393,24 @@ router.post('/invites', requireAuth, requireAdmin, async (req, res) => {
       [email.trim().toLowerCase(), workspace_id, inviteRole, inviteToken, expiresAt]
     );
 
-    return res.status(201).json(inviteRes.rows[0]);
+    // Fetch workspace name for email template
+    const orgRes = await query(`SELECT name FROM organizations WHERE id = $1`, [workspace_id]);
+    const workspaceName = orgRes.rows[0]?.name || 'SaaSCheck Workspace';
+
+    // Dispatch real email via Resend
+    const emailRes = await sendInviteEmail({
+      email: email.trim().toLowerCase(),
+      inviteToken,
+      role: inviteRole,
+      workspaceName
+    });
+
+    const inviteRecord = inviteRes.rows[0];
+    return res.status(201).json({
+      ...inviteRecord,
+      email_sent: emailRes.success,
+      email_details: emailRes
+    });
   } catch (err) {
     console.error('Error creating invite:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });

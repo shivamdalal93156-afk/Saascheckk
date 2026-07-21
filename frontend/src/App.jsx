@@ -190,6 +190,68 @@ export default function App() {
     }
   };
 
+  // Notification & Profile Dropdown states
+  const [notifications, setNotifications] = useState([]);
+  const [showNotificationDropdown, setShowNotificationDropdown] = useState(false);
+  const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editLoading, setEditLoading] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  // Fetch notifications
+  const fetchNotifications = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/alerts/notifications', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data.notifications || []);
+      }
+    } catch (err) {
+      console.error('Error fetching notifications:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 15000); // refresh every 15s
+    return () => clearInterval(interval);
+  }, [token]);
+
+  const handleEditProfileSubmit = async (e) => {
+    e.preventDefault();
+    if (!editName.trim()) return;
+    setEditError('');
+    setEditLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ name: editName.trim() })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update display name.');
+
+      // Update local currentUser state
+      setCurrentUser(prev => prev ? { ...prev, name: data.name, initials: data.initials } : null);
+      setShowEditProfileModal(false);
+      setShowProfileDropdown(false);
+      setEditName('');
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
   // Synchronize theme attribute on load & change
   useEffect(() => {
     const root = window.document.documentElement;
@@ -812,21 +874,57 @@ export default function App() {
                 </kbd>
               </div>
             </div>
+            {/* Right side: Bell Notification Icon, Theme toggle + Profile info */}
+            <div className="flex items-center gap-3 relative">
 
-            {/* Right side: Mail, Bell Notification Icons, Theme toggle + Profile info */}
-            <div className="flex items-center gap-3">
-
-              {/* Mail Icon */}
-              <button className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-transform duration-200 hover:scale-110">
-                <Mail className="w-4.5 h-4.5" />
-              </button>
-
-              {/* Bell Icon with pulsing dot */}
+              {/* Bell Icon with dynamic alerts dropdown */}
               <div className="relative">
-                <button className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-transform duration-200 hover:scale-110">
+                <button
+                  onClick={() => {
+                    setShowNotificationDropdown(!showNotificationDropdown);
+                    setShowProfileDropdown(false);
+                  }}
+                  className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-transform duration-200 hover:scale-110 relative"
+                  title="Notifications"
+                >
                   <Bell className="w-4.5 h-4.5" />
+                  {notifications.length > 0 && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-destructive animate-pulse" />
+                  )}
                 </button>
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-destructive animate-pulse-ring" />
+
+                {/* Notifications Dropdown menu */}
+                {showNotificationDropdown && (
+                  <div className="absolute right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-2xl z-50 p-4 space-y-3 animate-fade-in text-left">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <span className="text-xs font-bold text-foreground">Workspace Alerts</span>
+                      <span className="text-[10px] font-semibold bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+                        {notifications.length} Alert{notifications.length !== 1 ? 's' : ''}
+                      </span>
+                    </div>
+
+                    <div className="max-h-60 overflow-y-auto space-y-2.5 pr-1">
+                      {notifications.length === 0 ? (
+                        <p className="text-xs text-muted-foreground text-center py-4">No active warnings or alerts.</p>
+                      ) : (
+                        notifications.map((n) => (
+                          <div key={n.id} className="p-2.5 rounded-lg bg-secondary/35 border border-border/50 text-left space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-destructive">
+                                {n.type === 'budget_breach' ? 'Budget Breach' : 'Loop Detected'}
+                              </span>
+                              <span className="text-[9px] text-muted-foreground">
+                                {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+                            <h4 className="text-xs font-bold text-foreground">{n.title}</h4>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">{n.message}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Theme Toggle Button */}
@@ -849,15 +947,51 @@ export default function App() {
               {/* Vertical divider */}
               <div className="h-6 w-px bg-border" />
 
-              {/* User Profile Info */}
-              <div className="flex items-center gap-2.5 group cursor-pointer" title={currentUser?.name || 'User Profile'}>
-                <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary transition-all duration-300 group-hover:scale-105 ring-2 ring-primary/20 group-hover:ring-primary/40">
-                  {currentUser?.initials || 'US'}
+              {/* User Profile Info & Dropdown Trigger */}
+              <div className="relative">
+                <div
+                  onClick={() => {
+                    setShowProfileDropdown(!showProfileDropdown);
+                    setShowNotificationDropdown(false);
+                  }}
+                  className="flex items-center gap-2.5 group cursor-pointer"
+                  title={currentUser?.name || 'User Profile'}
+                >
+                  <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary transition-all duration-300 group-hover:scale-105 ring-2 ring-primary/20 group-hover:ring-primary/40">
+                    {currentUser?.initials || 'US'}
+                  </div>
+                  <div className="hidden sm:flex flex-col text-left">
+                    <span className="text-xs font-bold text-foreground">{currentUser?.name || 'User'}</span>
+                    <span className="text-[9px] text-muted-foreground">{currentUser?.email || ''}</span>
+                  </div>
                 </div>
-                <div className="hidden sm:flex flex-col text-left">
-                  <span className="text-xs font-bold text-foreground">{currentUser?.name || 'User'}</span>
-                  <span className="text-[9px] text-muted-foreground">{currentUser?.email || ''}</span>
-                </div>
+
+                {/* Profile actions dropdown */}
+                {showProfileDropdown && (
+                  <div className="absolute right-0 mt-2 w-48 bg-card border border-border rounded-xl shadow-2xl z-50 p-2 space-y-1 animate-fade-in text-left">
+                    <div className="px-3 py-2 border-b border-border/60">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Signed In As</p>
+                      <p className="text-xs font-bold text-foreground truncate">{currentUser?.name || 'User'}</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setEditName(currentUser?.name || '');
+                        setEditError('');
+                        setShowEditProfileModal(true);
+                        setShowProfileDropdown(false);
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-colors"
+                    >
+                      Edit Profile
+                    </button>
+                    <button
+                      onClick={handleLogout}
+                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                )}
               </div>
 
             </div>
@@ -1076,6 +1210,63 @@ export default function App() {
                   className="h-9 px-5 rounded-lg bg-primary text-white text-xs font-bold hover:shadow-lg disabled:opacity-50"
                 >
                   {convertLoading ? 'Converting...' : 'Confirm Upgrade'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Profile Modal */}
+      {showEditProfileModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-foreground">Edit User Profile</h3>
+              <button
+                onClick={() => setShowEditProfileModal(false)}
+                className="text-muted-foreground hover:text-foreground text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Update your display name across your SaaSCheck workspace and developer keys.
+            </p>
+
+            {editError && (
+              <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs font-semibold">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleEditProfileSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">Full Name:</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Shivam Dalal"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEditProfileModal(false)}
+                  className="h-9 px-4 rounded-lg border border-border text-foreground hover:bg-secondary text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editLoading}
+                  className="h-9 px-5 rounded-lg bg-primary text-white text-xs font-bold hover:shadow-lg disabled:opacity-50"
+                >
+                  {editLoading ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

@@ -299,6 +299,39 @@ router.get('/auth/me', requireAuth, async (req, res) => {
   }
 });
 
+// PATCH /api/auth/me - Update authenticated user display name
+router.patch('/auth/me', requireAuth, async (req, res) => {
+  const { name } = req.body;
+  if (!name || typeof name !== 'string' || name.trim() === '') {
+    return res.status(400).json({ error: 'Display Name is required.' });
+  }
+
+  try {
+    const cleanName = name.trim();
+    // Update raw_user_meta_data for the user
+    await query(
+      `UPDATE auth.users 
+       SET raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object('full_name', $1::text, 'name', $1::text)
+       WHERE id = $2`,
+      [cleanName, req.user.userId]
+    );
+
+    // Fetch updated initials
+    const nameParts = cleanName.split(' ');
+    let initials = 'US';
+    if (nameParts.length >= 2) {
+      initials = (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase();
+    } else if (nameParts.length === 1 && nameParts[0].length >= 1) {
+      initials = nameParts[0].slice(0, 2).toUpperCase();
+    }
+
+    return res.json({ success: true, name: cleanName, initials });
+  } catch (err) {
+    console.error('Error updating user profile name:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 // POST /api/auth/oauth/callback - Verify Supabase access_token server-side and issue SaaSCheck JWT
 router.post('/auth/oauth/callback', async (req, res) => {
   const { access_token } = req.body;

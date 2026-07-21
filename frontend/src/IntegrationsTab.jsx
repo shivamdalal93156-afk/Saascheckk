@@ -59,11 +59,11 @@ export default function IntegrationsTab({ token }) {
   const [providerApiKey, setProviderApiKey] = useState('');
   const [numKeys, setNumKeys] = useState(1);
   const [keyEntries, setKeyEntries] = useState([
-    { name: 'Developer Key 1', assignee_type: 'user', assignee_id: '' }
+    { name: 'Developer Key 1', assignee_type: 'user', assignee_id: '', assignee_value: '' }
   ]);
 
   // Options for assignees (Teams & Members)
-  const [teams, setTeams] = useState([]);
+  const [assignmentOptions, setAssignmentOptions] = useState({ people: [], teams: [] });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -72,22 +72,22 @@ export default function IntegrationsTab({ token }) {
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [copiedEnv, setCopiedEnv] = useState(false);
 
-  // Fetch teams for assignees picker
+  // Fetch teams and members for visual assignees picker
   useEffect(() => {
-    async function loadTeams() {
+    async function loadAssignments() {
       try {
-        const res = await fetch('/api/teams', {
+        const res = await fetch('/api/members/assignments', {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         if (res.ok) {
           const data = await res.json();
-          setTeams(data || []);
+          setAssignmentOptions(data || { people: [], teams: [] });
         }
       } catch (err) {
-        console.error('Error fetching teams:', err);
+        console.error('Error fetching assignments:', err);
       }
     }
-    if (token) loadTeams();
+    if (token) loadAssignments();
   }, [token]);
 
   // Handle changes to provider dropdown
@@ -111,7 +111,8 @@ export default function IntegrationsTab({ token }) {
         updated.push({
           name: `Developer Key ${i + 1}`,
           assignee_type: 'user',
-          assignee_id: ''
+          assignee_id: '',
+          assignee_value: ''
         });
       }
     }
@@ -300,32 +301,45 @@ export default function IntegrationsTab({ token }) {
                     className="flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs font-medium focus:outline-none focus:border-primary"
                   />
 
-                  {/* Assignee Type (Team vs User) */}
-                  <select
-                    value={entry.assignee_type}
-                    onChange={(e) => handleEntryChange(idx, 'assignee_type', e.target.value)}
-                    className="h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
-                  >
-                    <option value="user">Assign to User</option>
-                    <option value="team">Assign to Team</option>
-                  </select>
-
-                  {/* Team Picker if team selected */}
-                  {entry.assignee_type === 'team' && (
-                    <select
-                      value={entry.assignee_id}
-                      onChange={(e) => handleEntryChange(idx, 'assignee_id', e.target.value)}
-                      className="h-9 px-3 rounded-lg bg-background border border-border text-xs font-medium focus:outline-none focus:border-primary min-w-[160px]"
-                    >
-                      <option value="">Select Team...</option>
-                      {teams.map(t => (
-                        <option key={t.team_id || t.id} value={t.team_id || t.id}>
-                          {t.team_name || t.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                   {/* Grouped Assignee Picker */}
+                   <select
+                     value={entry.assignee_value || ''}
+                     onChange={(e) => {
+                       const val = e.target.value;
+                       if (!val) {
+                         handleEntryChange(idx, 'assignee_value', '');
+                         handleEntryChange(idx, 'assignee_type', 'user');
+                         handleEntryChange(idx, 'assignee_id', '');
+                       } else {
+                         const [type, id] = val.split(':');
+                         handleEntryChange(idx, 'assignee_value', val);
+                         handleEntryChange(idx, 'assignee_type', type);
+                         handleEntryChange(idx, 'assignee_id', id);
+                       }
+                     }}
+                     className="h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary min-w-[220px]"
+                   >
+                     <option value="">Unassigned (Defaults to Admin)</option>
+                     {assignmentOptions.people && assignmentOptions.people.length > 0 && (
+                       <optgroup label="People">
+                         {assignmentOptions.people.map(p => (
+                           <option key={`user:${p.id}`} value={`user:${p.id}`}>
+                             {p.name} ({p.email})
+                           </option>
+                         ))}
+                       </optgroup>
+                     )}
+                     {assignmentOptions.teams && assignmentOptions.teams.length > 0 && (
+                       <optgroup label="Teams">
+                         {assignmentOptions.teams.map(t => (
+                           <option key={`team:${t.id}`} value={`team:${t.id}`}>
+                             {t.name} (Team)
+                           </option>
+                         ))}
+                       </optgroup>
+                     )}
+                   </select>
+                 </div>
               ))}
             </div>
           </div>

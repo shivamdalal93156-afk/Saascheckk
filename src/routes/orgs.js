@@ -81,4 +81,108 @@ router.post('/organization/convert', requireAuth, requireAdmin, async (req, res)
   }
 });
 
+// GET /api/alerts/notifications - Fetch loop alerts and budget threshold breaches
+router.get('/alerts/notifications', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId;
+  try {
+    const notifications = [];
+
+    // 1. Fetch budget details
+    const orgRes = await query(
+      `SELECT name, budget_threshold_usd::numeric as budget_threshold_usd FROM organizations WHERE id = $1`,
+      [orgId]
+    );
+    if (orgRes.rows.length > 0) {
+      const { name, budget_threshold_usd } = orgRes.rows[0];
+      const threshold = parseFloat(budget_threshold_usd || 0);
+
+      if (threshold > 0) {
+        // Calculate total spend
+        const proxyRes = await query(
+          `SELECT COALESCE(SUM(cost_usd), 0)::numeric as proxy_total FROM prompt_logs WHERE org_id = $1`,
+          [orgId]
+        );
+        const manualRes = await query(
+          `SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_total FROM manual_spend WHERE org_id = $1`,
+          [orgId]
+        );
+
+        const proxyTotal = parseFloat(proxyRes.rows[0]?.proxy_total || 0);
+        const manualTotal = parseFloat(manualRes.rows[0]?.manual_total || 0);
+        const totalSpend = proxyTotal + manualTotal;
+
+        if (totalSpend > threshold) {
+          notifications.push({
+            id: `budget-breach-${orgId}`,
+            type: 'budget_breach',
+            title: 'Budget Limit Exceeded',
+            message: `Workspace "${name}" total spend ($${totalSpend.toFixed(2)}) has exceeded your threshold of $${threshold.toFixed(2)}.`,
+            timestamp: new Date().toISOString(),
+            read: false
+          });
+        }
+      }
+    }
+
+    // 2. Fetch pending loop detections
+    const loopRes = await query(
+      `SELECT id, session_id, project_name, estimated_cost_saved::numeric as estimated_cost_saved, flagged_at 
+       FROM loop_resolutions 
+       WHERE org_id = $1 AND status = 'pending' 
+       ORDER BY flagged_at DESC 
+       LIMIT 5`,
+      [orgId]
+    );
+
+    loopRes.rows.forEach(row => {
+      notifications.push({
+        id: row.id,
+        type: 'loop_detection',
+        title: 'Infinite Loop Detected',
+        message: `Prompt loop flagged in project "${row.project_name || 'default'}" (Session ID: ${row.session_id.slice(0, 12)}...). Potential wastage: $${parseFloat(row.estimated_cost_saved || 0).toFixed(4)}.`,
+        timestamp: row.flagged_at,
+        read: false
+      });
+    });
+
+    // Sort by timestamp descending
+    notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+    return res.json({ notifications });
+  } catch (err) {
+    console.error('Error fetching alerts notifications:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/members/assignments - Fetch all people and teams for assignment dropdown
+router.get('/members/assignments', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId;
+  try {
+    // 1. Fetch people (users) in this organization from team_members
+    const peopleRes = await query(
+      `SELECT u.id, u.email,
+              COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(u.email, '@', 1)) as name
+       FROM auth.users u
+       JOIN team_members tm ON u.id = tm.user_id
+       WHERE tm.org_id = $1`,
+      [orgId]
+    );
+
+    // 2. Fetch teams in this organization
+    const teamsRes = await query(
+      `SELECT id, name FROM teams WHERE org_id = $1 ORDER BY name ASC`,
+      [orgId]
+    );
+
+    return res.json({
+      people: peopleRes.rows,
+      teams: teamsRes.rows
+    });
+  } catch (err) {
+    console.error('Error fetching assignments details:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 export default router;

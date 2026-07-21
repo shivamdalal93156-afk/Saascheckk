@@ -172,24 +172,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
           type="button"
           onClick={handleGoogleOAuth}
           disabled={googleLoading}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '10px',
-            width: '100%',
-            height: '42px',
-            borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.15)',
-            background: 'rgba(255, 255, 255, 0.05)',
-            color: '#F8FAFC',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            marginTop: '12px',
-            marginBottom: '12px',
-            transition: 'all 0.2s ease'
-          }}
+          className="auth-google-btn"
         >
           {googleLoading ? (
             <Loader2 className="w-4 h-4 animate-spin text-primary" />

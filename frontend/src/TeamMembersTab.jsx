@@ -348,12 +348,23 @@ export default function TeamMembersTab({ token }) {
                       </div>
                       <div>
                         <h4 className="text-xs font-extrabold text-foreground">{t.team_name}</h4>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">Created {new Date(t.created_at).toLocaleDateString()}</p>
+                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                          Created {t.created_at ? new Date(t.created_at).toLocaleDateString() : 'N/A'}
+                        </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-4">
                       <div className="flex items-center gap-3 text-right">
+                        <div className="hidden sm:block">
+                          <span className="text-[10px] font-bold text-foreground">
+                            {(t.members || []).length} Member{(t.members || []).length !== 1 ? 's' : ''}
+                          </span>
+                          <span className="text-[9px] text-muted-foreground block font-mono">
+                            Assigned
+                          </span>
+                        </div>
+                        <div className="h-6 w-px bg-border hidden sm:block" />
                         <div className="hidden sm:block">
                           <span className="text-[10px] font-bold text-foreground">
                             {t.assigned_keys.length} API Key{t.assigned_keys.length !== 1 ? 's' : ''}
@@ -411,6 +422,47 @@ export default function TeamMembersTab({ token }) {
                             <span>Add</span>
                           </button>
                         </div>
+                      </div>
+
+                      {/* Team Members List */}
+                      <div className="md:col-span-2 space-y-2 pb-3 border-b border-border/50">
+                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                          <Users className="w-3.5 h-3.5 text-primary" />
+                          <span>Assigned Team Members ({(t.members || []).length})</span>
+                        </h5>
+                        {(t.members || []).length === 0 ? (
+                          <p className="text-[11px] text-muted-foreground italic py-1">No members added to this team yet. Use the dropdown above to add workspace members.</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {t.members.map(m => (
+                              <div key={m.user_id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background border border-border text-xs shadow-xs">
+                                <span className="font-bold text-foreground">{m.name || m.email}</span>
+                                <span className="text-[10px] text-muted-foreground font-mono">({m.email})</span>
+                                <span className="text-[9px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold uppercase">{m.role}</span>
+                                <button
+                                  type="button"
+                                  title="Remove from team"
+                                  onClick={async () => {
+                                    try {
+                                      const res = await fetch(`/api/teams/${t.team_id}/members/${m.user_id}`, {
+                                        method: 'DELETE',
+                                        headers: { 'Authorization': `Bearer ${token}` }
+                                      });
+                                      if (!res.ok) throw new Error('Failed to remove member.');
+                                      setSuccessMsg(`Removed ${m.name || m.email} from ${t.team_name}`);
+                                      fetchDirectory();
+                                    } catch (err) {
+                                      setError(err.message);
+                                    }
+                                  }}
+                                  className="text-muted-foreground hover:text-destructive text-xs ml-1 font-bold transition-colors"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       {/* Left half: AI Keys */}

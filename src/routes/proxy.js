@@ -1025,12 +1025,21 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
       };
     });
 
-    // 4. Fetch Teams and their team-assigned keys
+    // 4. Fetch Teams, team members, and team-assigned keys
     const teamsRes = await query(
       `SELECT t.id as team_id, t.name as team_name, t.created_at
        FROM teams t
        WHERE t.org_id = $1
        ORDER BY t.name ASC`,
+      [org_id]
+    );
+
+    const teamMembersRes = await query(
+      `SELECT tm.team_id, tm.user_id, tm.role, u.email,
+              COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(u.email, '@', 1)) as name
+       FROM team_members tm
+       JOIN auth.users u ON tm.user_id = u.id
+       WHERE tm.org_id = $1 AND tm.team_id IS NOT NULL`,
       [org_id]
     );
 
@@ -1044,6 +1053,15 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
     );
 
     const teams = teamsRes.rows.map(team => {
+      const teamMembers = teamMembersRes.rows
+        .filter(tm => tm.team_id === team.team_id)
+        .map(tm => ({
+          user_id: tm.user_id,
+          email: tm.email,
+          name: tm.name,
+          role: tm.role
+        }));
+
       const teamKeys = teamKeysRes.rows
         .filter(k => k.team_id === team.team_id)
         .map(k => {
@@ -1076,6 +1094,8 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
       return {
         team_id: team.team_id,
         team_name: team.team_name,
+        created_at: team.created_at,
+        members: teamMembers,
         assigned_keys: teamKeys,
         assigned_subscriptions: teamSubs
       };

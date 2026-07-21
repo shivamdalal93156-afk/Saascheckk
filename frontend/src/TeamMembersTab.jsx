@@ -35,6 +35,7 @@ export default function TeamMembersTab({ token }) {
   // Invite Member state
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('developer');
+  const [inviteTeamId, setInviteTeamId] = useState('');
   const [inviting, setInviting] = useState(false);
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -83,7 +84,7 @@ export default function TeamMembersTab({ token }) {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole, team_id: inviteTeamId || null })
       });
 
       const data = await res.json();
@@ -215,19 +216,29 @@ export default function TeamMembersTab({ token }) {
               onChange={(e) => setInviteEmail(e.target.value)}
               className="w-full h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
             />
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col sm:flex-row items-center gap-2.5">
               <select
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
-                className="flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
+                className="w-full sm:w-auto h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
               >
                 <option value="developer">Developer Role</option>
                 <option value="admin">Admin Role</option>
               </select>
+              <select
+                value={inviteTeamId}
+                onChange={(e) => setInviteTeamId(e.target.value)}
+                className="w-full sm:flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+              >
+                <option value="">Assign to Team (Optional)</option>
+                {teams.map(t => (
+                  <option key={t.team_id} value={t.team_id}>{t.team_name}</option>
+                ))}
+              </select>
               <button
                 type="submit"
                 disabled={inviting}
-                className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
+                className="w-full sm:w-auto h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0"
               >
                 {inviting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlusCircle className="w-3.5 h-3.5" />}
                 <span>{inviting ? 'Generating...' : 'Send Invite'}</span>
@@ -335,6 +346,56 @@ export default function TeamMembersTab({ token }) {
                   {/* Expanded Assignments Details */}
                   {isOpen && (
                     <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
+                      
+                      {/* Top Action: Add Member to Team */}
+                      <div className="md:col-span-2 pb-3 border-b border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <UserPlus className="w-3.5 h-3.5 text-primary" />
+                          <span className="text-xs font-bold text-foreground">Add Member to {t.team_name}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            id={`add-member-select-${t.team_id}`}
+                            className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+                            defaultValue=""
+                          >
+                            <option value="" disabled>Select workspace member...</option>
+                            {members.map(m => (
+                              <option key={m.user_id} value={m.user_id}>
+                                {m.email} ({m.role})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const select = document.getElementById(`add-member-select-${t.team_id}`);
+                              const userId = select.value;
+                              if (!userId) return;
+                              try {
+                                const res = await fetch(`/api/teams/${t.team_id}/members`, {
+                                  method: 'POST',
+                                  headers: {
+                                    'Content-Type': 'application/json',
+                                    'Authorization': `Bearer ${token}`
+                                  },
+                                  body: JSON.stringify({ userId })
+                                });
+                                if (!res.ok) throw new Error('Failed to add member to team.');
+                                setSuccessMsg(`Member added to ${t.team_name} successfully!`);
+                                fetchDirectory();
+                              } catch (err) {
+                                setError(err.message);
+                              }
+                            }}
+                            className="h-8 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1 shrink-0 shadow-sm"
+                          >
+                            <PlusCircle className="w-3 h-3" />
+                            <span>Add</span>
+                          </button>
+                        </div>
+                      </div>
+
                       {/* Left half: AI Keys */}
                       <div className="space-y-3">
                         <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">

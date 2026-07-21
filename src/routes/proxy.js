@@ -1153,7 +1153,7 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
        WHERE dk.org_id = $2 AND (
          dk.user_id = $1 OR 
-         dk.team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $1)
+         dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $1 AND tm.team_id IS NOT NULL)
        )
        ORDER BY dk.created_at DESC`,
       [userId, orgId]

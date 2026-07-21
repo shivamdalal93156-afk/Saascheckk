@@ -185,4 +185,61 @@ router.get('/members/assignee-options', requireAuth, async (req, res) => {
   }
 });
 
+// POST /api/teams/:teamId/members - Idempotently add member to a team (Admin Only)
+router.post('/teams/:teamId/members', requireAuth, requireAdmin, async (req, res) => {
+  const { teamId } = req.params;
+  const { userId } = req.body;
+  const orgId = req.user.orgId;
+
+  if (!userId) {
+    return res.status(400).json({ error: 'userId is required.' });
+  }
+
+  try {
+    // 1. Verify team belongs to tenant org
+    const teamCheck = await query('SELECT id, name FROM teams WHERE id = $1 AND org_id = $2', [teamId, orgId]);
+    if (teamCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Team not found in this organization.' });
+    }
+
+    // 2. Verify user belongs to tenant org
+    const userCheck = await query('SELECT user_id, role FROM team_members WHERE user_id = $1 AND org_id = $2 LIMIT 1', [userId, orgId]);
+    if (userCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'User is not a member of this organization.' });
+    }
+
+    const role = userCheck.rows[0].role || 'developer';
+
+    // 3. Idempotently insert into team_members
+    await query(
+      `INSERT INTO team_members (org_id, user_id, role, team_id)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (team_id, user_id) DO NOTHING`,
+      [orgId, userId, role, teamId]
+    );
+
+    return res.json({ success: true, message: 'Member added to team successfully.' });
+  } catch (err) {
+    console.error('Error adding member to team:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// DELETE /api/teams/:teamId/members/:userId - Remove member from team (Admin Only)
+router.delete('/teams/:teamId/members/:userId', requireAuth, requireAdmin, async (req, res) => {
+  const { teamId, userId } = req.params;
+  const orgId = req.user.orgId;
+
+  try {
+    await query(
+      'DELETE FROM team_members WHERE org_id = $1 AND team_id = $2 AND user_id = $3',
+      [orgId, teamId, userId]
+    );
+    return res.json({ success: true, message: 'Member removed from team.' });
+  } catch (err) {
+    console.error('Error removing member from team:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 export default router;

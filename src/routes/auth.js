@@ -120,7 +120,7 @@ router.post('/auth/signup', async (req, res) => {
 
       // Create team_members entry for developer
       await query(
-        `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING`,
+        `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'member') ON CONFLICT (id) DO NOTHING`,
         [orgId, userId]
       );
     } 
@@ -142,15 +142,16 @@ router.post('/auth/signup', async (req, res) => {
 
       // Auto-provision default team row for both Organisation and Single Person accounts
       const defaultTeamName = account_type === 'single_person' ? 'Personal Workspace' : 'Engineering';
-      await query(
-        `INSERT INTO teams (org_id, name) VALUES ($1, $2) ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name`,
+      const teamInsert = await query(
+        `INSERT INTO teams (org_id, name) VALUES ($1, $2) ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
         [orgId, defaultTeamName]
       );
+      const defaultTeamId = teamInsert.rows[0]?.id || null;
 
       // Create team_members entry for owner
       await query(
-        `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT DO NOTHING`,
-        [orgId, userId]
+        `INSERT INTO team_members (org_id, user_id, role, team_id) VALUES ($1, $2, 'admin', $3) ON CONFLICT (team_id, user_id) DO NOTHING`,
+        [orgId, userId, defaultTeamId]
       );
     }
 
@@ -167,7 +168,7 @@ router.post('/auth/signup', async (req, res) => {
 
     return res.status(201).json({ token, userId, orgId, role: appRole, account_type });
   } catch (err) {
-    console.error('[Auth Signup Error]:', err.message);
+    console.error('[Auth Signup Error]:', err.stack);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
@@ -371,7 +372,7 @@ router.post('/auth/oauth/callback', async (req, res) => {
       // Check if invite_token passed in request body
       if (req.body.invite_token && typeof req.body.invite_token === 'string') {
         const inviteRes = await query(
-          `SELECT workspace_id, role FROM invites WHERE invite_token = $1 AND status = 'pending' AND expires_at > now()`,
+          `SELECT workspace_id, role, team_id FROM invites WHERE invite_token = $1 AND status = 'pending' AND expires_at > now()`,
           [req.body.invite_token.trim()]
         );
         if (inviteRes.rows.length > 0) {
@@ -383,7 +384,7 @@ router.post('/auth/oauth/callback', async (req, res) => {
       // If no invite_token passed, check if a pending invite exists for userEmail
       if (!invite && userEmail) {
         const emailInviteRes = await query(
-          `SELECT id, workspace_id, role, invite_token FROM invites WHERE LOWER(email) = $1 AND status = 'pending' AND expires_at > now() LIMIT 1`,
+          `SELECT id, workspace_id, role, invite_token, team_id FROM invites WHERE LOWER(email) = $1 AND status = 'pending' AND expires_at > now() LIMIT 1`,
           [userEmail]
         );
         if (emailInviteRes.rows.length > 0) {
@@ -399,8 +400,8 @@ router.post('/auth/oauth/callback', async (req, res) => {
 
         const teamMemberRole = appRole === 'developer' ? 'member' : appRole;
         await query(
-          `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-          [orgId, userId, teamMemberRole]
+          `INSERT INTO team_members (org_id, user_id, role, team_id) VALUES ($1, $2, $3, $4) ON CONFLICT (team_id, user_id) DO NOTHING`,
+          [orgId, userId, teamMemberRole, invite.team_id || null]
         );
 
         await query(
@@ -438,7 +439,7 @@ router.post('/auth/oauth/callback', async (req, res) => {
 
         // Create team_members entry for owner
         await query(
-          `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT DO NOTHING`,
+          `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT (id) DO NOTHING`,
           [orgId, userId]
         );
 
@@ -462,9 +463,9 @@ router.post('/auth/oauth/callback', async (req, res) => {
   }
 });
 
-// POST /api/invites - Create developer or admin invite (Admin Only)
+// POST /api/invites - Create developer or admin invite with optional team assignment (Admin Only)
 router.post('/invites', requireAuth, requireAdmin, async (req, res) => {
-  const { email, role } = req.body;
+  const { email, role, team_id } = req.body;
   const workspace_id = req.user.orgId;
 
   if (!email || typeof email !== 'string' || !email.includes('@')) {
@@ -477,10 +478,10 @@ router.post('/invites', requireAuth, requireAdmin, async (req, res) => {
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
     const inviteRes = await query(
-      `INSERT INTO invites (email, workspace_id, role, invite_token, expires_at)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, email, workspace_id, role, invite_token, status, expires_at`,
-      [email.trim().toLowerCase(), workspace_id, inviteRole, inviteToken, expiresAt]
+      `INSERT INTO invites (email, workspace_id, role, invite_token, expires_at, team_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, email, workspace_id, role, invite_token, status, expires_at, team_id`,
+      [email.trim().toLowerCase(), workspace_id, inviteRole, inviteToken, expiresAt, team_id || null]
     );
 
     // Fetch workspace name for email template
@@ -521,7 +522,7 @@ router.post('/auth/accept-invite', async (req, res) => {
   try {
     // 1. Fetch & validate invite token
     const inviteRes = await query(
-      `SELECT id, email, workspace_id, role, status, expires_at 
+      `SELECT id, email, workspace_id, role, status, expires_at, team_id
        FROM invites WHERE invite_token = $1`,
       [invite_token.trim()]
     );
@@ -568,10 +569,8 @@ router.post('/auth/accept-invite', async (req, res) => {
     // 5. Add user to team_members
     const teamMemberRole = invite.role === 'developer' ? 'member' : invite.role;
     await query(
-      `INSERT INTO team_members (org_id, user_id, role)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (org_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
-      [invite.workspace_id, userId, teamMemberRole]
+      `INSERT INTO team_members (org_id, user_id, role, team_id) VALUES ($1, $2, $3, $4) ON CONFLICT (team_id, user_id) DO NOTHING`,
+      [invite.workspace_id, userId, teamMemberRole, invite.team_id || null]
     );
 
     // 6. If role is 'developer', auto-create virtual key in developer_keys

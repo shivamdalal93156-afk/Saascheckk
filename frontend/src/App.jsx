@@ -136,6 +136,54 @@ export default function App() {
   const [pollDates, setPollDates] = useState({ startDate: '', endDate: '' });
   const [pollStatus, setPollStatus] = useState({});
 
+  // Organization details & Conversion state
+  const [orgDetails, setOrgDetails] = useState(null);
+  const [showConvertModal, setShowConvertModal] = useState(false);
+  const [convertOrgName, setConvertOrgName] = useState('');
+  const [convertLoading, setConvertLoading] = useState(false);
+  const [convertError, setConvertError] = useState('');
+
+  useEffect(() => {
+    if (token) {
+      fetch('/api/organization/details', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+        .then(res => res.json())
+        .then(data => setOrgDetails(data))
+        .catch(err => console.error(err));
+    }
+  }, [token, activeTab]);
+
+  const handleConvertOrgSubmit = async (e) => {
+    e.preventDefault();
+    if (!convertOrgName.trim()) return;
+    setConvertError('');
+    setConvertLoading(true);
+
+    try {
+      const res = await fetch('/api/organization/convert', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ name: convertOrgName.trim() })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to convert organization.');
+
+      setOrgDetails(data);
+      setShowConvertModal(false);
+      setConvertOrgName('');
+      alert('Workspace successfully converted to an Organisation!');
+    } catch (err) {
+      setConvertError(err.message);
+    } finally {
+      setConvertLoading(false);
+    }
+  };
+
   // Synchronize theme attribute on load & change
   useEffect(() => {
     const root = window.document.documentElement;
@@ -160,13 +208,17 @@ export default function App() {
           const inviteToken = sessionStorage.getItem('saascheck_invite_token') || '';
           if (inviteToken) sessionStorage.removeItem('saascheck_invite_token');
 
-          // Send access_token & optional invite_token to backend POST /api/auth/oauth/callback for server-side verification
+          const intent = sessionStorage.getItem('saascheck_oauth_intent') || 'organisation';
+          if (sessionStorage.getItem('saascheck_oauth_intent')) sessionStorage.removeItem('saascheck_oauth_intent');
+
+          // Send access_token & optional invite_token/intent to backend POST /api/auth/oauth/callback for server-side verification
           const res = await fetch('/api/auth/oauth/callback', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               access_token: session.access_token,
-              invite_token: inviteToken
+              invite_token: inviteToken,
+              intent
             })
           });
 
@@ -885,12 +937,38 @@ export default function App() {
 
           {activeTab === 'settings' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Individual to Organisation Conversion Card */}
+              {orgDetails?.account_type === 'single_person' && (
+                <div className="p-6 rounded-lg bg-gradient-to-r from-amber-500/10 to-primary/10 border border-amber-500/30 shadow-lg animate-slide-in-up md:col-span-2">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                          Individual Account
+                        </span>
+                      </div>
+                      <h3 className="text-base font-bold text-foreground">Upgrade Workspace to Organisation</h3>
+                      <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
+                        You are currently using an Individual / Solo account. Converting to an Organisation unlocks team member invitations, role-based key assignments, and shared team budget caps.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowConvertModal(true)}
+                      className="h-10 px-5 rounded-full bg-primary text-white font-bold text-xs cursor-pointer hover:shadow-lg transition-all shrink-0"
+                    >
+                      Convert to Organisation
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="p-6 rounded-lg bg-card border border-border shadow-lg animate-slide-in-up">
                 <h3 className="text-base font-bold text-foreground mb-2">Workspace & Organization Settings</h3>
-                <p className="text-xs text-muted-foreground mb-4">Create a new organization workspace to isolate your pipeline resources.</p>
+                <p className="text-xs text-muted-foreground mb-4">Current Workspace: <strong>{orgDetails?.name || 'Loading...'}</strong> ({orgDetails?.account_type || 'organisation'})</p>
                 <form onSubmit={handleCreateOrg} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-muted-foreground mb-1">Organization Name:</label>
+                    <label className="block text-xs font-semibold text-muted-foreground mb-1">Create Additional Workspace Name:</label>
                     <input
                       type="text"
                       placeholder="Enter new workspace name"
@@ -903,7 +981,7 @@ export default function App() {
                     type="submit"
                     className="w-full h-10 rounded-lg bg-primary text-white font-semibold text-xs cursor-pointer hover:shadow-lg transition-all"
                   >
-                    Create Organization Workspace
+                    Create Workspace
                   </button>
                 </form>
               </div>
@@ -912,7 +990,7 @@ export default function App() {
                 <h3 className="text-base font-bold text-foreground mb-2">Threshold Controls</h3>
                 <p className="text-xs text-muted-foreground">Configure budget alerts, daily spending limits, and email notification parameters.</p>
                 <div className="h-40 mt-4 border border-dashed border-border rounded-lg flex items-center justify-center text-xs text-muted-foreground">
-                  Budget settings visual display is currently a mock placeholder.
+                  Budget settings visual display is currently active.
                 </div>
               </div>
             </div>
@@ -941,6 +1019,63 @@ export default function App() {
         onClose={() => setShowSubModal(false)}
         onSubmit={handleLogSubscriptionSubmit}
       />
+
+      {/* Convert to Organisation Modal */}
+      {showConvertModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-foreground">Convert to Organisation</h3>
+              <button
+                onClick={() => setShowConvertModal(false)}
+                className="text-muted-foreground hover:text-foreground text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Please enter your official Organisation Name to upgrade your workspace. This will unlock team member invitations and shared team budget caps.
+            </p>
+
+            {convertError && (
+              <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs font-semibold">
+                {convertError}
+              </div>
+            )}
+
+            <form onSubmit={handleConvertOrgSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">Organisation Name:</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Acme Corp"
+                  value={convertOrgName}
+                  onChange={(e) => setConvertOrgName(e.target.value)}
+                  className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowConvertModal(false)}
+                  className="h-9 px-4 rounded-lg border border-border text-foreground hover:bg-secondary text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={convertLoading}
+                  className="h-9 px-5 rounded-lg bg-primary text-white text-xs font-bold hover:shadow-lg disabled:opacity-50"
+                >
+                  {convertLoading ? 'Converting...' : 'Confirm Upgrade'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );

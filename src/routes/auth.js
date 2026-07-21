@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import { Resend } from 'resend';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
@@ -15,6 +16,40 @@ if (!JWT_SECRET) {
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://mkhqiegoqpsvxalayjzc.supabase.co').trim();
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
 const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || 'dummy_key');
+
+// Resend Email Helper
+async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
+  if (!process.env.RESEND_API_KEY) {
+    console.log(`[Resend Email Mock]: RESEND_API_KEY missing. Invite link for ${email}: https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`);
+    return { success: true, mock: true };
+  }
+
+  try {
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const inviteLink = `https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`;
+    
+    const data = await resend.emails.send({
+      from: 'SaaSCheck <onboarding@resend.dev>',
+      to: [email],
+      subject: `You have been invited to join ${workspaceName || 'SaaSCheck Workspace'}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 24px; color: #0F172A; max-width: 500px; margin: 0 auto; border: 1px solid #E2E8F0; border-radius: 12px;">
+          <h2 style="font-style: italic;">SaaSCheck</h2>
+          <h3>You're invited to join ${workspaceName || 'a workspace'}!</h3>
+          <p>You have been invited to join as a <strong>${role}</strong>.</p>
+          <p style="margin: 28px 0;">
+            <a href="${inviteLink}" style="background-color: #0F172A; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 9999px; font-weight: bold; display: inline-block;">Accept Invite & Sign Up</a>
+          </p>
+          <p style="color: #64748B; font-size: 12px;">Or copy and paste this URL into your browser:<br/><a href="${inviteLink}">${inviteLink}</a></p>
+        </div>
+      `
+    });
+    return { success: true, data };
+  } catch (err) {
+    console.error('Error sending Resend invite email:', err.message);
+    return { success: false, error: err.message };
+  }
+}
 
 // POST /api/auth/signup - Create new user with 3 account types (organisation | developer | single_person)
 router.post('/auth/signup', async (req, res) => {
@@ -82,11 +117,12 @@ router.post('/auth/signup', async (req, res) => {
         ? (org_name || `${cleanEmail.split('@')[0]}'s Workspace`)
         : (org_name || `${cleanEmail.split('@')[0]}'s Organisation`);
 
+      const orgAccountType = account_type === 'single_person' ? 'single_person' : 'organisation';
       const orgInsert = await query(
-        `INSERT INTO organizations (id, name, owner_id)
-         VALUES (gen_random_uuid(), $1, $2)
+        `INSERT INTO organizations (id, name, owner_id, account_type)
+         VALUES (gen_random_uuid(), $1, $2, $3)
          RETURNING id`,
-        [defaultOrgName, userId]
+        [defaultOrgName, userId, orgAccountType]
       );
       orgId = orgInsert.rows[0].id;
 
@@ -274,16 +310,23 @@ router.post('/auth/oauth/callback', async (req, res) => {
           [userId, orgId, appRole]
         );
       } 
-      // Otherwise (no pending invite), auto-provision a new single-person workspace
+      // Strict Lock for Developer Intent: If user explicitly chose Developer flow but has no pending invite, reject!
+      else if (req.body.intent === 'developer') {
+        return res.status(403).json({ error: 'No invitation found for this email — ask your organisation admin to invite you.' });
+      }
+      // Otherwise (no pending invite, Organisation or Individual intent), auto-provision new workspace
       else {
         appRole = 'admin';
-        const defaultOrgName = userEmail ? `${userEmail.split('@')[0]}'s Workspace` : 'Personal Workspace';
+        const orgAccountType = req.body.intent === 'single_person' ? 'single_person' : 'organisation';
+        const defaultOrgName = userEmail 
+          ? (req.body.intent === 'single_person' ? `${userEmail.split('@')[0]}'s Workspace` : `${userEmail.split('@')[0]}'s Organisation`)
+          : 'Personal Workspace';
 
         const orgInsert = await query(
-          `INSERT INTO organizations (id, name, owner_id)
-           VALUES (gen_random_uuid(), $1, $2)
+          `INSERT INTO organizations (id, name, owner_id, account_type)
+           VALUES (gen_random_uuid(), $1, $2, $3)
            RETURNING id`,
-          [defaultOrgName, userId]
+          [defaultOrgName, userId, orgAccountType]
         );
         orgId = orgInsert.rows[0].id;
 

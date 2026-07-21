@@ -13,12 +13,19 @@ import {
   Copy,
   Check,
   UserPlus,
-  FolderPlus
+  FolderPlus,
+  ChevronDown,
+  ChevronUp,
+  DollarSign,
+  Activity,
+  CreditCard
 } from 'lucide-react';
 
 export default function TeamMembersTab({ token }) {
   const [members, setMembers] = useState([]);
   const [teams, setTeams] = useState([]);
+  const [expandedTeams, setExpandedTeams] = useState({});
+  const [expandedMembers, setExpandedMembers] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -253,101 +260,293 @@ export default function TeamMembersTab({ token }) {
 
       </div>
 
-      {/* SECTION 1: TEAMS & TEAM-ASSIGNED KEYS */}
+      {/* SECTION 1: UNIFIED TEAMS DIRECTORY */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
         <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <Users className="w-4 h-4 text-primary" />
-            <span>Teams & Shared Team Keys ({teams.length})</span>
-          </h3>
-          <button onClick={fetchDirectory} className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground">
+          <div>
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Users className="w-4 h-4 text-primary" />
+              <span>Teams Spend & Assignments Directory ({teams.length})</span>
+            </h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Unified spend audit of shared team API keys and logged team SaaS subscriptions.</p>
+          </div>
+          <button onClick={fetchDirectory} className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground" title="Refresh Directory">
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {teams.length === 0 ? (
-          <div className="py-6 text-center text-xs text-muted-foreground italic">
-            No teams created yet. Use the form above to create your first team.
+          <div className="py-8 text-center text-xs text-muted-foreground italic">
+            No teams created yet. Use the panel above to create your first workspace team.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4">
-            {teams.map((t) => (
-              <div key={t.team_id} className="p-4 rounded-xl bg-secondary/30 border border-border space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Users className="w-4 h-4 text-primary" />
-                    <span className="font-bold text-sm text-foreground">{t.team_name}</span>
-                  </div>
-                  <span className="text-xs text-muted-foreground font-mono">
-                    {t.assigned_keys.length} Team Key(s)
-                  </span>
-                </div>
+          <div className="space-y-3">
+            {teams.map((t) => {
+              const isOpen = !!expandedTeams[t.team_id];
+              const totalKeysCost = t.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
+              const totalSubsCost = t.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
 
-                {t.assigned_keys.length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic">No keys assigned to this team yet.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {t.assigned_keys.map(k => (
-                      <div key={k.id} className="p-2.5 rounded-lg bg-background border border-border flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2">
-                          <Key className="w-3.5 h-3.5 text-amber-400" />
-                          <span className="font-bold text-foreground">{k.key_label}</span>
-                          <span className="text-[10px] text-muted-foreground font-mono">({k.proxy_route_label})</span>
-                        </div>
-                        <code className="text-emerald-400 font-mono font-bold text-xs">{k.virtual_key}</code>
+              return (
+                <div key={t.team_id} className="border border-border rounded-xl overflow-hidden bg-secondary/15 transition-all">
+                  {/* Summary Header */}
+                  <div
+                    onClick={() => setExpandedTeams(prev => ({ ...prev, [t.team_id]: !isOpen }))}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-secondary/45 transition-colors select-none"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                        <Users className="w-4.5 h-4.5" />
                       </div>
-                    ))}
+                      <div>
+                        <h4 className="text-xs font-extrabold text-foreground">{t.team_name}</h4>
+                        <p className="text-[10px] text-muted-foreground mt-0.5">Created {new Date(t.created_at).toLocaleDateString()}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-3 text-right">
+                        <div className="hidden sm:block">
+                          <span className="text-[10px] font-bold text-foreground">
+                            {t.assigned_keys.length} API Key{t.assigned_keys.length !== 1 ? 's' : ''}
+                          </span>
+                          <span className="text-[9px] text-muted-foreground block font-mono">
+                            Spend: ${totalKeysCost.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="h-6 w-px bg-border hidden sm:block" />
+                        <div>
+                          <span className="text-[10px] font-bold text-foreground">
+                            {t.assigned_subscriptions.length} Subscription{t.assigned_subscriptions.length !== 1 ? 's' : ''}
+                          </span>
+                          <span className="text-[9px] text-muted-foreground block font-mono">
+                            Cost: ${totalSubsCost.toFixed(2)}/mo
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-muted-foreground">
+                        {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {/* Expanded Assignments Details */}
+                  {isOpen && (
+                    <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
+                      {/* Left half: AI Keys */}
+                      <div className="space-y-3">
+                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                          <Key className="w-3.5 h-3.5 text-amber-500" />
+                          <span>AI Developer Keys ({t.assigned_keys.length})</span>
+                        </h5>
+
+                        {t.assigned_keys.length === 0 ? (
+                          <p className="text-[11px] text-muted-foreground italic py-2">No developer keys assigned to this team.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {t.assigned_keys.map(k => (
+                              <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-bold text-foreground">{k.key_label}</span>
+                                  <span className="text-[9px] bg-secondary px-1.5 py-0.5 rounded text-muted-foreground font-mono">
+                                    {k.proxy_route_label}
+                                  </span>
+                                </div>
+                                <code className="text-emerald-400 font-mono text-[11px] select-all bg-secondary/40 px-2 py-0.5 rounded block truncate">
+                                  {k.virtual_key}
+                                </code>
+                                <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1 border-t border-border/40 font-mono">
+                                  <span className="flex items-center gap-1">
+                                    <Activity className="w-3 h-3 text-primary" /> {k.request_count} reqs
+                                  </span>
+                                  <span className="flex items-center gap-1">
+                                    <DollarSign className="w-3 h-3 text-amber-500" /> ${parseFloat(k.total_cost || 0).toFixed(4)}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right half: SaaS Subscriptions */}
+                      <div className="space-y-3">
+                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                          <CreditCard className="w-3.5 h-3.5 text-primary" />
+                          <span>SaaS Subscriptions ({t.assigned_subscriptions.length})</span>
+                        </h5>
+
+                        {t.assigned_subscriptions.length === 0 ? (
+                          <p className="text-[11px] text-muted-foreground italic py-2">No SaaS subscriptions logged for this team.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {t.assigned_subscriptions.map(s => (
+                              <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5 text-left">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-bold text-foreground capitalize">{s.provider}</span>
+                                  <span className="text-xs font-extrabold text-primary font-mono">
+                                    ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
+                                  </span>
+                                </div>
+                                {s.description && (
+                                  <p className="text-[11px] text-muted-foreground italic leading-relaxed">{s.description}</p>
+                                )}
+                                <div className="text-[9px] text-muted-foreground font-mono">
+                                  Logged: {new Date(s.date_bucket).toLocaleDateString()}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* SECTION 2: INDIVIDUAL MEMBERS & USER-ASSIGNED KEYS */}
+      {/* SECTION 2: UNIFIED MEMBERS DIRECTORY */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
         <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <User className="w-4 h-4 text-primary" />
-            <span>Workspace Members & Individual Assignments ({members.length})</span>
-          </h3>
+          <div>
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <User className="w-4 h-4 text-primary" />
+              <span>Workspace Members Spend & Assignments ({members.length})</span>
+            </h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Audit of individual developer keys usage and assigned SaaS subscriptions.</p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4">
-          {members.map((m) => (
-            <div key={m.user_id} className="p-4 rounded-xl bg-secondary/30 border border-border space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <User className="w-4 h-4 text-primary" />
-                  <span className="font-bold text-sm text-foreground">{m.email}</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-primary/20 text-primary border border-primary/30">
-                    {m.role}
-                  </span>
-                </div>
-                <span className="text-xs text-muted-foreground font-mono">
-                  {m.assigned_keys.length} Key(s) Assigned
-                </span>
-              </div>
+        <div className="space-y-3">
+          {members.map((m) => {
+            const isOpen = !!expandedMembers[m.user_id];
+            const totalKeysCost = m.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
+            const totalSubsCost = m.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
 
-              {m.assigned_keys.length === 0 ? (
-                <p className="text-xs text-muted-foreground italic">No personal developer keys assigned.</p>
-              ) : (
-                <div className="space-y-2">
-                  {m.assigned_keys.map(k => (
-                    <div key={k.id} className="p-2.5 rounded-lg bg-background border border-border flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <Key className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="font-bold text-foreground">{k.key_label}</span>
-                        <span className="text-[10px] text-muted-foreground font-mono">({k.proxy_route_label})</span>
-                      </div>
-                      <code className="text-emerald-400 font-mono font-bold text-xs">{k.virtual_key}</code>
+            return (
+              <div key={m.user_id} className="border border-border rounded-xl overflow-hidden bg-secondary/15 transition-all">
+                {/* Summary Header */}
+                <div
+                  onClick={() => setExpandedMembers(prev => ({ ...prev, [m.user_id]: !isOpen }))}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-secondary/45 transition-colors select-none"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary">
+                      {m.email.slice(0, 2).toUpperCase()}
                     </div>
-                  ))}
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-xs font-extrabold text-foreground">{m.email}</h4>
+                        <span className="px-1.5 py-0.2 rounded text-[8px] font-extrabold uppercase bg-primary/10 text-primary border border-primary/20">
+                          {m.role}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">User ID: {m.user_id.slice(0, 8)}...</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3 text-right">
+                      <div className="hidden sm:block">
+                        <span className="text-[10px] font-bold text-foreground">
+                          {m.assigned_keys.length} API Key{m.assigned_keys.length !== 1 ? 's' : ''}
+                        </span>
+                        <span className="text-[9px] text-muted-foreground block font-mono">
+                          Spend: ${totalKeysCost.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="h-6 w-px bg-border hidden sm:block" />
+                      <div>
+                        <span className="text-[10px] font-bold text-foreground">
+                          {m.assigned_subscriptions.length} Subscription{m.assigned_subscriptions.length !== 1 ? 's' : ''}
+                        </span>
+                        <span className="text-[9px] text-muted-foreground block font-mono">
+                          Cost: ${totalSubsCost.toFixed(2)}/mo
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-muted-foreground">
+                      {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </div>
+                  </div>
                 </div>
-              )}
-            </div>
-          ))}
+
+                {/* Expanded Assignments Details */}
+                {isOpen && (
+                  <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
+                    {/* Left half: AI Keys */}
+                    <div className="space-y-3">
+                      <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <Key className="w-3.5 h-3.5 text-amber-500" />
+                        <span>AI Developer Keys ({m.assigned_keys.length})</span>
+                      </h5>
+
+                      {m.assigned_keys.length === 0 ? (
+                        <p className="text-[11px] text-muted-foreground italic py-2">No developer keys assigned to this member.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {m.assigned_keys.map(k => (
+                            <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-foreground">{k.key_label}</span>
+                                <span className="text-[9px] bg-secondary px-1.5 py-0.5 rounded text-muted-foreground font-mono">
+                                  {k.proxy_route_label}
+                                </span>
+                              </div>
+                              <code className="text-emerald-400 font-mono text-[11px] select-all bg-secondary/40 px-2 py-0.5 rounded block truncate">
+                                {k.virtual_key}
+                              </code>
+                              <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1 border-t border-border/40 font-mono">
+                                <span className="flex items-center gap-1">
+                                  <Activity className="w-3 h-3 text-primary" /> {k.request_count} reqs
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <DollarSign className="w-3 h-3 text-amber-500" /> ${parseFloat(k.total_cost || 0).toFixed(4)}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right half: SaaS Subscriptions */}
+                    <div className="space-y-3">
+                      <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-primary" />
+                        <span>SaaS Subscriptions ({m.assigned_subscriptions.length})</span>
+                      </h5>
+
+                      {m.assigned_subscriptions.length === 0 ? (
+                        <p className="text-[11px] text-muted-foreground italic py-2">No SaaS subscriptions logged for this member.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {m.assigned_subscriptions.map(s => (
+                            <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5 text-left">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-foreground capitalize">{s.provider}</span>
+                                <span className="text-xs font-extrabold text-primary font-mono">
+                                  ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
+                                </span>
+                              </div>
+                              {s.description && (
+                                <p className="text-[11px] text-muted-foreground italic leading-relaxed">{s.description}</p>
+                              )}
+                              <div className="text-[9px] text-muted-foreground font-mono">
+                                Logged: {new Date(s.date_bucket).toLocaleDateString()}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 

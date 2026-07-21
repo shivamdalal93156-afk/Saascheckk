@@ -103,11 +103,27 @@ function SubscriptionForm({ tool, onClose, onSubmit }) {
     billingCycle: "monthly",
     price: "",
     notes: "",
+    assignee_value: "",
+    assignee_type: "user",
+    assignee_id: ""
   });
+  const [assignmentOptions, setAssignmentOptions] = useState({ people: [], teams: [] });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
   const setField = (name, val) => setValues((v) => ({ ...v, [name]: val }));
+
+  useEffect(() => {
+    const token = localStorage.getItem('saascheck_token');
+    if (token) {
+      fetch('/api/members/assignee-options', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+        .then(res => res.json())
+        .then(data => setAssignmentOptions(data || { people: [], teams: [] }))
+        .catch(err => console.error('Error fetching assignee options:', err));
+    }
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -180,6 +196,46 @@ function SubscriptionForm({ tool, onClose, onSubmit }) {
                 onChange={(e) => setField("price", e.target.value)}
                 required
               />
+            </div>
+            <div className="csm-field">
+              <label>Assign to (optional)</label>
+              <select
+                value={values.assignee_value || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) {
+                    setField("assignee_value", "");
+                    setField("assignee_type", "user");
+                    setField("assignee_id", "");
+                  } else {
+                    const [type, id] = val.split(":");
+                    setField("assignee_value", val);
+                    setField("assignee_type", type);
+                    setField("assignee_id", id);
+                  }
+                }}
+                className="w-full bg-secondary border border-border rounded-lg px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
+              >
+                <option value="">Unassigned</option>
+                {assignmentOptions.people && assignmentOptions.people.length > 0 && (
+                  <optgroup label="People">
+                    {assignmentOptions.people.map(p => (
+                      <option key={`user:${p.id}`} value={`user:${p.id}`}>
+                        {p.name} ({p.email})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {assignmentOptions.teams && assignmentOptions.teams.length > 0 && (
+                  <optgroup label="Teams">
+                    {assignmentOptions.teams.map(t => (
+                      <option key={`team:${t.id}`} value={`team:${t.id}`}>
+                        {t.name} (Team)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
             </div>
             <div className="csm-field">
               <label>Notes (optional)</label>

@@ -6,7 +6,7 @@ const router = express.Router();
 
 // POST /api/manual-spend - Insert or update manual spend tracking record for the authenticated organization
 router.post('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
-  const { provider, date_bucket, cost_usd, quantity, unit, description } = req.body;
+  const { provider, date_bucket, cost_usd, quantity, unit, description, assignee_type, assignee_id } = req.body;
   const org_id = req.user.orgId;
 
   if (!provider) {
@@ -20,19 +20,41 @@ router.post('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
   const qty = Number(quantity || 0);
 
   try {
+    let userId = null;
+    let teamId = null;
+
+    if (assignee_type === 'team' && assignee_id) {
+      const teamCheck = await query('SELECT id FROM teams WHERE id = $1 AND org_id = $2', [assignee_id, org_id]);
+      if (teamCheck.rows.length === 0) {
+        return res.status(400).json({ error: 'Invalid team assignee. Team not found.' });
+      }
+      teamId = assignee_id;
+    } else if (assignee_id) {
+      const userCheck = await query('SELECT id FROM auth.users WHERE id = $1', [assignee_id]);
+      if (userCheck.rows.length === 0) {
+        return res.status(400).json({ error: 'Invalid user assignee. User not found.' });
+      }
+      userId = assignee_id;
+    } else {
+      // Default to current user
+      userId = req.user.userId;
+    }
+
     const dbRes = await query(
       `INSERT INTO manual_spend (
-         org_id, provider, date_bucket, cost_usd, quantity, unit, description
+         org_id, provider, date_bucket, cost_usd, quantity, unit, description, user_id, team_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (org_id, provider, date_bucket)
        DO UPDATE SET
          cost_usd = EXCLUDED.cost_usd,
          quantity = EXCLUDED.quantity,
          unit = EXCLUDED.unit,
-         description = EXCLUDED.description
-       RETURNING id, org_id, provider, date_bucket::text, cost_usd::numeric, quantity::numeric, unit, description`,
-      [org_id, provider.toLowerCase().trim(), date_bucket, cost, qty, unit || 'units', description || '']
+         description = EXCLUDED.description,
+         user_id = EXCLUDED.user_id,
+         team_id = EXCLUDED.team_id
+       RETURNING id, org_id, provider, date_bucket::text, cost_usd::numeric, quantity::numeric, unit, description, user_id, team_id`,
+      [org_id, provider.toLowerCase().trim(), date_bucket, cost, qty, unit || 'units', description || '', userId, teamId]
     );
 
     return res.status(201).json(dbRes.rows[0]);
@@ -48,7 +70,7 @@ router.get('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const dbRes = await query(
-      `SELECT id, org_id, provider, date_bucket::text, cost_usd, quantity, unit, description, created_at 
+      `SELECT id, org_id, provider, date_bucket::text, cost_usd, quantity, unit, description, created_at, user_id, team_id 
        FROM manual_spend 
        WHERE org_id = $1 
        ORDER BY date_bucket DESC`,

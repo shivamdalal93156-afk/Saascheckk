@@ -551,7 +551,9 @@ export default function App() {
       cost_usd: parseFloat(formValues.price) || 0,
       quantity: 1,
       unit: formValues.billingCycle === 'yearly' ? 'year' : 'month',
-      description: formValues.notes || ''
+      description: formValues.notes || '',
+      assignee_type: formValues.assignee_type,
+      assignee_id: formValues.assignee_id
     };
 
     const res = await fetch('/api/manual-spend', {

@@ -963,12 +963,28 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
 
     // 3. Fetch SaaS subscriptions logged in org
     const manualRes = await query(
-      `SELECT id, provider, cost_usd, quantity, unit, description, date_bucket
+      `SELECT id, provider, cost_usd, quantity, unit, description, date_bucket::text, user_id, team_id
        FROM manual_spend
        WHERE org_id = $1
        ORDER BY date_bucket DESC`,
       [org_id]
     );
+
+    // Fetch key usage metrics
+    const metricsRes = await query(
+      `SELECT developer_key_id, COALESCE(SUM(cost_usd), 0)::numeric as total_cost, COUNT(*)::integer as request_count 
+       FROM prompt_logs 
+       WHERE org_id = $1 
+       GROUP BY developer_key_id`,
+      [org_id]
+    );
+    const metricsMap = {};
+    metricsRes.rows.forEach(r => {
+      metricsMap[r.developer_key_id] = {
+        total_cost: parseFloat(r.total_cost || 0),
+        request_count: parseInt(r.request_count || 0)
+      };
+    });
 
     const members = usersRes.rows.map(user => {
       const userKeys = userKeysRes.rows
@@ -978,26 +994,34 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
           if (k.api_key && k.api_key.length > 15) {
             maskedKey = k.api_key.slice(0, 14) + 'xxxx...' + k.api_key.slice(-4);
           }
+          const metrics = metricsMap[k.id] || { total_cost: 0, request_count: 0 };
           return {
             id: k.id,
             key_label: k.key_label || 'Developer Key',
             virtual_key: maskedKey,
             proxy_route_label: k.proxy_route_label || 'Default Gateway',
-            created_at: k.created_at
+            created_at: k.created_at,
+            total_cost: metrics.total_cost,
+            request_count: metrics.request_count
           };
         });
+
+      const userSubs = manualRes.rows
+        .filter(m => m.user_id === user.user_id)
+        .map(m => ({
+          id: m.id,
+          provider: m.provider,
+          cost_usd: Number(m.cost_usd || 0),
+          description: m.description,
+          date_bucket: m.date_bucket
+        }));
 
       return {
         user_id: user.user_id,
         email: user.email,
         role: user.app_role,
         assigned_keys: userKeys,
-        assigned_subscriptions: manualRes.rows.map(m => ({
-          id: m.id,
-          provider: m.provider,
-          cost_usd: Number(m.cost_usd || 0),
-          description: m.description
-        }))
+        assigned_subscriptions: userSubs
       };
     });
 
@@ -1027,19 +1051,33 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
           if (k.api_key && k.api_key.length > 15) {
             maskedKey = k.api_key.slice(0, 14) + 'xxxx...' + k.api_key.slice(-4);
           }
+          const metrics = metricsMap[k.id] || { total_cost: 0, request_count: 0 };
           return {
             id: k.id,
             key_label: k.key_label || 'Team Key',
             virtual_key: maskedKey,
             proxy_route_label: k.proxy_route_label || 'Default Gateway',
-            created_at: k.created_at
+            created_at: k.created_at,
+            total_cost: metrics.total_cost,
+            request_count: metrics.request_count
           };
         });
+
+      const teamSubs = manualRes.rows
+        .filter(m => m.team_id === team.team_id)
+        .map(m => ({
+          id: m.id,
+          provider: m.provider,
+          cost_usd: Number(m.cost_usd || 0),
+          description: m.description,
+          date_bucket: m.date_bucket
+        }));
 
       return {
         team_id: team.team_id,
         team_name: team.team_name,
-        assigned_keys: teamKeys
+        assigned_keys: teamKeys,
+        assigned_subscriptions: teamSubs
       };
     });
 

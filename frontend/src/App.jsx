@@ -102,8 +102,28 @@ export default function App() {
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [showSubModal, setShowSubModal] = useState(false);
 
+  // Global Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+
   // Theme support
   const [theme, setTheme] = useState(() => localStorage.getItem('saascheck-theme') || 'light');
+
+  // Shortcut key listener for Search (Ctrl+F / Ctrl+K)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        setIsSearchOpen(true);
+        const searchInput = document.getElementById('global-search-input');
+        if (searchInput) searchInput.focus();
+      } else if (e.key === 'Escape') {
+        setIsSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Connect Integration Form State
   const [provider, setProvider] = useState('openai');
@@ -863,17 +883,202 @@ export default function App() {
                 <Menu className="w-5 h-5" />
               </button>
 
-              {/* Search bar */}
+              {/* Global Search Bar & Command Palette */}
               <div className="relative w-full group">
                 <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors duration-200" />
                 <input
+                  id="global-search-input"
                   type="text"
-                  placeholder="Search resources..."
-                  className="w-full h-9 pl-9 pr-12 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:border-primary focus:shadow-lg focus:shadow-primary/10 transition-all"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setIsSearchOpen(true);
+                  }}
+                  onFocus={() => setIsSearchOpen(true)}
+                  placeholder="Search pages, services, subscriptions... (Ctrl+K)"
+                  className="w-full h-9 pl-9 pr-10 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:border-primary focus:shadow-lg focus:shadow-primary/10 transition-all"
                 />
-                <kbd className="hidden sm:inline-block absolute right-3 top-2.5 px-1.5 py-0.5 rounded border border-border bg-muted text-[9px] font-mono text-muted-foreground pointer-events-none select-none leading-none">
-                  ⌘F
-                </kbd>
+                {searchQuery ? (
+                  <button
+                    onClick={() => {
+                      setSearchQuery('');
+                      setIsSearchOpen(false);
+                    }}
+                    className="absolute right-3 top-2 text-muted-foreground hover:text-foreground text-xs font-bold"
+                  >
+                    ×
+                  </button>
+                ) : (
+                  <kbd className="hidden sm:inline-block absolute right-3 top-2.5 px-1.5 py-0.5 rounded border border-border bg-muted text-[9px] font-mono text-muted-foreground pointer-events-none select-none leading-none">
+                    ⌘K
+                  </kbd>
+                )}
+
+                {/* Command Palette Dropdown Menu */}
+                {isSearchOpen && (
+                  <>
+                    <div 
+                      className="fixed inset-0 z-40" 
+                      onClick={() => setIsSearchOpen(false)} 
+                    />
+                    <div className="absolute left-0 right-0 mt-2 bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-2xl z-50 p-2 space-y-2 animate-fade-in max-h-96 overflow-y-auto text-left">
+                      {(() => {
+                        const q = searchQuery.trim().toLowerCase();
+                        
+                        const navItems = [
+                          { id: 'overview', title: 'Dashboard Cost Overview', subtitle: 'Main analytics, totals, & team spend', icon: Activity },
+                          { id: 'analytics', title: 'Services & Cost Breakdown', subtitle: 'View all connected cloud & SaaS tools', icon: Layers },
+                          { id: 'pipelines', title: 'API Usage & Proxy Gateway', subtitle: 'Monitor virtual keys, tokens, and prompt logs', icon: HardDrive },
+                          { id: 'loops', title: 'Budget & Cost Alerts', subtitle: 'Configure spending caps and threshold warnings', icon: ShieldAlert },
+                          { id: 'calendar', title: 'Integrations & API Keys', subtitle: 'Connect OpenAI, Anthropic, Datadog, etc.', icon: Database },
+                          { id: 'settings', title: 'Team & Members Directory', subtitle: 'Manage organization teams and member access', icon: UserCheck },
+                          { id: 'help', title: 'Help & Documentation', subtitle: 'API integration guides and proxy setup', icon: Info }
+                        ].filter(item => !q || item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q));
+
+                        const actionItems = [
+                          { id: 'act-log', title: 'Log SaaS Subscription', subtitle: 'Add Notion, ChatGPT, GitHub, Slack etc.', icon: PlusCircle, action: () => setShowSubModal(true) },
+                          { id: 'act-connect', title: 'Connect API Service', subtitle: 'Link OpenAI, Anthropic, Twilio key', icon: Database, action: () => setShowConnectModal(true) }
+                        ].filter(item => !q || item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q));
+
+                        const matchingSubs = manualRows.filter(m => 
+                          q && (m.provider?.toLowerCase().includes(q) || m.description?.toLowerCase().includes(q))
+                        );
+
+                        const matchingIntegrations = integrations.filter(i => 
+                          q && i.provider?.toLowerCase().includes(q)
+                        );
+
+                        const totalMatches = navItems.length + actionItems.length + matchingSubs.length + matchingIntegrations.length;
+
+                        if (totalMatches === 0) {
+                          return (
+                            <div className="p-4 text-center text-xs text-muted-foreground italic">
+                              No resources or commands found matching "<span className="font-bold text-foreground">{searchQuery}</span>"
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <>
+                            {/* Quick Actions */}
+                            {actionItems.length > 0 && (
+                              <div className="space-y-1">
+                                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  Quick Actions
+                                </div>
+                                {actionItems.map((act) => {
+                                  const Icon = act.icon;
+                                  return (
+                                    <div
+                                      key={act.id}
+                                      onClick={() => {
+                                        act.action();
+                                        setIsSearchOpen(false);
+                                        setSearchQuery('');
+                                      }}
+                                      className="p-2 rounded-lg hover:bg-primary/10 cursor-pointer flex items-center gap-3 transition-colors group"
+                                    >
+                                      <div className="p-1.5 rounded-md bg-primary/10 text-primary group-hover:scale-110 transition-transform">
+                                        <Icon className="w-4 h-4" />
+                                      </div>
+                                      <div>
+                                        <div className="text-xs font-bold text-foreground">{act.title}</div>
+                                        <div className="text-[10px] text-muted-foreground">{act.subtitle}</div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Pages & Navigation */}
+                            {navItems.length > 0 && (
+                              <div className="space-y-1 border-t border-border/40 pt-1">
+                                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  Navigation Pages
+                                </div>
+                                {navItems.map((nav) => {
+                                  const Icon = nav.icon;
+                                  return (
+                                    <div
+                                      key={nav.id}
+                                      onClick={() => {
+                                        setActiveTab(nav.id);
+                                        setIsSearchOpen(false);
+                                        setSearchQuery('');
+                                      }}
+                                      className="p-2 rounded-lg hover:bg-secondary cursor-pointer flex items-center justify-between transition-colors group"
+                                    >
+                                      <div className="flex items-center gap-3">
+                                        <div className="p-1.5 rounded-md bg-secondary text-muted-foreground group-hover:text-primary transition-colors">
+                                          <Icon className="w-4 h-4" />
+                                        </div>
+                                        <div>
+                                          <div className="text-xs font-bold text-foreground">{nav.title}</div>
+                                          <div className="text-[10px] text-muted-foreground">{nav.subtitle}</div>
+                                        </div>
+                                      </div>
+                                      <ArrowRight className="w-3.5 h-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Logged Subscriptions */}
+                            {matchingSubs.length > 0 && (
+                              <div className="space-y-1 border-t border-border/50 pt-2">
+                                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  Logged SaaS Subscriptions
+                                </div>
+                                {matchingSubs.map((m) => (
+                                  <div
+                                    key={m.id}
+                                    onClick={() => {
+                                      setActiveTab('analytics');
+                                      setIsSearchOpen(false);
+                                      setSearchQuery('');
+                                    }}
+                                    className="p-2 rounded-lg hover:bg-secondary cursor-pointer flex items-center justify-between text-xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-foreground uppercase">{m.provider}</span>
+                                      <span className="text-[10px] text-muted-foreground block">{m.description || 'Logged Subscription'}</span>
+                                    </div>
+                                    <span className="font-mono text-primary font-bold">${Number(m.cost_usd || 0).toFixed(2)}/mo</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Connected API Integrations */}
+                            {matchingIntegrations.length > 0 && (
+                              <div className="space-y-1 border-t border-border/50 pt-2">
+                                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  Connected API Integrations
+                                </div>
+                                {matchingIntegrations.map((i) => (
+                                  <div
+                                    key={i.id}
+                                    onClick={() => {
+                                      setActiveTab('calendar');
+                                      setIsSearchOpen(false);
+                                      setSearchQuery('');
+                                    }}
+                                    className="p-2 rounded-lg hover:bg-secondary cursor-pointer flex items-center justify-between text-xs"
+                                  >
+                                    <span className="font-bold text-foreground uppercase">{i.provider}</span>
+                                    <span className="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded font-bold">Connected</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </>
+                )}
               </div>
             </div>
             {/* Right side: Bell Notification Icon, Theme toggle + Profile info */}

@@ -203,12 +203,15 @@ router.post('/teams/:teamId/members', requireAuth, requireAdmin, async (req, res
     }
 
     // 2. Verify user belongs to tenant org
-    const userCheck = await query('SELECT user_id, role FROM team_members WHERE user_id = $1 AND org_id = $2 LIMIT 1', [userId, orgId]);
+    const userCheck = await query(
+      'SELECT user_id, app_role FROM public.user_roles WHERE user_id = $1 AND workspace_id = $2 LIMIT 1',
+      [userId, orgId]
+    );
     if (userCheck.rows.length === 0) {
       return res.status(404).json({ error: 'User is not a member of this organization.' });
     }
 
-    const role = userCheck.rows[0].role || 'developer';
+    const role = userCheck.rows[0].app_role === 'admin' ? 'admin' : 'member';
 
     // 3. Idempotently insert into team_members
     await query(

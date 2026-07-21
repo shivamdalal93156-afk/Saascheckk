@@ -40,9 +40,11 @@ export default function TeamMembersTab({ token }) {
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
 
-  // New Team state
+  // New Team & Team Member state
   const [teamName, setTeamName] = useState('');
   const [creatingTeam, setCreatingTeam] = useState(false);
+  const [selectedTeamMember, setSelectedTeamMember] = useState({});
+  const [addingMemberTeamId, setAddingMemberTeamId] = useState(null);
 
   const fetchDirectory = async () => {
     try {
@@ -132,6 +134,39 @@ export default function TeamMembersTab({ token }) {
       setError(err.message);
     } finally {
       setCreatingTeam(false);
+    }
+  };
+
+  const handleAddMemberToTeam = async (teamId, teamName) => {
+    const userId = selectedTeamMember[teamId];
+    if (!userId) {
+      setError(`Please select a member from the dropdown to add to ${teamName}.`);
+      return;
+    }
+
+    try {
+      setAddingMemberTeamId(teamId);
+      setError('');
+      setSuccessMsg('');
+      const res = await fetch(`/api/teams/${teamId}/members`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ userId })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to add member to team.');
+      }
+      setSuccessMsg(data.message || `Member added to ${teamName} successfully!`);
+      setSelectedTeamMember(prev => ({ ...prev, [teamId]: '' }));
+      fetchDirectory();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setAddingMemberTeamId(null);
     }
   };
 
@@ -355,11 +390,11 @@ export default function TeamMembersTab({ token }) {
                         </div>
                         <div className="flex items-center gap-2">
                           <select
-                            id={`add-member-select-${t.team_id}`}
+                            value={selectedTeamMember[t.team_id] || ''}
+                            onChange={(e) => setSelectedTeamMember(prev => ({ ...prev, [t.team_id]: e.target.value }))}
                             className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
-                            defaultValue=""
                           >
-                            <option value="" disabled>Select workspace member...</option>
+                            <option value="">Select workspace member...</option>
                             {members.map(m => (
                               <option key={m.user_id} value={m.user_id}>
                                 {m.email} ({m.role})
@@ -368,29 +403,11 @@ export default function TeamMembersTab({ token }) {
                           </select>
                           <button
                             type="button"
-                            onClick={async () => {
-                              const select = document.getElementById(`add-member-select-${t.team_id}`);
-                              const userId = select.value;
-                              if (!userId) return;
-                              try {
-                                const res = await fetch(`/api/teams/${t.team_id}/members`, {
-                                  method: 'POST',
-                                  headers: {
-                                    'Content-Type': 'application/json',
-                                    'Authorization': `Bearer ${token}`
-                                  },
-                                  body: JSON.stringify({ userId })
-                                });
-                                if (!res.ok) throw new Error('Failed to add member to team.');
-                                setSuccessMsg(`Member added to ${t.team_name} successfully!`);
-                                fetchDirectory();
-                              } catch (err) {
-                                setError(err.message);
-                              }
-                            }}
-                            className="h-8 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1 shrink-0 shadow-sm"
+                            disabled={addingMemberTeamId === t.team_id}
+                            onClick={() => handleAddMemberToTeam(t.team_id, t.team_name)}
+                            className="h-8 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1 shrink-0 shadow-sm disabled:opacity-50"
                           >
-                            <PlusCircle className="w-3 h-3" />
+                            {addingMemberTeamId === t.team_id ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlusCircle className="w-3 h-3" />}
                             <span>Add</span>
                           </button>
                         </div>

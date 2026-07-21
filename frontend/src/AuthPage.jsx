@@ -14,6 +14,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
   const [mode, setMode] = useState('signup');
 
   // Input states
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [orgName, setOrgName] = useState('');
@@ -66,6 +67,12 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
     };
 
     if (mode === 'signup') {
+      if (!name.trim()) {
+        setError('Full Name is required.');
+        setLoading(false);
+        return;
+      }
+      payload.name = name.trim();
       if (accountType === 'organisation' && orgName.trim() !== '') {
         payload.org_name = orgName.trim();
       }
@@ -270,6 +277,20 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="auth-form">
+              {mode === 'signup' && (
+                <div className="auth-input-group">
+                  <label className="auth-input-label">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Shivam Dalal"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="auth-input"
+                  />
+                </div>
+              )}
+
               <div className="auth-input-group">
                 <label className="auth-input-label">Email Address</label>
                 <input

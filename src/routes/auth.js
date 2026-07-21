@@ -63,7 +63,7 @@ async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
 
 // POST /api/auth/signup - Create new user with 3 account types (organisation | developer | single_person)
 router.post('/auth/signup', async (req, res) => {
-  const { email, password, org_name, account_type = 'organisation', invite_token } = req.body;
+  const { name, email, password, org_name, account_type = 'organisation', invite_token } = req.body;
 
   if (!email || typeof email !== 'string' || !email.includes('@')) {
     return res.status(400).json({ error: 'Valid email is required.' });
@@ -73,6 +73,9 @@ router.post('/auth/signup', async (req, res) => {
   }
 
   const cleanEmail = email.trim().toLowerCase();
+  const cleanName = (name && typeof name === 'string' && name.trim() !== '') 
+    ? name.trim() 
+    : cleanEmail.split('@')[0];
 
   try {
     // 1. Check if user already exists
@@ -81,13 +84,14 @@ router.post('/auth/signup', async (req, res) => {
       return res.status(400).json({ error: 'User already exists.' });
     }
 
-    // 2. Hash password and insert user
+    // 2. Hash password and insert user with raw_user_meta_data
     const passwordHash = await bcrypt.hash(password, 10);
+    const userMeta = JSON.stringify({ full_name: cleanName, name: cleanName });
     const userInsert = await query(
-      `INSERT INTO auth.users (id, email, encrypted_password, role, aud)
-       VALUES (gen_random_uuid(), $1, $2, 'authenticated', 'authenticated')
+      `INSERT INTO auth.users (id, email, encrypted_password, role, aud, raw_user_meta_data)
+       VALUES (gen_random_uuid(), $1, $2, 'authenticated', 'authenticated', $3::jsonb)
        RETURNING id`,
-      [cleanEmail, passwordHash]
+      [cleanEmail, passwordHash, userMeta]
     );
     const userId = userInsert.rows[0].id;
 
@@ -251,6 +255,50 @@ router.post('/auth/login', async (req, res) => {
   }
 });
 
+// GET /api/auth/me - Fetch authenticated user profile & organization details
+router.get('/auth/me', requireAuth, async (req, res) => {
+  try {
+    const userRes = await query(
+      `SELECT u.id, u.email,
+              COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(u.email, '@', 1)) as name,
+              ur.workspace_id, ur.app_role,
+              o.name as org_name, COALESCE(o.account_type, 'organisation') as account_type
+       FROM auth.users u
+       LEFT JOIN public.user_roles ur ON u.id = ur.user_id
+       LEFT JOIN public.organizations o ON ur.workspace_id = o.id
+       WHERE u.id = $1`,
+      [req.user.userId]
+    );
+
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ error: 'User profile not found.' });
+    }
+
+    const user = userRes.rows[0];
+    const nameParts = (user.name || '').trim().split(' ');
+    let initials = 'US';
+    if (nameParts.length >= 2) {
+      initials = (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase();
+    } else if (nameParts.length === 1 && nameParts[0].length >= 1) {
+      initials = nameParts[0].slice(0, 2).toUpperCase();
+    }
+
+    return res.json({
+      userId: user.id,
+      email: user.email,
+      name: user.name,
+      initials,
+      orgId: user.workspace_id,
+      role: user.app_role,
+      orgName: user.org_name,
+      accountType: user.account_type
+    });
+  } catch (err) {
+    console.error('Error fetching user profile:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 // POST /api/auth/oauth/callback - Verify Supabase access_token server-side and issue SaaSCheck JWT
 router.post('/auth/oauth/callback', async (req, res) => {
   const { access_token } = req.body;
@@ -270,6 +318,15 @@ router.post('/auth/oauth/callback', async (req, res) => {
     const sbUser = data.user;
     const userId = sbUser.id;
     const userEmail = (sbUser.email || '').toLowerCase();
+    const googleName = sbUser.user_metadata?.full_name || sbUser.user_metadata?.name || userEmail.split('@')[0];
+
+    // Save Google full_name to raw_user_meta_data if not already present
+    await query(
+      `UPDATE auth.users 
+       SET raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object('full_name', $1::text, 'name', $1::text)
+       WHERE id = $2`,
+      [googleName, userId]
+    );
 
     // 2. Resolve existing user workspace & role
     let { orgId, appRole } = await getUserRoleAndWorkspace(userId);

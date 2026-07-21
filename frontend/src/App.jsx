@@ -136,7 +136,8 @@ export default function App() {
   const [pollDates, setPollDates] = useState({ startDate: '', endDate: '' });
   const [pollStatus, setPollStatus] = useState({});
 
-  // Organization details & Conversion state
+  // Organization details & Current user profile state
+  const [currentUser, setCurrentUser] = useState(null);
   const [orgDetails, setOrgDetails] = useState(null);
   const [showConvertModal, setShowConvertModal] = useState(false);
   const [convertOrgName, setConvertOrgName] = useState('');
@@ -145,11 +146,16 @@ export default function App() {
 
   useEffect(() => {
     if (token) {
-      fetch('/api/organization/details', {
+      fetch('/api/auth/me', {
         headers: { 'Authorization': `Bearer ${token}` }
       })
         .then(res => res.json())
-        .then(data => setOrgDetails(data))
+        .then(data => {
+          if (data.userId) {
+            setCurrentUser(data);
+            setOrgDetails({ id: data.orgId, name: data.orgName, account_type: data.accountType });
+          }
+        })
         .catch(err => console.error(err));
     }
   }, [token, activeTab]);
@@ -844,13 +850,13 @@ export default function App() {
               <div className="h-6 w-px bg-border" />
 
               {/* User Profile Info */}
-              <div className="flex items-center gap-2.5 group cursor-pointer">
+              <div className="flex items-center gap-2.5 group cursor-pointer" title={currentUser?.name || 'User Profile'}>
                 <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary transition-all duration-300 group-hover:scale-105 ring-2 ring-primary/20 group-hover:ring-primary/40">
-                  JS
+                  {currentUser?.initials || 'US'}
                 </div>
                 <div className="hidden sm:flex flex-col text-left">
-                  <span className="text-xs font-bold text-foreground">Jessin Sam</span>
-                  <span className="text-[9px] text-muted-foreground">jessin@gmail.com</span>
+                  <span className="text-xs font-bold text-foreground">{currentUser?.name || 'User'}</span>
+                  <span className="text-[9px] text-muted-foreground">{currentUser?.email || ''}</span>
                 </div>
               </div>
 

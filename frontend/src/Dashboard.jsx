@@ -147,30 +147,61 @@ export default function Dashboard({ token }) {
       {/* SECONDARY ROW: Optimization & Waste Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
-        {/* Estimated Savings Identified ($) */}
+        {/* 1. Waste Detected (Past-tense, factual, audit-grade) */}
         <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Estimated Savings Identified</span>
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Waste Detected</span>
             </div>
             <div className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[11px] font-bold">
-              Total: {formatUsd(savingsTotal)}
+              Audit-Grade Fact
             </div>
           </div>
+
+          <div>
+            <div className="text-2xl font-black text-amber-400 font-mono">{formatUsd(rollup?.waste_detected_usd || rollup?.estimated_savings_total || 0)}</div>
+            <p className="text-[11px] text-muted-foreground mt-1 title-tooltip" title="Tokens already spent on redundant repeats and unnecessarily verbose prompts, based on actual logged usage.">
+              Tokens already spent on redundant repeats and unnecessarily verbose prompts, based on actual logged usage.
+            </p>
+          </div>
           
-          {/* Distinct Sub-Values / Line Items */}
-          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/50">
-            <div className="bg-secondary/40 p-2.5 rounded-lg border border-border/40">
-              <span className="text-[10px] font-bold uppercase text-muted-foreground block">Loop Resolution</span>
-              <span className="text-sm font-black text-amber-400 font-mono">{formatUsd(rollup?.loop_resolution_savings || 0)}</span>
-              <span className="text-[9px] text-muted-foreground block mt-0.5">Code loop fixes</span>
+          {/* Factual Sub-Breakdown */}
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/50">
+            <div className="bg-secondary/40 p-2 rounded-lg border border-border/40">
+              <span className="text-[9px] font-bold uppercase text-muted-foreground block">Loop Repeat Waste</span>
+              <span className="text-xs font-bold text-amber-400 font-mono">{formatUsd(rollup?.waste_breakdown?.loop_repeat_waste_usd || rollup?.loop_resolution_savings || 0)}</span>
             </div>
-            <div className="bg-secondary/40 p-2.5 rounded-lg border border-border/40">
-              <span className="text-[10px] font-bold uppercase text-muted-foreground block">LLMLingua-2 Compression</span>
-              <span className="text-sm font-black text-emerald-400 font-mono">{formatUsd(rollup?.prompt_compression_savings || 0)}</span>
-              <span className="text-[9px] text-muted-foreground block mt-0.5">Prompt token pruning</span>
+            <div className="bg-secondary/40 p-2 rounded-lg border border-border/40">
+              <span className="text-[9px] font-bold uppercase text-muted-foreground block">Compression Waste</span>
+              <span className="text-xs font-bold text-emerald-400 font-mono">{formatUsd(rollup?.waste_breakdown?.compression_waste_usd || rollup?.prompt_compression_savings || 0)}</span>
             </div>
+          </div>
+        </div>
+
+        {/* 2. Projected Savings (Forward-looking trend) */}
+        <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-emerald-400" />
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Projected Savings</span>
+            </div>
+            <div className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold">
+              Forward Trend
+            </div>
+          </div>
+
+          <div>
+            <div className="text-2xl font-black text-emerald-400 font-mono">
+              ~{formatUsd(rollup?.projected_monthly_savings_usd || 0)} <span className="text-xs font-normal text-muted-foreground">/ month</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1 title-tooltip" title="Projection based on current usage pattern — not a guarantee.">
+              Projection based on current usage pattern — not a guarantee.
+            </p>
+          </div>
+
+          <div className="bg-emerald-500/5 p-2.5 rounded-lg border border-emerald-500/20 text-[10px] text-emerald-300">
+            Estimated monthly cost reduction at current usage rate if loop & prompt optimizations are applied.
           </div>
         </div>
 

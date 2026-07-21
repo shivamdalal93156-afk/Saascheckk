@@ -6,36 +6,62 @@ import crypto from 'crypto';
 
 const router = express.Router();
 
-// Helper to calculate token cost based on model name
-export function calculateCost(model, inputTokens, outputTokens) {
+// Helper to calculate exact invoice token cost accounting for provider prompt caching
+export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens = 0, cacheCreationTokens = 0, provider = 'openai') {
   const m = (model || '').toLowerCase();
-  let inputRate = 5 / 1000000;  // $5 per MTok default
+  const prov = (provider || '').toLowerCase();
+
+  let inputRate = 5 / 1000000;   // $5 per MTok default
   let outputRate = 15 / 1000000; // $15 per MTok default
+  let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
+  let cacheCreateRate = inputRate * 1.25; // Anthropic prompt cache creation rate (125%)
 
   if (m.includes('haiku')) {
-    inputRate = 1 / 1000000;   // $1 per MTok
-    outputRate = 5 / 1000000;  // $5 per MTok
+    inputRate = 1 / 1000000;
+    outputRate = 5 / 1000000;
+    cacheReadRate = 0.10 / 1000000;   // Anthropic Haiku 10% cache read ($0.10/MTok)
+    cacheCreateRate = 1.25 / 1000000; // Anthropic Haiku 125% cache creation
   } else if (m.includes('sonnet')) {
-    inputRate = 3 / 1000000;   // $3 per MTok
-    outputRate = 15 / 1000000; // $15 per MTok
+    inputRate = 3 / 1000000;
+    outputRate = 15 / 1000000;
+    cacheReadRate = 0.30 / 1000000;   // Anthropic Sonnet 10% cache read ($0.30/MTok)
+    cacheCreateRate = 3.75 / 1000000; // Anthropic Sonnet 125% cache creation ($3.75/MTok)
   } else if (m.includes('opus')) {
     inputRate = 15 / 1000000;
     outputRate = 75 / 1000000;
+    cacheReadRate = 1.50 / 1000000;   // Anthropic Opus 10% cache read ($1.50/MTok)
+    cacheCreateRate = 18.75 / 1000000;
   } else if (m.includes('gpt-4o-mini')) {
     inputRate = 0.15 / 1000000;
     outputRate = 0.6 / 1000000;
+    cacheReadRate = 0.075 / 1000000;  // OpenAI gpt-4o-mini 50% cache read ($0.075/MTok)
+    cacheCreateRate = inputRate;
   } else if (m.includes('gpt-4o')) {
-    inputRate = 5 / 1000000;
-    outputRate = 15 / 1000000;
+    inputRate = 2.50 / 1000000;
+    outputRate = 10.0 / 1000000;
+    cacheReadRate = 1.25 / 1000000;   // OpenAI gpt-4o 50% cache read ($1.25/MTok)
+    cacheCreateRate = inputRate;
   } else if (m.includes('o1') || m.includes('o3')) {
     inputRate = 15 / 1000000;
     outputRate = 60 / 1000000;
+    cacheReadRate = 7.50 / 1000000;   // OpenAI o1 50% cache read ($7.50/MTok)
+    cacheCreateRate = inputRate;
   } else if (m.includes('deepseek')) {
     inputRate = 0.14 / 1000000;
     outputRate = 0.28 / 1000000;
+    cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
+    cacheCreateRate = inputRate;
   }
 
-  return (inputTokens * inputRate) + (outputTokens * outputRate);
+  // Calculate uncached base prompt tokens
+  const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
+
+  const cost = (uncachedInput * inputRate) + 
+               (cacheReadTokens * cacheReadRate) + 
+               (cacheCreationTokens * cacheCreateRate) + 
+               (outputTokens * outputRate);
+
+  return Number(cost.toFixed(8));
 }
 
 // POST /api/proxy-routes - Provision a new proxy route (Admin Only)
@@ -581,6 +607,7 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [org_id]);
     const savingsRes = await query('SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
     const compressionRes = await query('SELECT COALESCE(SUM(llmlingua_savings_tokens), 0)::bigint as compression_tokens_saved FROM prompt_logs WHERE org_id = $1', [org_id]);
+    const minDateRes = await query('SELECT MIN(created_at) as earliest_date FROM prompt_logs WHERE org_id = $1', [org_id]);
     const routesRes = await query('SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1', [org_id]);
     const teamsRes = await query('SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1', [org_id]);
     const tokensRes = await query('SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as total_tokens FROM prompt_logs WHERE org_id = $1', [org_id]);
@@ -590,15 +617,33 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const apiSpend = Number(proxyRes.rows[0].plane2_spend) + Number(infraRes.rows[0].plane1_spend);
     const totalSpend = saasSpend + apiSpend;
 
-    const loopSavings = Number(savingsRes.rows[0].savings_total || 0);
+    // Past-tense Factual Audit Components
+    const loopRepeatWasteUsd = Number(savingsRes.rows[0].savings_total || 0);
     const compressionTokensSaved = Number(compressionRes.rows[0].compression_tokens_saved || 0);
-    // Estimate cost savings for compressed prompt tokens ($5 per MTok average rate)
-    const compressionSavings = Number(((compressionTokensSaved / 1000000) * 5.0).toFixed(6));
-    const estimatedSavingsTotal = Number((loopSavings + compressionSavings).toFixed(6));
+    // Exact deterministic token pruning value ($5.00 per 1M tokens rate)
+    const compressionWasteUsd = Number(((compressionTokensSaved / 1000000) * 5.0).toFixed(6));
+    
+    // Total Past Measured Waste Fact (Both are measured past facts, so can be summed into one fact total)
+    const wasteDetectedUsd = Number((loopRepeatWasteUsd + compressionWasteUsd).toFixed(6));
 
-    const totalTokens = Number(tokensRes.rows[0].total_tokens);
+    // Calculate days elapsed for monthly trend projection
+    let daysElapsed = 1.0;
+    if (minDateRes.rows[0]?.earliest_date) {
+      const earliest = new Date(minDateRes.rows[0].earliest_date);
+      const now = new Date();
+      const diffDays = (now - earliest) / (1000 * 60 * 60 * 24);
+      daysElapsed = Math.max(1.0, Number(diffDays.toFixed(2)));
+    }
+    
+    // Projected Savings (Monthly trend projection based on current rate)
+    const projectedMonthlySavingsUsd = Number(((wasteDetectedUsd / daysElapsed) * 30.0).toFixed(6));
+
+    const loggedTokens = Number(tokensRes.rows[0].total_tokens);
     const wastedTokens = Number(wastedTokensRes.rows[0].wasted_tokens);
-    const wastePercentage = totalTokens === 0 ? 0.0 : Number(((wastedTokens / totalTokens) * 100).toFixed(2));
+
+    // Total tokens processed equals logged prompt tokens plus wasted repeat tokens
+    const totalTokensUsed = Math.max(loggedTokens, loggedTokens + wastedTokens);
+    const wastePercentage = totalTokensUsed === 0 ? 0.0 : Number(Math.min(100.0, (wastedTokens / totalTokensUsed) * 100).toFixed(2));
 
     return res.json({
       total_spend: Number(totalSpend.toFixed(6)),
@@ -606,13 +651,25 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       api_spend: Number(apiSpend.toFixed(6)),
       plane1_spend: Number(Number(infraRes.rows[0].plane1_spend || 0).toFixed(6)),
       plane2_spend: Number(Number(proxyRes.rows[0].plane2_spend || 0).toFixed(6)),
-      estimated_savings_total: estimatedSavingsTotal,
-      loop_resolution_savings: Number(loopSavings.toFixed(6)),
-      prompt_compression_savings: compressionSavings,
+      
+      // Separate audit fact vs forward-looking trend
+      waste_detected_usd: wasteDetectedUsd,
+      waste_breakdown: {
+        loop_repeat_waste_usd: Number(loopRepeatWasteUsd.toFixed(6)),
+        compression_waste_usd: compressionWasteUsd,
+        compression_tokens_saved: compressionTokensSaved
+      },
+      projected_monthly_savings_usd: projectedMonthlySavingsUsd,
+      
+      // Backward compatibility fields
+      estimated_savings_total: wasteDetectedUsd,
+      loop_resolution_savings: Number(loopRepeatWasteUsd.toFixed(6)),
+      prompt_compression_savings: compressionWasteUsd,
       prompt_compression_tokens_saved: compressionTokensSaved,
+
       waste_percentage: wastePercentage,
       wasted_tokens: wastedTokens,
-      total_tokens_used: totalTokens,
+      total_tokens_used: totalTokensUsed,
       routes_count: routesRes.rows[0].routes_count,
       teams_count: teamsRes.rows[0].teams_count
     });

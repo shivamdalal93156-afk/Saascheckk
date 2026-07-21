@@ -68,6 +68,12 @@ router.post('/auth/signup', async (req, res) => {
 
       // Mark invite accepted
       await query(`UPDATE invites SET status = 'accepted' WHERE invite_token = $1`, [invite_token]);
+
+      // Create team_members entry for developer
+      await query(
+        `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING`,
+        [orgId, userId]
+      );
     } 
     // Account Type 2 & 3: ORGANISATION or SINGLE PERSON (Solo Workspace)
     else {

@@ -1061,19 +1061,22 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
 // DEVELOPER PORTAL ENDPOINTS (Accessible to Developer-role users)
 // =====================================================================
 
-// GET /api/developer/key-details - Fetch logged-in developer's key details array (including custom_domain proxy URLs)
+// GET /api/developer/key-details - Fetch logged-in developer's key details array (strictly for assigned user/team)
 router.get('/developer/key-details', requireAuth, async (req, res) => {
   const userId = req.user.userId;
   const orgId = req.user.orgId;
 
   try {
-    // Fetch keys assigned to user or organization
+    // Fetch keys strictly assigned to this user or their organization's teams
     const keyRes = await query(
       `SELECT dk.id, dk.key_label, dk.api_key, dk.custom_domain, dk.created_at, 
               pr.label as proxy_route_label, pr.compatibility_mode
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.org_id = $2 AND (dk.user_id = $1 OR dk.user_id IS NULL)
+       WHERE dk.org_id = $2 AND (
+         dk.user_id = $1 OR 
+         dk.team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $1)
+       )
        ORDER BY dk.created_at DESC`,
       [userId, orgId]
     );
@@ -1152,11 +1155,26 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
   try {
     let keyIds = [];
     if (developer_key_id && developer_key_id.trim() !== '') {
+      // Verify requested key belongs to this user or their team
+      const verifyRes = await query(
+        `SELECT id FROM developer_keys 
+         WHERE id = $1 AND org_id = $3 AND (
+           user_id = $2 OR 
+           team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $2)
+         )`,
+        [developer_key_id.trim(), userId, orgId]
+      );
+      if (verifyRes.rows.length === 0) {
+        return res.status(403).json({ error: 'Access denied to requested developer key.' });
+      }
       keyIds = [developer_key_id.trim()];
     } else {
       const keysRes = await query(
         `SELECT dk.id FROM developer_keys dk
-         WHERE dk.org_id = $2 AND (dk.user_id = $1 OR dk.user_id IS NULL)`,
+         WHERE dk.org_id = $2 AND (
+           dk.user_id = $1 OR 
+           dk.team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $1)
+         )`,
         [userId, orgId]
       );
       keyIds = keysRes.rows.map(r => r.id);
@@ -1206,11 +1224,25 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
   try {
     let keyIds = [];
     if (developer_key_id && developer_key_id.trim() !== '') {
+      const verifyRes = await query(
+        `SELECT id FROM developer_keys 
+         WHERE id = $1 AND org_id = $3 AND (
+           user_id = $2 OR 
+           team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $2)
+         )`,
+        [developer_key_id.trim(), userId, orgId]
+      );
+      if (verifyRes.rows.length === 0) {
+        return res.status(403).json({ error: 'Access denied to requested developer key.' });
+      }
       keyIds = [developer_key_id.trim()];
     } else {
       const keysRes = await query(
         `SELECT dk.id FROM developer_keys dk
-         WHERE dk.org_id = $2 AND (dk.user_id = $1 OR dk.user_id IS NULL)`,
+         WHERE dk.org_id = $2 AND (
+           dk.user_id = $1 OR 
+           dk.team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $1)
+         )`,
         [userId, orgId]
       );
       keyIds = keysRes.rows.map(r => r.id);

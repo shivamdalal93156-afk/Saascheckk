@@ -2,6 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import { createClient } from '@supabase/supabase-js';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
@@ -10,6 +11,10 @@ const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is missing.');
 }
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://mkhqiegoqpsvxalayjzc.supabase.co').trim();
+const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
+const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || 'dummy_key');
 
 // POST /api/auth/signup - Create new user with 3 account types (organisation | developer | single_person)
 router.post('/auth/signup', async (req, res) => {
@@ -194,23 +199,116 @@ router.post('/auth/login', async (req, res) => {
   }
 });
 
-// GET /api/auth/oauth/callback - OAuth callback handler issuing JWT with app_role & workspace_id
-router.get('/auth/oauth/callback', async (req, res) => {
-  const userId = req.user?.userId || req.query.userId;
-  if (!userId) {
-    return res.status(401).json({ error: 'OAuth authentication failed.' });
+// POST /api/auth/oauth/callback - Verify Supabase access_token server-side and issue SaaSCheck JWT
+router.post('/auth/oauth/callback', async (req, res) => {
+  const { access_token } = req.body;
+
+  if (!access_token || typeof access_token !== 'string') {
+    return res.status(400).json({ error: 'access_token is required.' });
   }
 
   try {
-    const { orgId, appRole } = await getUserRoleAndWorkspace(userId);
-    if (!appRole || !orgId) {
-      return res.status(401).json({ error: 'Account role not configured. Please contact workspace administrator.' });
+    // 1. Independently verify access_token with Supabase server-side
+    const { data, error: sbError } = await supabaseAdmin.auth.getUser(access_token);
+    if (sbError || !data?.user) {
+      console.error('[OAuth Verification Error]:', sbError?.message);
+      return res.status(401).json({ error: 'Invalid or expired Supabase authentication token.' });
     }
 
+    const sbUser = data.user;
+    const userId = sbUser.id;
+    const userEmail = (sbUser.email || '').toLowerCase();
+
+    // 2. Resolve existing user workspace & role
+    let { orgId, appRole } = await getUserRoleAndWorkspace(userId);
+
+    // 3. If new OAuth user without workspace, check for pending invite by invite_token or userEmail
+    if (!orgId || !appRole) {
+      let invite = null;
+
+      // Check if invite_token passed in request body
+      if (req.body.invite_token && typeof req.body.invite_token === 'string') {
+        const inviteRes = await query(
+          `SELECT workspace_id, role FROM invites WHERE invite_token = $1 AND status = 'pending' AND expires_at > now()`,
+          [req.body.invite_token.trim()]
+        );
+        if (inviteRes.rows.length > 0) {
+          invite = inviteRes.rows[0];
+          await query(`UPDATE invites SET status = 'accepted' WHERE invite_token = $1`, [req.body.invite_token.trim()]);
+        }
+      }
+
+      // If no invite_token passed, check if a pending invite exists for userEmail
+      if (!invite && userEmail) {
+        const emailInviteRes = await query(
+          `SELECT id, workspace_id, role, invite_token FROM invites WHERE LOWER(email) = $1 AND status = 'pending' AND expires_at > now() LIMIT 1`,
+          [userEmail]
+        );
+        if (emailInviteRes.rows.length > 0) {
+          invite = emailInviteRes.rows[0];
+          await query(`UPDATE invites SET status = 'accepted' WHERE id = $1`, [invite.id]);
+        }
+      }
+
+      // If pending invite was found, attach user to invited workspace
+      if (invite) {
+        orgId = invite.workspace_id;
+        appRole = invite.role || 'developer';
+
+        const teamMemberRole = appRole === 'developer' ? 'member' : appRole;
+        await query(
+          `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+          [orgId, userId, teamMemberRole]
+        );
+
+        await query(
+          `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (user_id) DO UPDATE SET app_role = $3, workspace_id = $2`,
+          [userId, orgId, appRole]
+        );
+      } 
+      // Otherwise (no pending invite), auto-provision a new single-person workspace
+      else {
+        appRole = 'admin';
+        const defaultOrgName = userEmail ? `${userEmail.split('@')[0]}'s Workspace` : 'Personal Workspace';
+
+        const orgInsert = await query(
+          `INSERT INTO organizations (id, name, owner_id)
+           VALUES (gen_random_uuid(), $1, $2)
+           RETURNING id`,
+          [defaultOrgName, userId]
+        );
+        orgId = orgInsert.rows[0].id;
+
+        // Auto-provision default team "Personal Workspace"
+        await query(
+          `INSERT INTO teams (org_id, name) VALUES ($1, 'Personal Workspace') ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name`,
+          [orgId]
+        );
+
+        // Create team_members entry for owner
+        await query(
+          `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT DO NOTHING`,
+          [orgId, userId]
+        );
+
+        // Create user_roles entry
+        await query(
+          `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
+           VALUES ($1, $2, 'admin')
+           ON CONFLICT (user_id) DO UPDATE SET app_role = 'admin', workspace_id = $2`,
+          [userId, orgId]
+        );
+      }
+    }
+
+    // 4. Issue SaaSCheck custom JWT
     const token = jwt.sign({ userId, orgId, role: appRole }, JWT_SECRET, { expiresIn: '7d' });
     return res.json({ token, userId, orgId, role: appRole });
+
   } catch (err) {
-    console.error('[OAuth Callback Error]:', err.message);
+    console.error('[OAuth Callback Server Error]:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

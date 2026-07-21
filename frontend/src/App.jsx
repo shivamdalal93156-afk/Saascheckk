@@ -38,6 +38,7 @@ import ApiUsageTab from './ApiUsageTab.jsx';
 import BudgetAlertsTab from './BudgetAlertsTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import TeamMembersTab from './TeamMembersTab.jsx';
+import { supabase } from './supabaseClient.js';
 import './connect-service.css';
 
 const PROVIDER_TAGS = {
@@ -145,6 +146,53 @@ export default function App() {
     }
     localStorage.setItem('saascheck-theme', theme);
   }, [theme]);
+
+  // Handle Google OAuth Callback on page mount
+  useEffect(() => {
+    const handleOAuthCallback = async () => {
+      if (window.location.pathname === '/auth/callback' || window.location.hash.includes('access_token')) {
+        try {
+          const { data: { session }, error } = await supabase.auth.getSession();
+          if (error || !session?.access_token) {
+            throw new Error(error?.message || 'Google OAuth authentication failed.');
+          }
+
+          const inviteToken = sessionStorage.getItem('saascheck_invite_token') || '';
+          if (inviteToken) sessionStorage.removeItem('saascheck_invite_token');
+
+          // Send access_token & optional invite_token to backend POST /api/auth/oauth/callback for server-side verification
+          const res = await fetch('/api/auth/oauth/callback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              access_token: session.access_token,
+              invite_token: inviteToken
+            })
+          });
+
+          const authData = await res.json();
+          if (!res.ok) throw new Error(authData.error || 'OAuth token exchange failed');
+
+          // Save session & enter dashboard
+          localStorage.setItem('saascheck_token', authData.token);
+          localStorage.setItem('saascheck_org_id', authData.orgId);
+          localStorage.setItem('saascheck_user_role', authData.role);
+
+          setToken(authData.token);
+          setOrgId(authData.orgId);
+          setUserRole(authData.role);
+
+          // Clean URL
+          window.history.replaceState({}, document.title, '/');
+        } catch (err) {
+          console.error('[OAuth Callback Exception]:', err.message);
+          window.history.replaceState({}, document.title, '/');
+        }
+      }
+    };
+
+    handleOAuthCallback();
+  }, []);
 
   // Helper to handle unauthorized sessions
   const handleUnauthorized = () => {

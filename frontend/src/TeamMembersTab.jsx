@@ -24,8 +24,10 @@ import {
 export default function TeamMembersTab({ token }) {
   const [members, setMembers] = useState([]);
   const [teams, setTeams] = useState([]);
+  const [unassigned, setUnassigned] = useState({ assigned_keys: [], assigned_subscriptions: [] });
   const [expandedTeams, setExpandedTeams] = useState({});
   const [expandedMembers, setExpandedMembers] = useState({});
+  const [expandUnassigned, setExpandUnassigned] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -51,6 +53,7 @@ export default function TeamMembersTab({ token }) {
       const data = await res.json();
       setMembers(data.members || []);
       setTeams(data.teams || []);
+      setUnassigned(data.unassigned || { assigned_keys: [], assigned_subscriptions: [] });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -547,6 +550,132 @@ export default function TeamMembersTab({ token }) {
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* SECTION 3: UNASSIGNED RESOURCES DIRECTORY */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
+        <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div>
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Shield className="w-4 h-4 text-primary" />
+              <span>Unassigned Workspace Assets ({unassigned.assigned_keys.length + unassigned.assigned_subscriptions.length})</span>
+            </h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Audit developer keys and SaaS subscriptions that have not been assigned to any team or individual.</p>
+          </div>
+        </div>
+
+        <div className="border border-border rounded-xl overflow-hidden bg-secondary/15 transition-all">
+          <div
+            onClick={() => setExpandUnassigned(prev => !prev)}
+            className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-secondary/45 transition-colors select-none"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center text-yellow-500">
+                <Shield className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <h4 className="text-xs font-extrabold text-foreground">Unassigned / Global Resources</h4>
+                <p className="text-[10px] text-muted-foreground mt-0.5">System-wide assets without user or team ownership</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 text-right">
+                <div className="hidden sm:block">
+                  <span className="text-[10px] font-bold text-foreground">
+                    {unassigned.assigned_keys.length} API Key{unassigned.assigned_keys.length !== 1 ? 's' : ''}
+                  </span>
+                  <span className="text-[9px] text-muted-foreground block font-mono">
+                    Spend: ${unassigned.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0).toFixed(2)}
+                  </span>
+                </div>
+                <div className="h-6 w-px bg-border hidden sm:block" />
+                <div>
+                  <span className="text-[10px] font-bold text-foreground">
+                    {unassigned.assigned_subscriptions.length} Subscription{unassigned.assigned_subscriptions.length !== 1 ? 's' : ''}
+                  </span>
+                  <span className="text-[9px] text-muted-foreground block font-mono">
+                    Cost: ${unassigned.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0).toFixed(2)}/mo
+                  </span>
+                </div>
+              </div>
+              <div className="text-muted-foreground">
+                {expandUnassigned ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </div>
+            </div>
+          </div>
+
+          {expandUnassigned && (
+            <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
+              {/* Left half: AI Keys */}
+              <div className="space-y-3">
+                <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <Key className="w-3.5 h-3.5 text-amber-500" />
+                  <span>AI Developer Keys ({unassigned.assigned_keys.length})</span>
+                </h5>
+
+                {unassigned.assigned_keys.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground italic py-2">No unassigned developer keys.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {unassigned.assigned_keys.map(k => (
+                      <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-foreground">{k.key_label}</span>
+                          <span className="text-[9px] bg-secondary px-1.5 py-0.5 rounded text-muted-foreground font-mono">
+                            {k.proxy_route_label}
+                          </span>
+                        </div>
+                        <code className="text-emerald-400 font-mono text-[11px] select-all bg-secondary/40 px-2 py-0.5 rounded block truncate">
+                          {k.virtual_key}
+                        </code>
+                        <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1 border-t border-border/40 font-mono">
+                          <span className="flex items-center gap-1">
+                            <Activity className="w-3 h-3 text-primary" /> {k.request_count} reqs
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <DollarSign className="w-3 h-3 text-amber-500" /> ${parseFloat(k.total_cost || 0).toFixed(4)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Right half: SaaS Subscriptions */}
+              <div className="space-y-3">
+                <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-primary" />
+                  <span>SaaS Subscriptions ({unassigned.assigned_subscriptions.length})</span>
+                </h5>
+
+                {unassigned.assigned_subscriptions.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground italic py-2">No unassigned SaaS subscriptions logged.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {unassigned.assigned_subscriptions.map(s => (
+                      <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5 text-left">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-foreground capitalize">{s.provider}</span>
+                          <span className="text-xs font-extrabold text-primary font-mono">
+                            ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
+                          </span>
+                        </div>
+                        {s.description && (
+                          <p className="text-[11px] text-muted-foreground italic leading-relaxed">{s.description}</p>
+                        )}
+                        <div className="text-[9px] text-muted-foreground font-mono">
+                          Logged: {new Date(s.date_bucket).toLocaleDateString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { X, Plus } from "lucide-react";
 import { SUBSCRIPTION_TOOLS } from "./subscriptionTools";
 import "./connect-service.css";

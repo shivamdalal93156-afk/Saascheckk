@@ -1081,9 +1081,49 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
       };
     });
 
+    // 5. Fetch Unassigned Keys and Subscriptions
+    const unassignedKeysRes = await query(
+      `SELECT dk.id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+       FROM developer_keys dk
+       LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
+       WHERE dk.org_id = $1 AND dk.user_id IS NULL AND dk.team_id IS NULL
+       ORDER BY dk.created_at DESC`,
+      [org_id]
+    );
+    const unassignedKeys = unassignedKeysRes.rows.map(k => {
+      let maskedKey = 'sk-sc-dev-xxxx...';
+      if (k.api_key && k.api_key.length > 15) {
+        maskedKey = k.api_key.slice(0, 14) + 'xxxx...' + k.api_key.slice(-4);
+      }
+      const metrics = metricsMap[k.id] || { total_cost: 0, request_count: 0 };
+      return {
+        id: k.id,
+        key_label: k.key_label || 'Unassigned Key',
+        virtual_key: maskedKey,
+        proxy_route_label: k.proxy_route_label || 'Default Gateway',
+        created_at: k.created_at,
+        total_cost: metrics.total_cost,
+        request_count: metrics.request_count
+      };
+    });
+
+    const unassignedSubs = manualRes.rows
+      .filter(m => m.user_id === null && m.team_id === null)
+      .map(m => ({
+        id: m.id,
+        provider: m.provider,
+        cost_usd: Number(m.cost_usd || 0),
+        description: m.description,
+        date_bucket: m.date_bucket
+      }));
+
     return res.json({
       members,
-      teams
+      teams,
+      unassigned: {
+        assigned_keys: unassignedKeys,
+        assigned_subscriptions: unassignedSubs
+      }
     });
   } catch (err) {
     console.error('Error fetching member assignments:', err.message);

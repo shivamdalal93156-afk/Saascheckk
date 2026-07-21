@@ -11,7 +11,7 @@ router.get('/infra-usage', requireAuth, requireAdmin, async (req, res) => {
   try {
     const dbRes = await query(
       `SELECT 
-         id, org_id, integration_id, provider, service_name, resource_id, 
+         id, org_id, integration_id, provider, resource_or_sku as service_name, 
          date_bucket::text, quantity, unit, cost_usd, raw_response_json, fetched_at
        FROM infra_usage
        WHERE org_id = $1

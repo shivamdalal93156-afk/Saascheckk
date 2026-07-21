@@ -48,7 +48,7 @@ router.get('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const dbRes = await query(
-      `SELECT id, org_id, provider, date_bucket::text, cost_usd, quantity, unit, description, created_at, updated_at 
+      `SELECT id, org_id, provider, date_bucket::text, cost_usd, quantity, unit, description, created_at 
        FROM manual_spend 
        WHERE org_id = $1 
        ORDER BY date_bucket DESC`,

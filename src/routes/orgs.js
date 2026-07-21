@@ -155,8 +155,8 @@ router.get('/alerts/notifications', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/members/assignments - Fetch all people and teams for assignment dropdown
-router.get('/members/assignments', requireAuth, async (req, res) => {
+// GET /api/members/assignee-options - Fetch all people and teams for assignment dropdown
+router.get('/members/assignee-options', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
   try {
     // 1. Fetch people (users) in this organization from team_members
@@ -180,7 +180,7 @@ router.get('/members/assignments', requireAuth, async (req, res) => {
       teams: teamsRes.rows
     });
   } catch (err) {
-    console.error('Error fetching assignments details:', err.message);
+    console.error('Error fetching assignee-options details:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

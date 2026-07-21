@@ -76,7 +76,7 @@ export default function IntegrationsTab({ token }) {
   useEffect(() => {
     async function loadAssignments() {
       try {
-        const res = await fetch('/api/members/assignments', {
+        const res = await fetch('/api/members/assignee-options', {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         if (res.ok) {

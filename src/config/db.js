@@ -18,4 +18,9 @@ export const pool = new Pool({
   }
 });
 
+// Handle idle pooler connection resets gracefully without crashing process
+pool.on('error', (err) => {
+  console.error('[DB Pool Idle Connection Error]:', err.message);
+});
+
 export const query = (text, params) => pool.query(text, params);

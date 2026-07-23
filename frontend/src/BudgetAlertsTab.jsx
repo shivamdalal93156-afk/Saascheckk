@@ -27,7 +27,9 @@ function formatUsdPrecise(n) {
 export default function BudgetAlertsTab({ token }) {
   const [loops, setLoops] = useState([]);
   const [budgetThreshold, setBudgetThreshold] = useState('0.00');
+  const [enforcementMode, setEnforcementMode] = useState('alert_only');
   const [inputBudget, setInputBudget] = useState('');
+  const [inputEnforcementMode, setInputEnforcementMode] = useState('alert_only');
   const [currentSpend, setCurrentSpend] = useState(0);
   const [expandedLoopId, setExpandedLoopId] = useState(null);
 
@@ -58,8 +60,11 @@ export default function BudgetAlertsTab({ token }) {
       setLoops(loopsData);
 
       const threshold = budgetData.budget_threshold_usd || '0.00';
+      const mode = budgetData.enforcement_mode || 'alert_only';
       setBudgetThreshold(threshold);
       setInputBudget(parseFloat(threshold).toString());
+      setEnforcementMode(mode);
+      setInputEnforcementMode(mode);
       setCurrentSpend(rollupData.total_spend || 0);
     } catch (err) {
       setError(err.message);
@@ -90,7 +95,10 @@ export default function BudgetAlertsTab({ token }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ budget_threshold_usd: parseFloat(inputBudget) })
+        body: JSON.stringify({ 
+          budget_threshold_usd: parseFloat(inputBudget),
+          enforcement_mode: inputEnforcementMode
+        })
       });
 
       if (!res.ok) {
@@ -100,6 +108,7 @@ export default function BudgetAlertsTab({ token }) {
 
       const data = await res.json();
       setBudgetThreshold(data.budget_threshold_usd);
+      setEnforcementMode(data.enforcement_mode);
       setSuccessMsg('Budget threshold saved successfully.');
       setTimeout(() => setSuccessMsg(''), 3000);
     } catch (err) {
@@ -159,14 +168,19 @@ export default function BudgetAlertsTab({ token }) {
           <div className="flex items-center gap-3">
             <AlertOctagon className="w-6 h-6 text-rose-500 flex-shrink-0" />
             <div>
-              <h4 className="font-bold text-sm">Workspace Budget Threshold Exceeded</h4>
+              <h4 className="font-bold text-sm">
+                {enforcementMode === 'block' ? 'Workspace Budget Exceeded - Traffic Blocked' : 'Workspace Budget Threshold Exceeded'}
+              </h4>
               <p className="text-xs text-rose-300 mt-0.5">
-                Current organization spend ({formatUsd(currentSpend)}) has exceeded your set budget threshold ({formatUsd(thresholdVal)}).
+                {enforcementMode === 'block' 
+                  ? `Spent ${formatUsd(currentSpend)} / ${formatUsd(thresholdVal)}. Upstream API traffic is currently BLOCKED.`
+                  : `Spent ${formatUsd(currentSpend)} / ${formatUsd(thresholdVal)}. Mode is Alert Only.`
+                }
               </p>
             </div>
           </div>
-          <span className="px-3 py-1 rounded-full bg-rose-500 text-white font-black text-xs uppercase">
-            Alert Active
+          <span className={`px-3 py-1 rounded-full text-white font-black text-xs uppercase ${enforcementMode === 'block' ? 'bg-rose-600' : 'bg-amber-600'}`}>
+            {enforcementMode === 'block' ? 'Blocked' : 'Alerting'}
           </span>
         </div>
       )}
@@ -233,8 +247,8 @@ export default function BudgetAlertsTab({ token }) {
             </div>
 
             {/* Threshold Edit Form */}
-            <form onSubmit={handleSaveBudget} className="flex items-center gap-3 pt-2">
-              <div className="relative flex-1">
+            <form onSubmit={handleSaveBudget} className="flex flex-col md:flex-row items-center gap-3 pt-2">
+              <div className="relative flex-1 w-full">
                 <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
                 <input
                   type="number"
@@ -246,13 +260,23 @@ export default function BudgetAlertsTab({ token }) {
                   className="w-full h-9 pl-9 pr-4 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary font-mono"
                 />
               </div>
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <select
+                  value={inputEnforcementMode}
+                  onChange={(e) => setInputEnforcementMode(e.target.value)}
+                  className="h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary w-full md:w-[150px]"
+                >
+                  <option value="alert_only">Alert Only</option>
+                  <option value="block">Block Traffic</option>
+                </select>
+              </div>
               <button
                 type="submit"
                 disabled={savingBudget}
-                className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
+                className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50 w-full md:w-auto"
               >
                 {savingBudget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>{savingBudget ? 'Saving...' : 'Save Limit'}</span>
+                <span>{savingBudget ? 'Saving...' : 'Save Settings'}</span>
               </button>
             </form>
           </div>

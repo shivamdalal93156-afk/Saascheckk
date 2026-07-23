@@ -109,7 +109,7 @@ async function main() {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        developer_name: 'Mock Developer Key',
+        user_id: signupData.userId,
         proxy_route_id: proxyRouteId
       })
     });
@@ -179,6 +179,80 @@ async function main() {
     const mismatchData = await mismatchRes.json();
     assert('VALID-2', 'Error message indicates compatibility mode mismatch', 
       mismatchData.error && mismatchData.error.includes('Key compatibility mode is openai-compatible, but route is anthropic-compatible'));
+
+    // 7. Verify Budget Block Enforcement
+    console.log('\nStep 6: Testing budget block enforcement...');
+
+    // Insert mock manual spend of $10.00 to exceed budget threshold reliably
+    console.log('Inserting mock manual spend of $10.00...');
+    await pool.query(
+      `INSERT INTO manual_spend (org_id, provider, date_bucket, cost_usd, quantity, unit, description)
+       VALUES ($1, 'mock-provider', CURRENT_DATE, 10.00, 1, 'month', 'E2E spend exceeding')`,
+      [orgId]
+    );
+    
+    // Set budget threshold to $1.00 and enforcement_mode to 'block'
+    console.log('Setting budget threshold to $1.00 and enforcement_mode to "block"...');
+    const updateBudgetBlockRes = await fetch(`${proxyUrl}/api/org-settings/budget-threshold`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        budget_threshold_usd: 1.00,
+        enforcement_mode: 'block'
+      })
+    });
+    assert('BUDGET-SET-1', 'Save budget block settings returns 200', updateBudgetBlockRes.status === 200);
+
+    // Send a request and verify it is BLOCKED (429)
+    console.log('Sending proxy request while spend exceeds threshold in "block" mode...');
+    const blockedProxyCallRes = await fetch(`${proxyUrl}/api/proxy/openai-compatible/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${virtualDevKey}`,
+        'x-project-name': 'E2E-Proxy-Test-Project'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        messages: [{ role: 'user', content: 'Should be blocked!' }]
+      })
+    });
+
+    assert('BUDGET-BLOCK-1', 'Request is BLOCKED with 429 Too Many Requests', blockedProxyCallRes.status === 429);
+    const blockedData = await blockedProxyCallRes.json();
+    assert('BUDGET-BLOCK-2', 'Block error message is clear', blockedData.error && blockedData.error.includes('Budget threshold exceeded'));
+
+    // Now, change enforcement_mode to 'alert_only'
+    console.log('Changing enforcement_mode to "alert_only"...');
+    const updateBudgetAlertRes = await fetch(`${proxyUrl}/api/org-settings/budget-threshold`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        budget_threshold_usd: 1.00,
+        enforcement_mode: 'alert_only'
+      })
+    });
+    assert('BUDGET-SET-2', 'Save budget alert settings returns 200', updateBudgetAlertRes.status === 200);
+
+    // Send a request and verify it PASSES (200)
+    console.log('Sending proxy request while spend exceeds threshold in "alert_only" mode...');
+    const alertProxyCallRes = await fetch(`${proxyUrl}/api/proxy/openai-compatible/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${virtualDevKey}`,
+        'x-project-name': 'E2E-Proxy-Test-Project'
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o',
+        messages: [{ role: 'user', content: 'Should pass with alert!' }]
+      })
+    });
+
+    assert('BUDGET-ALERT-1', 'Request is PASSED with 200 OK', alertProxyCallRes.status === 200);
+    const alertData = await alertProxyCallRes.json();
+    assert('BUDGET-ALERT-2', 'Response content matches mock upstream message', 
+      alertData.choices[0].message.content.includes('mock upstream server'));
 
   } catch (err) {
     console.error('Proxy E2E Verification failed:', err.message);

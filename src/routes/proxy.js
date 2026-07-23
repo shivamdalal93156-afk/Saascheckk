@@ -54,7 +54,9 @@ export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens 
   }
 
   // Calculate uncached base prompt tokens
-  const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
+  // Anthropic's input_tokens response field already excludes cached tokens, while OpenAI includes them.
+  const isAnthropic = prov === 'anthropic';
+  const uncachedInput = isAnthropic ? inputTokens : Math.max(0, inputTokens - cacheReadTokens);
 
   const cost = (uncachedInput * inputRate) + 
                (cacheReadTokens * cacheReadRate) + 
@@ -560,7 +562,7 @@ router.patch('/loop-resolutions/:id', requireAuth, requireAdmin, async (req, res
 router.get('/org-settings/budget-threshold', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   try {
-    const orgRes = await query('SELECT budget_threshold_usd::numeric as budget_threshold_usd FROM organizations WHERE id = $1', [org_id]);
+    const orgRes = await query('SELECT budget_threshold_usd::numeric as budget_threshold_usd, enforcement_mode FROM organizations WHERE id = $1', [org_id]);
     if (orgRes.rows.length === 0) {
       return res.status(404).json({ error: 'Organization not found.' });
     }
@@ -574,16 +576,23 @@ router.get('/org-settings/budget-threshold', requireAuth, requireAdmin, async (r
 // POST /api/org-settings/budget-threshold - Update budget threshold (Admin Only)
 router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
-  const { budget_threshold_usd } = req.body;
+  const { budget_threshold_usd, enforcement_mode } = req.body;
 
   if (budget_threshold_usd === undefined || isNaN(parseFloat(budget_threshold_usd))) {
     return res.status(400).json({ error: 'budget_threshold_usd is required and must be a number.' });
   }
+  if (enforcement_mode !== undefined && !['alert_only', 'block'].includes(enforcement_mode)) {
+    return res.status(400).json({ error: 'enforcement_mode must be either "alert_only" or "block".' });
+  }
 
   try {
     const updateRes = await query(
-      `UPDATE organizations SET budget_threshold_usd = $1 WHERE id = $2 RETURNING id, budget_threshold_usd::numeric as budget_threshold_usd`,
-      [parseFloat(budget_threshold_usd), org_id]
+      `UPDATE organizations 
+       SET budget_threshold_usd = $1, 
+           enforcement_mode = COALESCE($2, enforcement_mode) 
+       WHERE id = $3 
+       RETURNING id, budget_threshold_usd::numeric as budget_threshold_usd, enforcement_mode`,
+      [parseFloat(budget_threshold_usd), enforcement_mode, org_id]
     );
 
     if (updateRes.rows.length === 0) {
@@ -1433,6 +1442,519 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Error fetching developer suggestions:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// Out-of-band logger function (strict fail-open)
+export async function logRequestAsync({
+  orgId,
+  developerKeyId,
+  sessionId,
+  provider,
+  model,
+  promptText,
+  completionText,
+  usage,
+  projectName
+}) {
+  try {
+    const inputTokens = usage 
+      ? (usage.input_tokens || usage.prompt_tokens || 0) 
+      : 0;
+    const outputTokens = usage 
+      ? (usage.output_tokens || usage.completion_tokens || 0) 
+      : 0;
+    const cacheReadTokens = usage
+      ? (usage.cache_read_input_tokens || usage.prompt_tokens_details?.cached_tokens || 0)
+      : 0;
+    const cacheCreationTokens = usage
+      ? (usage.cache_creation_input_tokens || 0)
+      : 0;
+    const costUsd = calculateCost(model, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, provider);
+
+    await query(
+      `INSERT INTO prompt_logs (
+        org_id, developer_key_id, session_id, provider, model, 
+        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider,
+        model,
+        promptText,
+        completionText,
+        Number(inputTokens),
+        Number(outputTokens),
+        costUsd,
+        projectName,
+        true
+      ]
+    );
+
+    // 1. Fetch recent prompts in the active session to perform loop detection
+    const sessionLogs = await query(
+      `SELECT id, prompt_text, created_at 
+       FROM prompt_logs 
+       WHERE session_id = $1 
+       ORDER BY created_at ASC`,
+      [sessionId]
+    );
+
+    // Import dynamically to avoid circular dependencies
+    const { detectLoop } = await import('../services/loopDetector.js');
+    const detection = await detectLoop(sessionLogs.rows, orgId);
+
+    if (detection.isLoop) {
+      // Check if loop has already been flagged for this session
+      const existingRes = await query(
+        `SELECT id FROM loop_resolutions WHERE org_id = $1 AND session_id = $2`,
+        [orgId, sessionId]
+      );
+
+      if (existingRes.rows.length === 0) {
+        // Calculate loop token counts and wasted cost
+        const promptIds = detection.loopPrompts.map(p => p.id);
+        const statsRes = await query(
+          `SELECT SUM(input_tokens + output_tokens) as total_tokens, SUM(cost_usd) as total_cost 
+           FROM prompt_logs 
+           WHERE id = ANY($1)`,
+          [promptIds]
+        );
+        const totalWastedTokens = statsRes.rows[0]?.total_tokens || 0;
+        const totalWastedCost = statsRes.rows[0]?.total_cost || 0.0;
+
+        const loopDetails = {
+          prompt_ids: promptIds,
+          jaccard_scores: detection.jaccardScores,
+          flagged_at: new Date().toISOString()
+        };
+
+        // Insert pending resolution record
+        await query(
+          `INSERT INTO loop_resolutions (
+            org_id, session_id, developer_key_id, project_name, 
+            loop_details, estimated_tokens_saved, estimated_cost_saved, status
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+          ON CONFLICT (org_id, session_id) DO NOTHING`,
+          [
+            orgId,
+            sessionId,
+            developerKeyId,
+            projectName,
+            JSON.stringify(loopDetails),
+            Number(totalWastedTokens),
+            Number(totalWastedCost)
+          ]
+        );
+
+        // Async trigger suggestion generation out-of-band
+        const { generateLoopResolution } = await import('../services/suggestionGenerator.js');
+        generateLoopResolution(
+          orgId,
+          sessionId,
+          developerKeyId,
+          projectName,
+          provider,
+          detection.loopPrompts
+        ).catch(e => console.error('[Loop Resolution Trigger Error]:', e.message));
+      }
+    }
+  } catch (err) {
+    // Fail-open: Catch and log database errors to stderr without breaking the gateway flow
+    console.error('[SaaSCheck Proxy Logging Error] Fail-open catch:', err.message);
+  }
+}
+
+// Extract prompt text in a standardized conversational JSON string
+function formatPromptText(body) {
+  if (body && body.messages) {
+    return JSON.stringify(body.messages);
+  }
+  return '';
+}
+
+// Helper to determine session id (30-min window)
+async function getOrCreateSession(developerKeyId, projectName) {
+  try {
+    const res = await query(
+      `SELECT session_id, created_at FROM prompt_logs 
+       WHERE developer_key_id = $1 AND project_name = $2 
+       ORDER BY created_at DESC LIMIT 1`,
+      [developerKeyId, projectName]
+    );
+
+    if (res.rows.length > 0) {
+      const lastCreatedAt = new Date(res.rows[0].created_at).getTime();
+      const diffMs = Date.now() - lastCreatedAt;
+      if (diffMs < 30 * 60 * 1000) {
+        return res.rows[0].session_id;
+      }
+    }
+  } catch (err) {
+    console.error('[SaaSCheck Proxy Session Resolution Error] Fail-open fallback:', err.message);
+  }
+  return crypto.randomUUID();
+}
+
+// Helper to check budget blockage
+export async function isBudgetExceededAndBlocked(orgId) {
+  try {
+    const orgRes = await query(
+      'SELECT budget_threshold_usd::numeric, enforcement_mode FROM organizations WHERE id = $1',
+      [orgId]
+    );
+    if (orgRes.rows.length === 0) {
+      console.log(`[Budget Debug] Org ${orgId} not found in DB`);
+      return false;
+    }
+
+    const { budget_threshold_usd: threshold, enforcement_mode: mode } = orgRes.rows[0];
+    const thresholdVal = parseFloat(threshold || 0);
+    console.log(`[Budget Debug] Org: ${orgId}, Mode: ${mode}, Threshold: ${thresholdVal}`);
+
+    if (mode === 'block' && thresholdVal > 0) {
+      // Calculate current spend
+      const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [orgId]);
+      const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [orgId]);
+      const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [orgId]);
+
+      const plane1 = Number(infraRes.rows[0].plane1_spend);
+      const manual = Number(manualRes.rows[0].manual_spend);
+      const plane2 = Number(proxyRes.rows[0].plane2_spend);
+      const totalSpend = plane1 + manual + plane2;
+
+      console.log(`[Budget Debug] Spend Breakdown -> Plane1: ${plane1}, Manual: ${manual}, Plane2: ${plane2}, Total: ${totalSpend}`);
+
+      if (totalSpend > thresholdVal) {
+        console.log(`[Budget Debug] Budget EXCEEDED and BLOCKED! Total: ${totalSpend} > Threshold: ${thresholdVal}`);
+        return true;
+      } else {
+        console.log(`[Budget Debug] Spend is within budget. Total: ${totalSpend} <= Threshold: ${thresholdVal}`);
+      }
+    }
+  } catch (err) {
+    console.error('[Budget Check Error]:', err.message);
+  }
+  return false;
+}
+
+// 1. OpenAI-Compatible Proxy Endpoint
+router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  let virtualKey = '';
+  if (authHeader.startsWith('Bearer ')) {
+    virtualKey = authHeader.slice(7).trim();
+  }
+  if (!virtualKey) {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid Authorization header' });
+  }
+
+  try {
+    const devKeyRes = await query(
+      `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+       FROM developer_keys dk 
+       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
+       WHERE dk.api_key = $1`,
+      [virtualKey]
+    );
+    if (devKeyRes.rows.length === 0) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
+    }
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
+
+    // Validate compatibility mode
+    if (compatibilityMode !== 'openai-compatible') {
+      return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is openai-compatible.` });
+    }
+
+    // Check budget limit block
+    const isBlocked = await isBudgetExceededAndBlocked(orgId);
+    if (isBlocked) {
+      return res.status(429).json({ error: 'Budget threshold exceeded — contact your admin' });
+    }
+
+    const realApiKey = decrypt(encryptedUpstreamApiKey);
+    const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
+    const sessionId = await getOrCreateSession(developerKeyId, projectName);
+
+    const model = req.body.model || 'unknown-model';
+    const promptText = formatPromptText(req.body);
+
+    const trailingPath = req.params[0] || '';
+    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
+    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
+    const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    const upstreamUrl = `${base}${cleanPath}${queryString}`;
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${realApiKey}`
+    };
+
+    console.log(`[Proxy] Forwarding OpenAI-compatible request to ${upstreamUrl} for org ${orgId}...`);
+    const upstreamResponse = await fetch(upstreamUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(req.body)
+    });
+
+    if (!upstreamResponse.ok) {
+      const errorText = await upstreamResponse.text();
+      return res.status(upstreamResponse.status)
+        .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
+        .send(errorText);
+    }
+
+    if (req.body.stream) {
+      res.writeHead(upstreamResponse.status, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      });
+
+      const reader = upstreamResponse.body.getReader();
+      const decoder = new TextDecoder();
+      let fullCompletionText = '';
+      let aggregatedUsage = null;
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          res.write(value);
+
+          try {
+            const chunkStr = decoder.decode(value, { stream: true });
+            const lines = chunkStr.split('\n');
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (trimmed.startsWith('data: ')) {
+                const dataStr = trimmed.slice(6);
+                if (dataStr === '[DONE]') continue;
+                try {
+                  const parsed = JSON.parse(dataStr);
+                  if (parsed.choices?.[0]?.delta?.content) {
+                    fullCompletionText += parsed.choices[0].delta.content;
+                  }
+                  if (parsed.usage) {
+                    aggregatedUsage = parsed.usage;
+                  }
+                } catch (e) {
+                  // Ignore parser issues on partial event chunks
+                }
+              }
+            }
+          } catch (err) {
+            // Fail-open response parsing error
+          }
+        }
+      } finally {
+        res.end();
+      }
+
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'openai',
+        model,
+        promptText,
+        completionText: fullCompletionText,
+        usage: aggregatedUsage,
+        projectName
+      });
+
+    } else {
+      const responseData = await upstreamResponse.json();
+      res.status(upstreamResponse.status).json(responseData);
+
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'openai',
+        model,
+        promptText,
+        completionText: responseData.choices?.[0]?.message?.content || '',
+        usage: responseData.usage || null,
+        projectName
+      });
+    }
+
+  } catch (err) {
+    console.error('[OpenAI Proxy Error]:', err.message, err.stack, err.cause);
+    return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
+  }
+});
+
+// 2. Anthropic-Compatible Proxy Endpoint
+router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const xApiKey = req.headers['x-api-key'] || '';
+  let virtualKey = '';
+  if (authHeader.startsWith('Bearer ')) {
+    virtualKey = authHeader.slice(7).trim();
+  } else if (xApiKey) {
+    virtualKey = xApiKey.trim();
+  }
+
+  if (!virtualKey) {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
+  }
+
+  try {
+    const devKeyRes = await query(
+      `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+       FROM developer_keys dk 
+       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
+       WHERE dk.api_key = $1`,
+      [virtualKey]
+    );
+    if (devKeyRes.rows.length === 0) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
+    }
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
+
+    // Validate compatibility mode
+    if (compatibilityMode !== 'anthropic-compatible') {
+      return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is anthropic-compatible.` });
+    }
+
+    // Check budget limit block
+    const isBlocked = await isBudgetExceededAndBlocked(orgId);
+    if (isBlocked) {
+      return res.status(429).json({ error: 'Budget threshold exceeded — contact your admin' });
+    }
+
+    const realApiKey = decrypt(encryptedUpstreamApiKey);
+    const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
+    const sessionId = await getOrCreateSession(developerKeyId, projectName);
+
+    const model = req.body.model || 'unknown-model';
+    const promptText = formatPromptText(req.body);
+
+    const trailingPath = req.params[0] || '';
+    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
+    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
+    const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    const upstreamUrl = `${base}${cleanPath}${queryString}`;
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-api-key': realApiKey,
+      'anthropic-version': req.headers['anthropic-version'] || '2023-06-01'
+    };
+
+    console.log(`[Proxy] Forwarding Anthropic-compatible request to ${upstreamUrl} for org ${orgId}...`);
+    const upstreamResponse = await fetch(upstreamUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(req.body)
+    });
+
+    if (!upstreamResponse.ok) {
+      const errorText = await upstreamResponse.text();
+      return res.status(upstreamResponse.status)
+        .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
+        .send(errorText);
+    }
+
+    if (req.body.stream) {
+      res.writeHead(upstreamResponse.status, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      });
+
+      const reader = upstreamResponse.body.getReader();
+      const decoder = new TextDecoder();
+      let fullCompletionText = '';
+      let aggregatedUsage = null;
+
+      try {
+        let currentEvent = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          res.write(value);
+
+          try {
+            const chunkStr = decoder.decode(value, { stream: true });
+            const lines = chunkStr.split('\n');
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (trimmed.startsWith('event: ')) {
+                currentEvent = trimmed.slice(7);
+              } else if (trimmed.startsWith('data: ')) {
+                const dataStr = trimmed.slice(6);
+                try {
+                  const parsed = JSON.parse(dataStr);
+                  if (currentEvent === 'content_block_delta' && parsed.delta?.text) {
+                    fullCompletionText += parsed.delta.text;
+                  }
+                  if (parsed.message?.usage) {
+                    aggregatedUsage = parsed.message.usage;
+                  }
+                  if (parsed.usage) {
+                    aggregatedUsage = { ...aggregatedUsage, ...parsed.usage };
+                  }
+                } catch (e) {
+                  // Ignore JSON parse errors on fragments
+                }
+              }
+            }
+          } catch (err) {
+            // Fail-open response parsing error
+          }
+        }
+      } finally {
+        res.end();
+      }
+
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'anthropic',
+        model,
+        promptText,
+        completionText: fullCompletionText,
+        usage: aggregatedUsage,
+        projectName
+      });
+
+    } else {
+      const responseData = await upstreamResponse.json();
+      res.status(upstreamResponse.status).json(responseData);
+
+      let textContent = '';
+      if (responseData.content && Array.isArray(responseData.content)) {
+        textContent = responseData.content
+          .filter(c => c.type === 'text')
+          .map(c => c.text)
+          .join('');
+      }
+
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'anthropic',
+        model,
+        promptText,
+        completionText: textContent,
+        usage: responseData.usage || null,
+        projectName
+      });
+    }
+
+  } catch (err) {
+    console.error('[Anthropic Proxy Error]:', err.message);
+    return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
   }
 });
 

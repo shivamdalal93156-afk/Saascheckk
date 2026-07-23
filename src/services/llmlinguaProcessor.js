@@ -48,7 +48,7 @@ export async function compressPrompt(promptText, rate = 0.6) {
 export async function processUnscoredLogsBatch(batchSize = 20) {
   try {
     const unScoredRes = await pool.query(
-      `SELECT id, org_id, input_tokens, prompt_preview 
+      `SELECT id, org_id, input_tokens, prompt_text 
        FROM public.prompt_logs 
        WHERE llmlingua_processed = FALSE 
        LIMIT $1`,
@@ -63,7 +63,7 @@ export async function processUnscoredLogsBatch(batchSize = 20) {
     let skippedCount = 0;
 
     for (const row of unScoredRes.rows) {
-      const promptText = row.prompt_preview || '';
+      const promptText = row.prompt_text || '';
       const result = await compressPrompt(promptText);
 
       if (result) {

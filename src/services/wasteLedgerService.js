@@ -29,7 +29,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     // 1. SIGNAL 1: Loop Waste
     const loopRes = await query(
       `SELECT COALESCE(estimated_tokens_saved, 0) as loop_tokens, 
-              COALESCE(estimated_cost_saved, 0.0) as loop_cost 
+              COALESCE(estimated_cost_saved, 0.0) as loop_cost,
+              loop_details
        FROM public.loop_resolutions 
        WHERE org_id = $1 AND session_id = $2`,
       [orgId, sessionId]
@@ -110,8 +111,52 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       }
     }
 
-    const discardedOutputTokens = 0;
-    const discardedOutputUsd = 0.0;
+    // 3. SIGNAL 3: Discarded Output Waste
+    // Extract loop prompt IDs to enforce mutual exclusion (Signal 1 claims loop waste exclusively)
+    const loopPromptIds = new Set();
+    if (loopRes.rows.length > 0 && loopRes.rows[0].loop_details?.prompt_ids) {
+      const pIds = loopRes.rows[0].loop_details.prompt_ids;
+      if (Array.isArray(pIds)) {
+        pIds.forEach(id => loopPromptIds.add(id));
+      }
+    }
+
+    let discardedOutputTokens = 0;
+    let discardedOutputUsd = 0.0;
+
+    const { getEmbedding, calculateCosineSimilarity } = await import('./loopDetector.js');
+
+    for (let i = 1; i < logs.length; i++) {
+      const priorLog = logs[i - 1];
+      const currLog = logs[i];
+
+      // MUTUAL EXCLUSION RULE: Skip if either prompt in the pair is already claimed by Signal 1 (Loop Waste)
+      if (loopPromptIds.has(priorLog.id) || loopPromptIds.has(currLog.id)) {
+        continue;
+      }
+
+      const textA = extractLatestUserMessage(priorLog.prompt_text);
+      const textB = extractLatestUserMessage(currLog.prompt_text);
+
+      // Floor rule: Only evaluate substantive user prompts (>50 chars), ignoring short control words like "ok" / "yes"
+      if (textA.length > 50 && textB.length > 50) {
+        try {
+          const vecA = await getEmbedding(textA, orgId);
+          const vecB = await getEmbedding(textB, orgId);
+          const cosine = calculateCosineSimilarity(vecA, vecB);
+
+          if (cosine > 0.90) {
+            const rates = getModelRates(priorLog.model, priorLog.provider);
+            const priorOutput = parseInt(priorLog.output_tokens || 0, 10);
+            
+            discardedOutputTokens += priorOutput;
+            discardedOutputUsd += priorOutput * rates.outputRate;
+          }
+        } catch (err) {
+          console.warn(`[Waste Ledger Signal 3 Error] Cosine embeddings check failed:`, err.message);
+        }
+      }
+    }
 
     const unusedFileBloatTokens = 0;
     const unusedFileBloatUsd = 0.0;
@@ -181,34 +226,66 @@ function getModelRates(model, provider) {
   const prov = (provider || '').toLowerCase();
 
   let inputRate = 5 / 1000000;
+  let outputRate = 15 / 1000000;
   let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
   let cacheCreateRate = inputRate * 1.25; // Anthropic default 1.25x premium
 
   if (m.includes('haiku')) {
     inputRate = 1 / 1000000;
+    outputRate = 5 / 1000000;
     cacheReadRate = 0.10 / 1000000;
     cacheCreateRate = 1.25 / 1000000;
   } else if (m.includes('sonnet')) {
     inputRate = 3 / 1000000;
+    outputRate = 15 / 1000000;
     cacheReadRate = 0.30 / 1000000;
     cacheCreateRate = 3.75 / 1000000;
   } else if (m.includes('opus')) {
     inputRate = 15 / 1000000;
+    outputRate = 75 / 1000000;
     cacheReadRate = 1.50 / 1000000;
     cacheCreateRate = 18.75 / 1000000;
   } else if (m.includes('gpt-4o-mini')) {
     inputRate = 0.15 / 1000000;
+    outputRate = 0.60 / 1000000;
     cacheReadRate = inputRate * 0.5;
     cacheCreateRate = inputRate * 1.0;
   } else if (m.includes('gpt-4o')) {
     inputRate = 2.50 / 1000000;
+    outputRate = 10.00 / 1000000;
     cacheReadRate = inputRate * 0.5;
     cacheCreateRate = inputRate * 1.0;
   } else if (m.includes('o1-')) {
     inputRate = 15 / 1000000;
+    outputRate = 60 / 1000000;
     cacheReadRate = inputRate * 0.5;
     cacheCreateRate = inputRate * 1.0;
   }
 
-  return { inputRate, cacheReadRate, cacheCreateRate };
+  return { inputRate, cacheReadRate, cacheCreateRate, outputRate };
+}
+
+/**
+ * Extracts only the raw content of the latest user message from a prompt_text string or JSON array.
+ * Excludes system prompts, assistant history, and prior turn context to prevent score inflation.
+ */
+function extractLatestUserMessage(promptText) {
+  if (!promptText) return '';
+  try {
+    const messages = typeof promptText === 'string' ? JSON.parse(promptText) : promptText;
+    if (Array.isArray(messages)) {
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') {
+          const content = messages[i].content;
+          if (typeof content === 'string') return content.trim();
+          if (Array.isArray(content)) {
+            return content.filter(c => c.type === 'text').map(c => c.text).join(' ').trim();
+          }
+        }
+      }
+    }
+  } catch (e) {
+    return promptText.trim();
+  }
+  return promptText.trim();
 }

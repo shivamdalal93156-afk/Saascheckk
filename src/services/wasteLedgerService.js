@@ -114,6 +114,11 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         lcpLen++;
       }
 
+      // Ignore standard JSON boilerplate headers (<50 chars) to prevent accidental prefix matching
+      if (lcpLen < 50) {
+        lcpLen = 0;
+      }
+
       const currPromptLen = currPrompt.length;
       const prefixRatio = currPromptLen > 0 ? (lcpLen / currPromptLen) : 0;
       const currInputTokens = parseInt(currLog.input_tokens || 0, 10);

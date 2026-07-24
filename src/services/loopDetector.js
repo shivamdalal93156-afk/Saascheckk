@@ -49,10 +49,35 @@ export function calculateCosineSimilarity(vecA, vecB) {
   return dotProduct;
 }
 
+import crypto from 'crypto';
+
 /**
- * Retrieves embeddings for a text block using the org's OpenAI key or platform fallback
+ * Retrieves embeddings for a text block using the org's OpenAI key or platform fallback.
+ * Checks DB cache (prompt_embeddings table keyed by prompt_hash + model_version) first.
  */
-export async function getEmbedding(text, orgId) {
+export async function getEmbedding(text, orgId, modelVersion = 'text-embedding-3-small') {
+  if (!text) return [];
+
+  const promptHash = crypto.createHash('sha256').update(text.trim()).digest('hex');
+
+  // 1. Check DB Cache
+  try {
+    const cacheRes = await query(
+      `SELECT embedding FROM public.prompt_embeddings 
+       WHERE prompt_hash = $1 AND model_version = $2`,
+      [promptHash, modelVersion]
+    );
+
+    if (cacheRes.rows.length > 0) {
+      // Postgres jsonb column returns parsed object/array automatically or JSON string
+      const raw = cacheRes.rows[0].embedding;
+      return typeof raw === 'string' ? JSON.parse(raw) : raw;
+    }
+  } catch (cacheErr) {
+    console.warn('[Embeddings Cache Warning] Error reading embedding cache:', cacheErr.message);
+  }
+
+  // 2. Cache Miss: Fetch from OpenAI API
   let apiKey = process.env.OPENAI_API_KEY;
   
   if (orgId) {
@@ -90,7 +115,7 @@ export async function getEmbedding(text, orgId) {
       'Authorization': `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: 'text-embedding-3-small',
+      model: modelVersion,
       input: text
     })
   });
@@ -100,7 +125,21 @@ export async function getEmbedding(text, orgId) {
   }
 
   const data = await response.json();
-  return data.data[0].embedding;
+  const vector = data.data[0].embedding;
+
+  // 3. Write to DB Cache asynchronously
+  try {
+    await query(
+      `INSERT INTO public.prompt_embeddings (prompt_hash, model_version, embedding)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (prompt_hash, model_version) DO NOTHING`,
+      [promptHash, modelVersion, JSON.stringify(vector)]
+    );
+  } catch (insertErr) {
+    console.warn('[Embeddings Cache Warning] Error writing to embedding cache:', insertErr.message);
+  }
+
+  return vector;
 }
 
 /**

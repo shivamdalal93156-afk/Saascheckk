@@ -91,8 +91,8 @@ proxy_routes(
 
 ## 5. Suggestion Generator / Loop Resolution
 
-- Uses **one platform-owned key**: `SAASCHECK_ANALYSIS_API_KEY` (DeepSeek), paid by SaaSCheck as its own COGS — never the client's own key. This was a real bug that got caught and fixed (it was previously pulling the client's integration key).
-- No provider branching — always calls DeepSeek's chat completions endpoint, one model, one code path.
+- Uses **one platform-owned key**: `SAASCHECK_ANALYSIS_API_KEY` (config-driven `ANALYSIS_PROVIDER`, currently Gemini free-tier; DeepSeek supported as alternate), paid by SaaSCheck as its own COGS — never the client's own key.
+- Config-driven provider resolution — uses `ANALYSIS_PROVIDER` with clean fallback resolution.
 - **Fail-open, always**: if `SAASCHECK_ANALYSIS_API_KEY` is missing/unset, or the inference key for a provider is missing, flag the loop, log it, set status `failed_to_resolve` — never crash, never silently skip logging.
 - Defensive parsing required: strip ```` ```json ```` fences before parsing model output; on parse failure/timeout, leave loop flagged-without-suggestion rather than crashing (reuse whatever fence-stripping pattern proxy.js already has).
 

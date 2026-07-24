@@ -8,7 +8,7 @@ Build only what's in this doc, in order. Each section is self-contained. Don't r
 
 - **AI never produces a dollar amount or token count.** All money/token numbers = deterministic math over logged data. AI only classifies (fixed enum) or narrates (schema-constrained, evidence-grounded) already-computed facts.
 - **"Verified" requires raw output + a stated confidence level.** Every time you report something as working, state explicitly which of these three it was: (a) real upstream provider call, (b) mock server, (c) directly-seeded DB row with no request actually made. These are different confidence levels — never blur them together or just say "passed."
-- **Prompt-optimization AI calls — both the suggestion-crafting call AND the verification test-call — use the platform's own key (DeepSeek) only.** The client's inference key is never touched for either step.
+- **Prompt-optimization AI calls — both the suggestion-crafting call AND the verification test-call — use the platform's own key (config-driven ANALYSIS_PROVIDER, currently Gemini free-tier; DeepSeek supported as alternate) only.** The client's inference key is never touched for either step.
 - **Diagnostic only, never live-modifying.** Nothing in this spec ever intercepts, blocks, rewrites, or delays the actual request/response between the developer's tool and the AI provider, except the existing budget-enforcement block (already built, that's an intentional exception, not a precedent for anything else).
 
 ---
@@ -77,8 +77,8 @@ Replace the current single savings card with, in this order: Total/SaaS/API Spen
 ## 7. Prompt-optimization verification loop (batch/daily path only)
 
 1. Jaccard+embeddings confirm a loop (existing).
-2. Platform's own AI (DeepSeek) crafts a candidate "single better prompt."
-3. Test-apply that candidate using the platform's own key (DeepSeek — never the client's key), check if it produces an equivalent result to the session's actual eventual resolution, in one shot.
+2. Platform's own AI (platform analysis key via config-driven ANALYSIS_PROVIDER, currently Gemini free-tier; DeepSeek supported as alternate) crafts a candidate "single better prompt."
+3. Test-apply that candidate using the platform's own key (never the client's key), check if it produces an equivalent result to the session's actual eventual resolution, in one shot.
 4. Only show the developer a suggestion if verified working. Only possible for sessions that eventually resolved (need ground truth to compare against) — unresolved sessions get no verified suggestion.
 5. The separate real-time "I'm stuck" button is unaffected by this — stays unverified/directional, no gate, lower cost, as already built.
 

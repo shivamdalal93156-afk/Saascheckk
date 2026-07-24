@@ -194,44 +194,66 @@ export async function generateWeeklyDigestForOrg(orgId) {
 
   let rawClaims = [];
 
-  // DeepSeek / OpenAI API Call using Platform Key
-  const apiKey = process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY;
+  // Platform-Owned Key for AI Narrative Digest (SAASCHECK_ANALYSIS_API_KEY per §4.1)
+  const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY || process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY;
+  const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
 
-  if (apiKey) {
+  if (apiKey && apiKey !== 'sk-ds-mock-platform-key') {
     try {
-      const endpoint = process.env.DEEPSEEK_API_KEY 
-        ? 'https://api.deepseek.com/chat/completions'
-        : 'https://api.openai.com/v1/chat/completions';
-      const model = process.env.DEEPSEEK_API_KEY ? 'deepseek-chat' : 'gpt-4o-mini';
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            {
-              role: 'system',
-              content: `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
+      const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
 Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
-Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`
-            },
-            {
-              role: 'user',
-              content: JSON.stringify(evidencePacket)
-            }
-          ],
-          response_format: { type: 'json_object' }
-        })
-      });
+Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`;
 
-      if (response.ok) {
-        const json = await response.json();
-        let content = json.choices[0]?.message?.content || '{}';
-        // Strip markdown code fences if present (e.g. ```json ... ```)
+      let content = '';
+
+      if (provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: JSON.stringify(evidencePacket) }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+          })
+        });
+        if (response.ok) {
+          const json = await response.json();
+          content = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        } else {
+          console.warn(`[Weekly Digest AI] Gemini API returned status ${response.status}: ${await response.text()}`);
+        }
+      } else {
+        const endpoint = process.env.DEEPSEEK_API_KEY
+          ? 'https://api.deepseek.com/chat/completions'
+          : 'https://api.openai.com/v1/chat/completions';
+        const model = process.env.DEEPSEEK_API_KEY ? 'deepseek-chat' : 'gpt-4o-mini';
+
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: JSON.stringify(evidencePacket) }
+            ],
+            response_format: { type: 'json_object' }
+          })
+        });
+
+        if (response.ok) {
+          const json = await response.json();
+          content = json.choices?.[0]?.message?.content || '{}';
+        } else {
+          console.warn(`[Weekly Digest AI] LLM API returned status ${response.status}: ${await response.text()}`);
+        }
+      }
+
+      if (content && content.trim()) {
         content = content.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
         const parsed = JSON.parse(content);
         rawClaims = parsed.claims || [];

@@ -1,4 +1,5 @@
 import { processUnscoredLogsBatch } from './llmlinguaProcessor.js';
+import { processWasteLedgerBatch } from './wasteLedgerService.js';
 
 /**
  * Initializes and starts background job runners.
@@ -22,6 +23,22 @@ export function startBackgroundJobs() {
     }
   }
 
-  // Start the first run 5 seconds after server startup
+  // 2. Waste Ledger Batch Recomputation Job
+  async function runWasteLedgerJob() {
+    try {
+      console.log('[Background Job] Running Waste Ledger batch recomputation...');
+      const result = await processWasteLedgerBatch();
+      console.log(`[Background Job] Waste Ledger batch finished. Recomputed sessions: ${result.processedSessions}`);
+    } catch (err) {
+      console.error('[Background Job] Waste Ledger job error:', err.message);
+    } finally {
+      // Default to 5 minutes (300000ms) in dev/testing, configurable to 1-2h in prod
+      const interval = parseInt(process.env.WASTE_LEDGER_JOB_INTERVAL_MS, 10) || 300000;
+      setTimeout(runWasteLedgerJob, interval);
+    }
+  }
+
+  // Start the first runs 5 and 10 seconds after server startup
   setTimeout(runLLMLinguaJob, 5000);
+  setTimeout(runWasteLedgerJob, 10000);
 }

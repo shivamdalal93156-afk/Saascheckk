@@ -1,6 +1,31 @@
 import { query } from '../config/db.js';
 
 /**
+ * Cron Job Task: Scans active sessions (created or updated in the last 7 days)
+ * and calls recomputeWasteLedgerForOrgSession() for each unique (org_id, session_id) pair.
+ */
+export async function processWasteLedgerBatch() {
+  try {
+    const activeSessionsRes = await query(
+      `SELECT DISTINCT org_id, session_id 
+       FROM public.prompt_logs 
+       WHERE created_at >= NOW() - INTERVAL '7 days'`
+    );
+
+    let recomputedCount = 0;
+    for (const row of activeSessionsRes.rows) {
+      await recomputeWasteLedgerForOrgSession(row.org_id, row.session_id);
+      recomputedCount++;
+    }
+
+    return { processedSessions: recomputedCount };
+  } catch (err) {
+    console.error('[Waste Ledger Batch Error]:', err.message);
+    throw err;
+  }
+}
+
+/**
  * Recomputes the entire waste ledger for a specific session of an organization.
  * OVERWRITE STRATEGY: Fully re-evaluates all records for this session and overwrites 
  * the corresponding row in waste_ledger to prevent double-counting.
@@ -30,7 +55,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     const loopRes = await query(
       `SELECT COALESCE(estimated_tokens_saved, 0) as loop_tokens, 
               COALESCE(estimated_cost_saved, 0.0) as loop_cost,
-              loop_details
+              loop_details,
+              status
        FROM public.loop_resolutions 
        WHERE org_id = $1 AND session_id = $2`,
       [orgId, sessionId]
@@ -41,7 +67,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     // 2. SIGNAL 2: Missed Cache Savings
     // Fetch all logs in the session ordered by time
     const logsRes = await query(
-      `SELECT id, provider, model, prompt_text, input_tokens, output_tokens, 
+      `SELECT id, provider, model, prompt_text, input_tokens, output_tokens, created_at,
               COALESCE(cache_read_tokens, 0)::bigint as cache_read_tokens, 
               COALESCE(cache_creation_tokens, 0)::bigint as cache_creation_tokens
        FROM public.prompt_logs 
@@ -167,7 +193,22 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     const potentialOptimizationTokens = 0;
     const potentialOptimizationUsd = 0.0;
 
-    const sessionTerminationFlagged = false;
+    // 5. SIGNAL 5: Session Termination Pattern (Abandonment detection)
+    // Check if session has an unresolved loop record (status = 'pending' or 'failed_to_resolve')
+    const hasUnresolvedLoop = loopRes.rows.length > 0 && 
+      ['pending', 'failed_to_resolve'].includes(loopRes.rows[0].status);
+
+    // Check if the last log in the session is >30 minutes old
+    let isInactiveFor30Min = false;
+    if (logs.length > 0) {
+      const rawTime = logs[logs.length - 1].created_at;
+      const lastLogTime = new Date(rawTime).getTime();
+      const now = Date.now();
+      isInactiveFor30Min = (now - lastLogTime) >= (30 * 60 * 1000);
+    }
+
+    // Flagged true ONLY if unresolved loop exists AND last message is >30 min old
+    const sessionTerminationFlagged = hasUnresolvedLoop && isInactiveFor30Min;
 
     // 2. Upsert into waste_ledger (Overwrite existing values)
     const upsertRes = await query(

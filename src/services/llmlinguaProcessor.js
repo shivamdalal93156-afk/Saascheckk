@@ -47,6 +47,11 @@ export async function compressPrompt(promptText, rate = 0.6) {
  */
 export async function processUnscoredLogsBatch(batchSize = 20) {
   try {
+    // TODO(§3 dependency): This currently scores ALL unscored rows, not sampled/flagged sessions per spec §5.
+    // Once the waste-ledger/flagging logic from §3 is implemented, this query must be narrowed to target only 
+    // flagged/sampled sessions to avoid unnecessary computation in production.
+    // Also, the background loop interval (LLMLINGUA_JOB_INTERVAL_MS) defaults to 5 minutes (300000ms) for dev/testing, 
+    // but should be configured to run nightly (e.g. 24h interval) in production.
     const unScoredRes = await pool.query(
       `SELECT id, org_id, input_tokens, prompt_text 
        FROM public.prompt_logs 

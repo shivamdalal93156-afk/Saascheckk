@@ -59,6 +59,11 @@ app.use((err, req, res, next) => {
 if (process.env.NODE_ENV !== 'test' || process.env.LISTEN_IN_TEST === 'true') {
   app.listen(PORT, () => {
     console.log(`[SaaSCheck Backend] Server is running on port ${PORT}`);
+    
+    // Start background jobs out of band
+    import('./services/backgroundJobs.js')
+      .then(({ startBackgroundJobs }) => startBackgroundJobs())
+      .catch((err) => console.error('Failed to start background jobs:', err));
   });
 }
 

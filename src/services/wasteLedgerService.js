@@ -51,25 +51,33 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
     const { developer_key_id: developerKeyId, project_name: projectName } = metaRes.rows[0];
 
-    // 1. SIGNAL 1: Loop Waste
+    // 1. SIGNAL 1: Loop Waste (Deterministic: sum real logged tokens/cost of every repeated turn in the loop)
     const loopRes = await query(
-      `SELECT COALESCE(estimated_tokens_saved, 0) as loop_tokens, 
-              COALESCE(estimated_cost_saved, 0.0) as loop_cost,
-              loop_details,
-              status
+      `SELECT loop_details, status
        FROM public.loop_resolutions 
        WHERE org_id = $1 AND session_id = $2`,
       [orgId, sessionId]
     );
-    const loopWasteTokens = loopRes.rows[0] ? parseInt(loopRes.rows[0].loop_tokens, 10) : 0;
-    const loopWasteUsd = loopRes.rows[0] ? parseFloat(loopRes.rows[0].loop_cost) : 0.0;
 
-    // Extract loop prompt IDs to enforce mutual exclusion (Signal 1 claims loop waste exclusively)
+    let loopWasteTokens = 0;
+    let loopWasteUsd = 0.0;
     const loopPromptIds = new Set();
-    if (loopRes.rows.length > 0 && loopRes.rows[0].loop_details?.prompt_ids) {
+
+    if (loopRes.rows.length > 0 && Array.isArray(loopRes.rows[0].loop_details?.prompt_ids)) {
       const pIds = loopRes.rows[0].loop_details.prompt_ids;
-      if (Array.isArray(pIds)) {
-        pIds.forEach(id => loopPromptIds.add(id));
+      pIds.forEach(id => loopPromptIds.add(id)); // full loop still excluded from other signals
+
+      if (pIds.length > 1) {
+        const repeatedIds = pIds.slice(1); // first attempt is not waste, everything after is
+        const repeatedLogsRes = await query(
+          `SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as tokens,
+                  COALESCE(SUM(cost_usd), 0.0)::numeric as cost
+           FROM public.prompt_logs
+           WHERE id = ANY($1::uuid[])`,
+          [repeatedIds]
+        );
+        loopWasteTokens = parseInt(repeatedLogsRes.rows[0].tokens, 10);
+        loopWasteUsd = parseFloat(repeatedLogsRes.rows[0].cost);
       }
     }
 

@@ -1334,7 +1334,7 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
         `SELECT id FROM developer_keys 
          WHERE id = $1 AND org_id = $3 AND (
            user_id = $2 OR 
-           team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $2)
+           team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $2 AND tm.team_id IS NOT NULL)
          )`,
         [developer_key_id.trim(), userId, orgId]
       );
@@ -1347,7 +1347,7 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
         `SELECT dk.id FROM developer_keys dk
          WHERE dk.org_id = $2 AND (
            dk.user_id = $1 OR 
-           dk.team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $1)
+           dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $1 AND tm.team_id IS NOT NULL)
          )`,
         [userId, orgId]
       );
@@ -1402,7 +1402,7 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
         `SELECT id FROM developer_keys 
          WHERE id = $1 AND org_id = $3 AND (
            user_id = $2 OR 
-           team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $2)
+           team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $2 AND tm.team_id IS NOT NULL)
          )`,
         [developer_key_id.trim(), userId, orgId]
       );
@@ -1415,7 +1415,7 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
         `SELECT dk.id FROM developer_keys dk
          WHERE dk.org_id = $2 AND (
            dk.user_id = $1 OR 
-           dk.team_id IN (SELECT t.id FROM teams t JOIN team_members tm ON t.org_id = tm.org_id WHERE tm.user_id = $1)
+           dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $1 AND tm.team_id IS NOT NULL)
          )`,
         [userId, orgId]
       );

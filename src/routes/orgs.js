@@ -2,8 +2,21 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
+import { getLatestWeeklyInsights } from '../services/weeklyDigestService.js';
 
 const router = express.Router();
+
+// GET /api/organization/weekly-insights - Fetch latest schema-grounded AI insights digest
+router.get('/organization/weekly-insights', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId;
+  try {
+    const insights = await getLatestWeeklyInsights(orgId);
+    return res.json(insights || { grounded_claims_json: [], total_waste_analyzed_usd: 0 });
+  } catch (err) {
+    console.error('Error fetching weekly insights:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
 
 // GET /api/organization/waste-summary - Fetch founder-facing 3-bucket waste summary
 router.get('/organization/waste-summary', requireAuth, async (req, res) => {

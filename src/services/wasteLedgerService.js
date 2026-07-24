@@ -322,7 +322,7 @@ function getModelRates(model, provider) {
  * Extracts only the raw content of the latest user message from a prompt_text string or JSON array.
  * Excludes system prompts, assistant history, and prior turn context to prevent score inflation.
  */
-function extractLatestUserMessage(promptText) {
+export function extractLatestUserMessage(promptText) {
   if (!promptText) return '';
   try {
     const messages = typeof promptText === 'string' ? JSON.parse(promptText) : promptText;

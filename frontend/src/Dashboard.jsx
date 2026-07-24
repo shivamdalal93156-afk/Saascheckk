@@ -29,6 +29,7 @@ export default function Dashboard({ token }) {
   const [rollup, setRollup] = useState(null);
   const [teamsSpend, setTeamsSpend] = useState([]);
   const [wasteSummary, setWasteSummary] = useState(null);
+  const [weeklyInsights, setWeeklyInsights] = useState(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [error, setError] = useState(null);
 
@@ -41,20 +42,23 @@ export default function Dashboard({ token }) {
       setError(null);
       try {
         const headers = { 'Authorization': `Bearer ${token}` };
-        const [rollupRes, teamsRes, wasteRes] = await Promise.all([
+        const [rollupRes, teamsRes, wasteRes, insightsRes] = await Promise.all([
           fetch('/api/dashboard/rollup', { headers }),
           fetch('/api/teams/spend-summary', { headers }),
-          fetch('/api/organization/waste-summary', { headers })
+          fetch('/api/organization/waste-summary', { headers }),
+          fetch('/api/organization/weekly-insights', { headers })
         ]);
 
         const rollupData = rollupRes.ok ? await rollupRes.json() : null;
         const teamsData = teamsRes.ok ? await teamsRes.json() : [];
         const wasteData = wasteRes.ok ? await wasteRes.json() : null;
+        const insightsData = insightsRes.ok ? await insightsRes.json() : null;
 
         if (!cancelled) {
           setRollup(rollupData);
           setTeamsSpend(teamsData);
           setWasteSummary(wasteData);
+          setWeeklyInsights(insightsData);
         }
       } catch (e) {
         if (!cancelled) setError('Could not pull live cost stats from backend.');
@@ -350,20 +354,52 @@ export default function Dashboard({ token }) {
         )}
       </div>
 
-      {/* WEEKLY INSIGHTS & AI DIGEST (STUBBED PLACEHOLDER) */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-3">
+      {/* WEEKLY INSIGHTS & AI DIGEST (SCHEMA-GROUNDED) */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-primary" />
             <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
-            Coming Soon
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-teal-200 flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-emerald-600" /> Non-LLM Grounded
+            </span>
+            {weeklyInsights?.week_start_date && (
+              <span className="text-xs text-muted-foreground font-mono">
+                Week of {weeklyInsights.week_start_date}
+              </span>
+            )}
+          </div>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Weekly schema-grounded AI narrative analysis summarizing top-flagged developer sessions and actionable cost optimization recommendations.
-        </p>
+
+        {(!weeklyInsights?.grounded_claims_json || weeklyInsights.grounded_claims_json.length === 0) ? (
+          <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
+            <p className="font-semibold text-foreground mb-1">No AI waste patterns flagged this week.</p>
+            <p className="text-muted-foreground">All logged sessions met grounding safety & efficiency thresholds.</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {weeklyInsights.grounded_claims_json.map((claim, idx) => (
+              <div key={idx} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-1.5 hover:bg-secondary/50 transition-colors">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                    {claim.category_enum}
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-600 font-mono flex items-center gap-1">
+                    ✓ {Math.round((claim.grounding_ratio || 1) * 100)}% Verbatim Grounded
+                  </span>
+                </div>
+                <p className="text-xs text-foreground font-medium leading-relaxed">
+                  {claim.claim}
+                </p>
+                <div className="text-[10px] text-muted-foreground font-mono">
+                  Cited Session(s): {Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : claim.evidence_row_ids}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
     </div>

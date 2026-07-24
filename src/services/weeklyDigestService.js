@@ -1,0 +1,294 @@
+import { query } from '../config/db.js';
+import { extractLatestUserMessage } from './wasteLedgerService.js';
+
+/**
+ * Redacts secrets, API keys, bearer tokens, and DB URIs from prompt snippets.
+ */
+export function redactSecrets(text) {
+  if (!text) return '';
+  return text
+    .replace(/sk-[a-zA-Z0-9_-]{20,}/g, '[REDACTED_API_KEY]')
+    .replace(/Bearer\s+[a-zA-Z0-9\._\-]+/g, 'Bearer [REDACTED_TOKEN]')
+    .replace(/(postgres|postgresql|mongodb|mysql):\/\/[^\s]+/g, '[REDACTED_DATABASE_URI]');
+}
+
+/**
+ * Builds the compact evidence packet for the top-N wasted sessions of an org over the last 7 days.
+ */
+export async function buildEvidencePacket(orgId, topN = 5) {
+  const ledgerRes = await query(
+    `SELECT 
+       session_id, project_name, loop_waste_usd, missed_cache_savings_usd,
+       discarded_output_usd, structural_overhead_usd, potential_optimization_usd,
+       unused_file_bloat_usd, session_termination_flagged,
+       (COALESCE(loop_waste_usd,0) + COALESCE(missed_cache_savings_usd,0) + COALESCE(discarded_output_usd,0) + COALESCE(unused_file_bloat_usd,0)) as waste_detected_usd,
+       last_computed_at
+     FROM public.waste_ledger
+     WHERE org_id = $1 AND last_computed_at >= NOW() - INTERVAL '7 days' 
+       AND (COALESCE(loop_waste_usd,0) + COALESCE(missed_cache_savings_usd,0) + COALESCE(discarded_output_usd,0) + COALESCE(unused_file_bloat_usd,0)) > 0
+     ORDER BY (COALESCE(loop_waste_usd,0) + COALESCE(missed_cache_savings_usd,0) + COALESCE(discarded_output_usd,0) + COALESCE(unused_file_bloat_usd,0)) DESC, last_computed_at DESC
+     LIMIT $2`,
+    [orgId, topN]
+  );
+
+  const sessions = [];
+
+  for (const ledgerRow of ledgerRes.rows) {
+    const sId = ledgerRow.session_id;
+
+    const logsRes = await query(
+      `SELECT id, prompt_text, input_tokens, output_tokens, created_at
+       FROM public.prompt_logs
+       WHERE org_id = $1 AND session_id = $2
+       ORDER BY created_at ASC`,
+      [orgId, sId]
+    );
+
+    const logs = logsRes.rows;
+    let selectedLogs = [];
+    if (logs.length > 0) {
+      if (logs.length <= 3) {
+        selectedLogs = logs;
+      } else {
+        const midIdx = Math.floor(logs.length / 2);
+        selectedLogs = [logs[0], logs[midIdx], logs[logs.length - 1]];
+      }
+    }
+
+    const sanitizedSnippets = selectedLogs.map(l => {
+      const rawUserMsg = extractLatestUserMessage(l.prompt_text);
+      const sanitized = redactSecrets(rawUserMsg);
+      const truncated = sanitized.length > 250 ? sanitized.slice(0, 250) + '...' : sanitized;
+      return {
+        prompt_log_id: l.id,
+        sanitized_snippet: truncated
+      };
+    });
+
+    sessions.push({
+      evidence_row_id: sId,
+      project_name: ledgerRow.project_name || 'default',
+      waste_signals: {
+        loop_waste_usd: parseFloat(ledgerRow.loop_waste_usd || 0),
+        missed_cache_savings_usd: parseFloat(ledgerRow.missed_cache_savings_usd || 0),
+        discarded_output_usd: parseFloat(ledgerRow.discarded_output_usd || 0),
+        structural_overhead_usd: parseFloat(ledgerRow.structural_overhead_usd || 0),
+        potential_optimization_usd: parseFloat(ledgerRow.potential_optimization_usd || 0),
+        unused_file_bloat_usd: parseFloat(ledgerRow.unused_file_bloat_usd || 0),
+        session_termination_flagged: Boolean(ledgerRow.session_termination_flagged),
+        total_waste_detected_usd: parseFloat(ledgerRow.waste_detected_usd || 0)
+      },
+      prompt_snippets: sanitizedSnippets
+    });
+  }
+
+  return {
+    orgId,
+    generatedAt: new Date().toISOString(),
+    sessions
+  };
+}
+
+/**
+ * 2-Pass Non-LLM Grounding & Category Accuracy Validator
+ */
+export function validateClaim(claimObj, evidencePacket) {
+  const citedIds = claimObj.evidence_row_ids || [];
+  if (!Array.isArray(citedIds) || citedIds.length === 0) {
+    return { isValid: false, reason: 'No evidence row IDs cited in claim' };
+  }
+
+  // Find cited session evidence rows in packet
+  const citedSessions = evidencePacket.sessions.filter(s => citedIds.includes(s.evidence_row_id));
+  if (citedSessions.length === 0) {
+    return { isValid: false, reason: 'Cited evidence_row_ids do not exist in evidence packet' };
+  }
+
+  // PASS 1: Category Signal Accuracy Check (Strictly Waste Signals Only)
+  const category = (claimObj.category_enum || '').toUpperCase();
+  let categorySignalFired = false;
+
+  for (const session of citedSessions) {
+    const s = session.waste_signals;
+    if (category === 'DEBUG_LOOP' && (s.loop_waste_usd > 0 || s.session_termination_flagged)) {
+      categorySignalFired = true;
+    } else if (category === 'CACHE_MISS' && s.missed_cache_savings_usd > 0) {
+      categorySignalFired = true;
+    } else if (category === 'DISCARDED_OUTPUT' && s.discarded_output_usd > 0) {
+      categorySignalFired = true;
+    } else if (category === 'OVER_PROMPTING' && s.potential_optimization_usd > 0) {
+      categorySignalFired = true;
+    } else if (category === 'IRRELEVANT_FILE_INCLUSION' && s.unused_file_bloat_usd > 0) {
+      // Strictly requires Signal 4 (unused_file_bloat_usd > 0). Since Signal 4 is parked (0), this always fails!
+      categorySignalFired = true;
+    }
+  }
+
+  if (!categorySignalFired) {
+    return { 
+      isValid: false, 
+      reason: `Category Accuracy Fail: Category '${category}' did not correspond to any positive waste signal in cited session(s)` 
+    };
+  }
+
+  // PASS 2: Content-Only Term Matching Check (Strictly Prompt Snippets)
+  // Excludes project_name, dollar values, category labels, and metadata to prevent trivial passes
+  const snippetCorpus = citedSessions
+    .flatMap(s => s.prompt_snippets.map(sn => sn.sanitized_snippet))
+    .join(' ')
+    .toLowerCase();
+
+  if (!snippetCorpus || snippetCorpus.trim().length === 0) {
+    return { isValid: false, reason: 'Snippet corpus is empty for cited sessions' };
+  }
+
+  const stopWords = new Set([
+    'the', 'that', 'with', 'from', 'have', 'this', 'using', 'would', 'should',
+    'could', 'because', 'which', 'about', 'session', 'waste', 'tokens', 'dollars',
+    'detected', 'savings', 'prompt', 'code', 'error', 'entered', 'unresolved',
+    'loop', 'issue', 'found', 'system', 'user', 'failed', 'status'
+  ]);
+
+  const claimTerms = (claimObj.claim || '')
+    .replace(/[^\w\s]/g, '')
+    .split(/\s+/)
+    .filter(w => w.length >= 4 && !stopWords.has(w.toLowerCase()));
+
+  if (claimTerms.length === 0) {
+    return { isValid: false, reason: 'No substantive terms found in claim' };
+  }
+
+  let matchedCount = 0;
+  for (const term of claimTerms) {
+    if (snippetCorpus.includes(term.toLowerCase())) {
+      matchedCount++;
+    }
+  }
+
+  const ratio = matchedCount / claimTerms.length;
+
+  if (ratio < 0.75) {
+    return {
+      isValid: false,
+      reason: `Content Grounding Fail: Only ${(ratio * 100).toFixed(1)}% of substantive claim terms found in cited prompt snippets (required 75%)`
+    };
+  }
+
+  return { isValid: true, ratio, reason: 'Grounded and category-verified' };
+}
+
+/**
+ * Generates schema-grounded AI weekly digest for an organization.
+ */
+export async function generateWeeklyDigestForOrg(orgId) {
+  const evidencePacket = await buildEvidencePacket(orgId, 5);
+
+  if (!evidencePacket.sessions || evidencePacket.sessions.length === 0) {
+    console.log(`[Weekly Digest] No wasted sessions found for org ${orgId}. Skipping digest generation.`);
+    return null;
+  }
+
+  const totalWasteAnalyzed = evidencePacket.sessions.reduce(
+    (sum, s) => sum + s.waste_signals.total_waste_detected_usd, 0
+  );
+
+  let rawClaims = [];
+
+  // DeepSeek / OpenAI API Call using Platform Key
+  const apiKey = process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY;
+
+  if (apiKey) {
+    try {
+      const endpoint = process.env.DEEPSEEK_API_KEY 
+        ? 'https://api.deepseek.com/chat/completions'
+        : 'https://api.openai.com/v1/chat/completions';
+      const model = process.env.DEEPSEEK_API_KEY ? 'deepseek-chat' : 'gpt-4o-mini';
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content: `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
+Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
+Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`
+            },
+            {
+              role: 'user',
+              content: JSON.stringify(evidencePacket)
+            }
+          ],
+          response_format: { type: 'json_object' }
+        })
+      });
+
+      if (response.ok) {
+        const json = await response.json();
+        const content = json.choices[0]?.message?.content || '{}';
+        const parsed = JSON.parse(content);
+        rawClaims = parsed.claims || [];
+      }
+    } catch (e) {
+      console.warn(`[Weekly Digest AI Call Warning] LLM call failed:`, e.message);
+    }
+  }
+
+  // 2-Pass Grounding Validation Filter
+  const groundedClaims = [];
+
+  for (const claimObj of rawClaims) {
+    const val = validateClaim(claimObj, evidencePacket);
+    if (val.isValid) {
+      groundedClaims.push({
+        ...claimObj,
+        grounding_ratio: val.ratio,
+        validated_at: new Date().toISOString()
+      });
+    } else {
+      console.warn(`[Weekly Digest Grounding Rejection] Claim rejected: "${claimObj.claim}" | Reason: ${val.reason}`);
+    }
+  }
+
+  // Determine week_start_date (Monday of current week)
+  const now = new Date();
+  const day = now.getDay();
+  const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(now.setDate(diff)).toISOString().split('T')[0];
+
+  // Upsert into weekly_digests
+  const dbRes = await query(
+    `INSERT INTO public.weekly_digests (
+       org_id, week_start_date, grounded_claims_json, total_waste_analyzed_usd, email_sent
+     ) VALUES ($1, $2, $3, $4, false)
+     ON CONFLICT (org_id, week_start_date)
+     DO UPDATE SET 
+       grounded_claims_json = EXCLUDED.grounded_claims_json,
+       total_waste_analyzed_usd = EXCLUDED.total_waste_analyzed_usd,
+       created_at = NOW()
+     RETURNING *`,
+    [orgId, monday, JSON.stringify(groundedClaims), totalWasteAnalyzed]
+  );
+
+  return dbRes.rows[0];
+}
+
+/**
+ * Fetches latest weekly insights for an org.
+ */
+export async function getLatestWeeklyInsights(orgId) {
+  const dbRes = await query(
+    `SELECT id, org_id, week_start_date, grounded_claims_json, total_waste_analyzed_usd, created_at
+     FROM public.weekly_digests
+     WHERE org_id = $1
+     ORDER BY week_start_date DESC
+     LIMIT 1`,
+    [orgId]
+  );
+  return dbRes.rows[0] || null;
+}

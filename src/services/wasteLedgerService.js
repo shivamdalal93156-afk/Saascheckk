@@ -373,24 +373,24 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
     );
 
     const r = res.rows[0] || {};
-    const loopWasteUsd = parseFloat(r.loop_waste_usd || 0);
-    const missedCacheUsd = parseFloat(r.missed_cache_savings_usd || 0);
-    const discardedOutputUsd = parseFloat(r.discarded_output_usd || 0);
-    const unusedFileUsd = parseFloat(r.unused_file_bloat_usd || 0);
+    const loopWasteUsd = Number(parseFloat(r.loop_waste_usd || 0).toFixed(4));
+    const missedCacheUsd = Number(parseFloat(r.missed_cache_savings_usd || 0).toFixed(4));
+    const discardedOutputUsd = Number(parseFloat(r.discarded_output_usd || 0).toFixed(4));
+    const unusedFileUsd = Number(parseFloat(r.unused_file_bloat_usd || 0).toFixed(4));
 
-    const wasteDetectedUsd = loopWasteUsd + missedCacheUsd + discardedOutputUsd + unusedFileUsd;
-    const structuralOverheadUsd = parseFloat(r.structural_overhead_usd || 0);
-    const potentialOptimizationUsd = parseFloat(r.potential_optimization_usd || 0);
+    const wasteDetectedUsd = Number((loopWasteUsd + missedCacheUsd + discardedOutputUsd + unusedFileUsd).toFixed(4));
+    const structuralOverheadUsd = Number(parseFloat(r.structural_overhead_usd || 0).toFixed(4));
+    const potentialOptimizationUsd = Number(parseFloat(r.potential_optimization_usd || 0).toFixed(4));
 
     return {
-      waste_detected_usd: Number(wasteDetectedUsd.toFixed(4)),
-      structural_overhead_usd: Number(structuralOverheadUsd.toFixed(4)),
-      potential_optimization_usd: Number(potentialOptimizationUsd.toFixed(4)),
+      waste_detected_usd: wasteDetectedUsd,
+      structural_overhead_usd: structuralOverheadUsd,
+      potential_optimization_usd: potentialOptimizationUsd,
       waste_breakdown: {
-        loop_waste_usd: Number(loopWasteUsd.toFixed(4)),
-        missed_cache_savings_usd: Number(missedCacheUsd.toFixed(4)),
-        discarded_output_usd: Number(discardedOutputUsd.toFixed(4)),
-        unused_file_bloat_usd: Number(unusedFileUsd.toFixed(4))
+        loop_waste_usd: loopWasteUsd,
+        missed_cache_savings_usd: missedCacheUsd,
+        discarded_output_usd: discardedOutputUsd,
+        unused_file_bloat_usd: unusedFileUsd
       },
       tokens_summary: {
         loop_waste_tokens: parseInt(r.loop_waste_tokens || 0, 10),

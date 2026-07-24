@@ -1,0 +1,214 @@
+import { query } from '../config/db.js';
+
+/**
+ * Recomputes the entire waste ledger for a specific session of an organization.
+ * OVERWRITE STRATEGY: Fully re-evaluates all records for this session and overwrites 
+ * the corresponding row in waste_ledger to prevent double-counting.
+ *
+ * @param {string} orgId - Organization UUID.
+ * @param {string} sessionId - Session identifier.
+ */
+export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
+  try {
+    // 0. Resolve developer key and project name from prompt logs
+    const metaRes = await query(
+      `SELECT developer_key_id, project_name 
+       FROM public.prompt_logs 
+       WHERE org_id = $1 AND session_id = $2 
+       LIMIT 1`,
+      [orgId, sessionId]
+    );
+
+    if (metaRes.rows.length === 0) {
+      console.warn(`[Waste Ledger] Warn: No prompt logs found for org ${orgId}, session ${sessionId}. Skipping.`);
+      return null;
+    }
+
+    const { developer_key_id: developerKeyId, project_name: projectName } = metaRes.rows[0];
+
+    // 1. SIGNAL 1: Loop Waste
+    const loopRes = await query(
+      `SELECT COALESCE(estimated_tokens_saved, 0) as loop_tokens, 
+              COALESCE(estimated_cost_saved, 0.0) as loop_cost 
+       FROM public.loop_resolutions 
+       WHERE org_id = $1 AND session_id = $2`,
+      [orgId, sessionId]
+    );
+    const loopWasteTokens = loopRes.rows[0] ? parseInt(loopRes.rows[0].loop_tokens, 10) : 0;
+    const loopWasteUsd = loopRes.rows[0] ? parseFloat(loopRes.rows[0].loop_cost) : 0.0;
+
+    // 2. SIGNAL 2: Missed Cache Savings
+    // Fetch all logs in the session ordered by time
+    const logsRes = await query(
+      `SELECT id, provider, model, prompt_text, input_tokens, output_tokens, 
+              COALESCE(cache_read_tokens, 0)::bigint as cache_read_tokens, 
+              COALESCE(cache_creation_tokens, 0)::bigint as cache_creation_tokens
+       FROM public.prompt_logs 
+       WHERE org_id = $1 AND session_id = $2 
+       ORDER BY created_at ASC`,
+      [orgId, sessionId]
+    );
+
+    const logs = logsRes.rows;
+    let missedCacheSavingsTokens = 0;
+    let missedCacheSavingsUsd = 0.0;
+
+    // NOTE (Historical Cache Data Limitation):
+    // Rows logged before migration 022 will default cache_read_tokens and cache_creation_tokens
+    // to 0, which means historical missed-cache-savings calculations will be 0 or understated.
+
+    // Cutoff: Caching only pays off if the session has at least 3 turns
+    if (logs.length >= 3) {
+      let isPrefixActive = false;
+
+      for (let i = 1; i < logs.length; i++) {
+        const prevPrompt = logs[i - 1].prompt_text || '';
+        const currPrompt = logs[i].prompt_text || '';
+        const provider = (logs[i].provider || '').toLowerCase();
+        const model = logs[i].model;
+
+        // Longest Common Prefix check (exact-match character level starting at index 0)
+        let lcpLen = 0;
+        const minLen = Math.min(prevPrompt.length, currPrompt.length);
+        while (lcpLen < minLen && prevPrompt[lcpLen] === currPrompt[lcpLen]) {
+          lcpLen++;
+        }
+
+        const currPromptLen = currPrompt.length;
+        const prefixRatio = currPromptLen > 0 ? (lcpLen / currPromptLen) : 0;
+        const currInputTokens = parseInt(logs[i].input_tokens || 0, 10);
+        const prefixTokens = Math.round(currInputTokens * prefixRatio);
+
+        const cacheReadTokens = parseInt(logs[i].cache_read_tokens || 0, 10);
+
+        // Check threshold qualifications (1024 for Anthropic, 2048 for OpenAI)
+        const isAnthropic = provider === 'anthropic';
+        const threshold = isAnthropic ? 1024 : 2048;
+
+        if (prefixTokens >= threshold) {
+          const rates = getModelRates(model, provider);
+          
+          // Calculate missed cache tokens for this turn
+          const missedTokens = Math.max(0, prefixTokens - cacheReadTokens);
+
+          if (missedTokens > 0) {
+            missedCacheSavingsTokens += missedTokens;
+            missedCacheSavingsUsd += missedTokens * (rates.inputRate - rates.cacheReadRate);
+          }
+
+          // Anthropic cache write premium calculation:
+          // If this is the start of a repeated prefix block (i.e. prefix was not active previously),
+          // subtract the 1.25x cache creation premium cost for the 1st turn write.
+          if (isAnthropic && !isPrefixActive) {
+            const writePremium = prefixTokens * (rates.cacheCreateRate - rates.inputRate);
+            missedCacheSavingsUsd = Math.max(0.0, missedCacheSavingsUsd - writePremium);
+            isPrefixActive = true;
+          }
+        } else {
+          isPrefixActive = false;
+        }
+      }
+    }
+
+    const discardedOutputTokens = 0;
+    const discardedOutputUsd = 0.0;
+
+    const unusedFileBloatTokens = 0;
+    const unusedFileBloatUsd = 0.0;
+
+    const structuralOverheadTokens = 0;
+    const structuralOverheadUsd = 0.0;
+
+    const potentialOptimizationTokens = 0;
+    const potentialOptimizationUsd = 0.0;
+
+    const sessionTerminationFlagged = false;
+
+    // 2. Upsert into waste_ledger (Overwrite existing values)
+    const upsertRes = await query(
+      `INSERT INTO public.waste_ledger (
+        org_id, session_id, developer_key_id, project_name,
+        loop_waste_tokens, loop_waste_usd,
+        missed_cache_savings_tokens, missed_cache_savings_usd,
+        discarded_output_tokens, discarded_output_usd,
+        unused_file_bloat_tokens, unused_file_bloat_usd,
+        structural_overhead_tokens, structural_overhead_usd,
+        potential_optimization_tokens, potential_optimization_usd,
+        session_termination_flagged
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      ON CONFLICT (org_id, session_id) DO UPDATE SET
+        developer_key_id = EXCLUDED.developer_key_id,
+        project_name = EXCLUDED.project_name,
+        loop_waste_tokens = EXCLUDED.loop_waste_tokens,
+        loop_waste_usd = EXCLUDED.loop_waste_usd,
+        missed_cache_savings_tokens = EXCLUDED.missed_cache_savings_tokens,
+        missed_cache_savings_usd = EXCLUDED.missed_cache_savings_usd,
+        discarded_output_tokens = EXCLUDED.discarded_output_tokens,
+        discarded_output_usd = EXCLUDED.discarded_output_usd,
+        unused_file_bloat_tokens = EXCLUDED.unused_file_bloat_tokens,
+        unused_file_bloat_usd = EXCLUDED.unused_file_bloat_usd,
+        structural_overhead_tokens = EXCLUDED.structural_overhead_tokens,
+        structural_overhead_usd = EXCLUDED.structural_overhead_usd,
+        potential_optimization_tokens = EXCLUDED.potential_optimization_tokens,
+        potential_optimization_usd = EXCLUDED.potential_optimization_usd,
+        session_termination_flagged = EXCLUDED.session_termination_flagged,
+        last_computed_at = NOW()
+      RETURNING *`,
+      [
+        orgId, sessionId, developerKeyId, projectName,
+        loopWasteTokens, loopWasteUsd,
+        missedCacheSavingsTokens, missedCacheSavingsUsd,
+        discardedOutputTokens, discardedOutputUsd,
+        unusedFileBloatTokens, unusedFileBloatUsd,
+        structuralOverheadTokens, structuralOverheadUsd,
+        potentialOptimizationTokens, potentialOptimizationUsd,
+        sessionTerminationFlagged
+      ]
+    );
+
+    return upsertRes.rows[0];
+  } catch (err) {
+    console.error(`[Waste Ledger Error] Failed to recompute for session ${sessionId}:`, err.message);
+    throw err;
+  }
+}
+
+/**
+ * Resolves standard pricing rates per 1,000,000 tokens for calculation.
+ */
+function getModelRates(model, provider) {
+  const m = (model || '').toLowerCase();
+  const prov = (provider || '').toLowerCase();
+
+  let inputRate = 5 / 1000000;
+  let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
+  let cacheCreateRate = inputRate * 1.25; // Anthropic default 1.25x premium
+
+  if (m.includes('haiku')) {
+    inputRate = 1 / 1000000;
+    cacheReadRate = 0.10 / 1000000;
+    cacheCreateRate = 1.25 / 1000000;
+  } else if (m.includes('sonnet')) {
+    inputRate = 3 / 1000000;
+    cacheReadRate = 0.30 / 1000000;
+    cacheCreateRate = 3.75 / 1000000;
+  } else if (m.includes('opus')) {
+    inputRate = 15 / 1000000;
+    cacheReadRate = 1.50 / 1000000;
+    cacheCreateRate = 18.75 / 1000000;
+  } else if (m.includes('gpt-4o-mini')) {
+    inputRate = 0.15 / 1000000;
+    cacheReadRate = inputRate * 0.5;
+    cacheCreateRate = inputRate * 1.0;
+  } else if (m.includes('gpt-4o')) {
+    inputRate = 2.50 / 1000000;
+    cacheReadRate = inputRate * 0.5;
+    cacheCreateRate = inputRate * 1.0;
+  } else if (m.includes('o1-')) {
+    inputRate = 15 / 1000000;
+    cacheReadRate = inputRate * 0.5;
+    cacheCreateRate = inputRate * 1.0;
+  }
+
+  return { inputRate, cacheReadRate, cacheCreateRate };
+}

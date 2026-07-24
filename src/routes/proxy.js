@@ -1475,8 +1475,9 @@ export async function logRequestAsync({
     await query(
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
-        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
+        cache_read_tokens, cache_creation_tokens
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         orgId,
         developerKeyId,
@@ -1489,7 +1490,9 @@ export async function logRequestAsync({
         Number(outputTokens),
         costUsd,
         projectName,
-        true
+        true,
+        Number(cacheReadTokens),
+        Number(cacheCreationTokens)
       ]
     );
 

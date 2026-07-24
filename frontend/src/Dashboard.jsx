@@ -9,17 +9,27 @@ import {
   CreditCard,
   Users,
   Percent,
-  AlertTriangle
+  AlertTriangle,
+  Layers,
+  Zap,
+  ChevronDown,
+  ChevronUp,
+  Repeat,
+  FileText,
+  Info,
+  BookOpen
 } from 'lucide-react';
 
 function formatUsd(n) {
-  return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 }
 
 export default function Dashboard({ token }) {
   const [loading, setLoading] = useState(true);
   const [rollup, setRollup] = useState(null);
   const [teamsSpend, setTeamsSpend] = useState([]);
+  const [wasteSummary, setWasteSummary] = useState(null);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -31,17 +41,20 @@ export default function Dashboard({ token }) {
       setError(null);
       try {
         const headers = { 'Authorization': `Bearer ${token}` };
-        const [rollupRes, teamsRes] = await Promise.all([
+        const [rollupRes, teamsRes, wasteRes] = await Promise.all([
           fetch('/api/dashboard/rollup', { headers }),
-          fetch('/api/teams/spend-summary', { headers })
+          fetch('/api/teams/spend-summary', { headers }),
+          fetch('/api/organization/waste-summary', { headers })
         ]);
 
         const rollupData = rollupRes.ok ? await rollupRes.json() : null;
         const teamsData = teamsRes.ok ? await teamsRes.json() : [];
+        const wasteData = wasteRes.ok ? await wasteRes.json() : null;
 
         if (!cancelled) {
           setRollup(rollupData);
           setTeamsSpend(teamsData);
+          setWasteSummary(wasteData);
         }
       } catch (e) {
         if (!cancelled) setError('Could not pull live cost stats from backend.');
@@ -82,13 +95,11 @@ export default function Dashboard({ token }) {
   const totalSpend = rollup?.total_spend || 0;
   const saasSpend = rollup?.saas_spend || 0;
   const apiSpend = rollup?.api_spend || 0;
-  const savingsTotal = rollup?.estimated_savings_total || 0;
-  const wastePct = rollup?.waste_percentage || 0;
 
   return (
     <div className="space-y-6">
 
-      {/* TOP ROW: 3 Primary Stat Boxes */}
+      {/* TOP ROW: 3 Primary Stat Boxes (Existing, Unchanged) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
         {/* Stat Box 1: Total Spend (Primary Card) */}
@@ -144,79 +155,130 @@ export default function Dashboard({ token }) {
 
       </div>
 
-      {/* SECONDARY ROW: Optimization & Waste Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* SECONDARY ROW: Founder-Facing 3 Waste Buckets (Build Spec §6 Redesign) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
-        {/* 1. Waste Detected (Past-tense, factual, audit-grade) */}
-        <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex flex-col justify-between space-y-3">
+        {/* BUCKET 1: Waste Detected (Headline Audit Bucket) */}
+        <div className="p-5 rounded-xl bg-card border border-amber-200/80 shadow-sm flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-400" />
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Waste Detected</span>
             </div>
-            <div className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[11px] font-bold">
+            <div className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold">
               Audit-Grade Fact
             </div>
           </div>
 
           <div>
-            <div className="text-2xl font-black text-amber-400 font-mono">{formatUsd(rollup?.waste_detected_usd || rollup?.estimated_savings_total || 0)}</div>
-            <p className="text-[11px] text-muted-foreground mt-1 title-tooltip" title="Tokens already spent on redundant repeats and unnecessarily verbose prompts, based on actual logged usage.">
-              Tokens already spent on redundant repeats and unnecessarily verbose prompts, based on actual logged usage.
+            <div className="text-3xl font-black text-amber-600 font-mono tracking-tight">
+              {formatUsd(wasteSummary?.waste_detected_usd || 0)}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Direct dollar loss from loops, missed cache hits, and discarded prompt outputs.
             </p>
           </div>
-          
-          {/* Factual Sub-Breakdown */}
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/50">
-            <div className="bg-secondary/40 p-2 rounded-lg border border-border/40">
-              <span className="text-[9px] font-bold uppercase text-muted-foreground block">Loop Repeat Waste</span>
-              <span className="text-xs font-bold text-amber-400 font-mono">{formatUsd(rollup?.waste_breakdown?.loop_repeat_waste_usd || rollup?.loop_resolution_savings || 0)}</span>
-            </div>
-            <div className="bg-secondary/40 p-2 rounded-lg border border-border/40">
-              <span className="text-[9px] font-bold uppercase text-muted-foreground block">Compression Waste</span>
-              <span className="text-xs font-bold text-emerald-400 font-mono">{formatUsd(rollup?.waste_breakdown?.compression_waste_usd || rollup?.prompt_compression_savings || 0)}</span>
-            </div>
+
+          {/* Interactive Sub-Breakdown Toggle */}
+          <div className="pt-2 border-t border-border/60">
+            <button
+              onClick={() => setShowBreakdown(!showBreakdown)}
+              className="w-full flex items-center justify-between text-xs font-semibold text-amber-700 hover:text-amber-800 transition-colors py-1"
+            >
+              <span>Sub-Signal Breakdown ({formatUsd(wasteSummary?.waste_detected_usd || 0)})</span>
+              {showBreakdown ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            {showBreakdown && (
+              <div className="mt-2 p-3 rounded-lg bg-amber-50/60 border border-amber-200/60 space-y-2 animate-fade-in">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Repeat className="w-3 h-3 text-amber-600" /> Loop Repeat Waste
+                  </span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUsd(wasteSummary?.waste_breakdown?.loop_waste_usd || 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-amber-600" /> Missed Cache Savings
+                  </span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUsd(wasteSummary?.waste_breakdown?.missed_cache_savings_usd || 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <FileText className="w-3 h-3 text-amber-600" /> Discarded Prompt Output
+                  </span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUsd(wasteSummary?.waste_breakdown?.discarded_output_usd || 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Info className="w-3 h-3 text-muted-foreground" /> Unused File Bloat
+                  </span>
+                  <span className="font-mono text-muted-foreground text-[11px]">
+                    $0.00 (Parked)
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 2. Projected Savings (Forward-looking trend) */}
-        <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex flex-col justify-between space-y-3">
+        {/* BUCKET 2: Structural Overhead (Informational Inherent Bucket - Calm Styling, NOT RED/AMBER) */}
+        <div className="p-5 rounded-xl bg-card border border-slate-200 shadow-sm flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-emerald-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Projected Savings</span>
+              <Layers className="w-4 h-4 text-slate-500" />
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Structural Overhead</span>
             </div>
-            <div className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold">
-              Forward Trend
+            <div className="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
+              Informational
             </div>
           </div>
 
           <div>
-            <div className="text-2xl font-black text-emerald-400 font-mono">
-              ~{formatUsd(rollup?.projected_monthly_savings_usd || 0)} <span className="text-xs font-normal text-muted-foreground">/ month</span>
+            <div className="text-3xl font-black text-slate-700 font-mono tracking-tight">
+              {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
             </div>
-            <p className="text-[11px] text-muted-foreground mt-1 title-tooltip" title="Projection based on current usage pattern — not a guarantee.">
-              Projection based on current usage pattern — not a guarantee.
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Stateless API context resends below provider caching eligibility thresholds.
             </p>
           </div>
 
-          <div className="bg-emerald-500/5 p-2.5 rounded-lg border border-emerald-500/20 text-[10px] text-emerald-300">
-            Estimated monthly cost reduction at current usage rate if loop & prompt optimizations are applied.
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 flex items-start gap-2">
+            <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+            <span>Unavoidable cost of passing conversation history & system prompts. Not counted as waste.</span>
           </div>
         </div>
 
-        {/* Waste Token Ratio (%) */}
-        <div className="p-5 rounded-xl bg-card text-foreground border border-border shadow-sm flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Percent className="w-4 h-4 text-rose-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Saveable Token Ratio (% Waste)</span>
+        {/* BUCKET 3: Potential Optimization (Hedge-Labeled Compression Opportunity) */}
+        <div className="p-5 rounded-xl bg-card border border-teal-200/80 shadow-sm flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-teal-600" />
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Potential Optimization</span>
             </div>
-            <div className="text-2xl font-black text-rose-400 font-mono">{wastePct}%</div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Tokens saveable if optimized prompts were utilized (wasted / total * 100)</p>
+            <div className="px-2.5 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 text-[11px] font-bold">
+              Hedged Estimate
+            </div>
           </div>
-          <div className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold">
-            Efficiency Ratio
+
+          <div>
+            <div className="text-3xl font-black text-teal-600 font-mono tracking-tight">
+              ~{formatUsd(wasteSummary?.potential_optimization_usd || 0)}
+            </div>
+            <p className="text-[11px] font-semibold text-teal-700/90 mt-1">
+              Estimated, not guaranteed — via LLMLingua-2 prompt compression
+            </p>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-teal-50/80 border border-teal-200/60 text-[11px] text-teal-800 flex items-start gap-2">
+            <Sparkles className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+            <span>Estimated savings if prompt payloads are compressed prior to provider inference.</span>
           </div>
         </div>
 
@@ -286,6 +348,22 @@ export default function Dashboard({ token }) {
             })}
           </div>
         )}
+      </div>
+
+      {/* WEEKLY INSIGHTS & AI DIGEST (STUBBED PLACEHOLDER) */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-primary" />
+            <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
+          </div>
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border">
+            Coming Soon
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Weekly schema-grounded AI narrative analysis summarizing top-flagged developer sessions and actionable cost optimization recommendations.
+        </p>
       </div>
 
     </div>

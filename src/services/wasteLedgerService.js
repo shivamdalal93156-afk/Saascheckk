@@ -64,10 +64,20 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     const loopWasteTokens = loopRes.rows[0] ? parseInt(loopRes.rows[0].loop_tokens, 10) : 0;
     const loopWasteUsd = loopRes.rows[0] ? parseFloat(loopRes.rows[0].loop_cost) : 0.0;
 
-    // 2. SIGNAL 2: Missed Cache Savings
+    // Extract loop prompt IDs to enforce mutual exclusion (Signal 1 claims loop waste exclusively)
+    const loopPromptIds = new Set();
+    if (loopRes.rows.length > 0 && loopRes.rows[0].loop_details?.prompt_ids) {
+      const pIds = loopRes.rows[0].loop_details.prompt_ids;
+      if (Array.isArray(pIds)) {
+        pIds.forEach(id => loopPromptIds.add(id));
+      }
+    }
+
+    // 2. SIGNAL 2 & BUCKET 3: Missed Cache Savings (Bucket 1) & Structural Overhead (Bucket 3)
     // Fetch all logs in the session ordered by time
     const logsRes = await query(
       `SELECT id, provider, model, prompt_text, input_tokens, output_tokens, created_at,
+              COALESCE(llmlingua_savings_tokens, 0)::bigint as llmlingua_savings_tokens,
               COALESCE(cache_read_tokens, 0)::bigint as cache_read_tokens, 
               COALESCE(cache_creation_tokens, 0)::bigint as cache_creation_tokens
        FROM public.prompt_logs 
@@ -79,74 +89,67 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     const logs = logsRes.rows;
     let missedCacheSavingsTokens = 0;
     let missedCacheSavingsUsd = 0.0;
+    let structuralOverheadTokens = 0;
+    let structuralOverheadUsd = 0.0;
 
-    // NOTE (Historical Cache Data Limitation):
-    // Rows logged before migration 022 will default cache_read_tokens and cache_creation_tokens
-    // to 0, which means historical missed-cache-savings calculations will be 0 or understated.
+    let isPrefixActive = false;
 
-    // Cutoff: Caching only pays off if the session has at least 3 turns
-    if (logs.length >= 3) {
-      let isPrefixActive = false;
+    for (let i = 1; i < logs.length; i++) {
+      const currLog = logs[i];
 
-      for (let i = 1; i < logs.length; i++) {
-        const prevPrompt = logs[i - 1].prompt_text || '';
-        const currPrompt = logs[i].prompt_text || '';
-        const provider = (logs[i].provider || '').toLowerCase();
-        const model = logs[i].model;
+      // EXCLUSION RULE: Skip if prompt is already claimed by Signal 1 (Loop Waste)
+      if (loopPromptIds.has(currLog.id)) {
+        continue;
+      }
 
-        // Longest Common Prefix check (exact-match character level starting at index 0)
-        let lcpLen = 0;
-        const minLen = Math.min(prevPrompt.length, currPrompt.length);
-        while (lcpLen < minLen && prevPrompt[lcpLen] === currPrompt[lcpLen]) {
-          lcpLen++;
-        }
+      const prevPrompt = logs[i - 1].prompt_text || '';
+      const currPrompt = currLog.prompt_text || '';
+      const provider = (currLog.provider || '').toLowerCase();
+      const model = currLog.model;
 
-        const currPromptLen = currPrompt.length;
-        const prefixRatio = currPromptLen > 0 ? (lcpLen / currPromptLen) : 0;
-        const currInputTokens = parseInt(logs[i].input_tokens || 0, 10);
-        const prefixTokens = Math.round(currInputTokens * prefixRatio);
+      // Longest Common Prefix check (exact-match character level starting at index 0)
+      let lcpLen = 0;
+      const minLen = Math.min(prevPrompt.length, currPrompt.length);
+      while (lcpLen < minLen && prevPrompt[lcpLen] === currPrompt[lcpLen]) {
+        lcpLen++;
+      }
 
-        const cacheReadTokens = parseInt(logs[i].cache_read_tokens || 0, 10);
+      const currPromptLen = currPrompt.length;
+      const prefixRatio = currPromptLen > 0 ? (lcpLen / currPromptLen) : 0;
+      const currInputTokens = parseInt(currLog.input_tokens || 0, 10);
+      const prefixTokens = Math.round(currInputTokens * prefixRatio);
 
-        // Check threshold qualifications (1024 for Anthropic, 2048 for OpenAI)
+      const cacheReadTokens = parseInt(currLog.cache_read_tokens || 0, 10);
+      const uncachedPrefixTokens = Math.max(0, prefixTokens - cacheReadTokens);
+
+      if (uncachedPrefixTokens > 0) {
         const isAnthropic = provider === 'anthropic';
         const threshold = isAnthropic ? 1024 : 2048;
+        const rates = getModelRates(model, provider);
 
-        if (prefixTokens >= threshold) {
-          const rates = getModelRates(model, provider);
-          
-          // Calculate missed cache tokens for this turn
-          const missedTokens = Math.max(0, prefixTokens - cacheReadTokens);
+        // ROUTING RULE:
+        // If prefix >= threshold AND session has >= 3 turns => Bucket 1 (Missed Cache Savings)
+        // Else => Bucket 3 (Structural Overhead)
+        if (prefixTokens >= threshold && logs.length >= 3) {
+          missedCacheSavingsTokens += uncachedPrefixTokens;
+          missedCacheSavingsUsd += uncachedPrefixTokens * (rates.inputRate - rates.cacheReadRate);
 
-          if (missedTokens > 0) {
-            missedCacheSavingsTokens += missedTokens;
-            missedCacheSavingsUsd += missedTokens * (rates.inputRate - rates.cacheReadRate);
-          }
-
-          // Anthropic cache write premium calculation:
-          // If this is the start of a repeated prefix block (i.e. prefix was not active previously),
-          // subtract the 1.25x cache creation premium cost for the 1st turn write.
           if (isAnthropic && !isPrefixActive) {
             const writePremium = prefixTokens * (rates.cacheCreateRate - rates.inputRate);
             missedCacheSavingsUsd = Math.max(0.0, missedCacheSavingsUsd - writePremium);
             isPrefixActive = true;
           }
         } else {
+          structuralOverheadTokens += uncachedPrefixTokens;
+          structuralOverheadUsd += uncachedPrefixTokens * rates.inputRate;
           isPrefixActive = false;
         }
+      } else {
+        isPrefixActive = false;
       }
     }
 
     // 3. SIGNAL 3: Discarded Output Waste
-    // Extract loop prompt IDs to enforce mutual exclusion (Signal 1 claims loop waste exclusively)
-    const loopPromptIds = new Set();
-    if (loopRes.rows.length > 0 && loopRes.rows[0].loop_details?.prompt_ids) {
-      const pIds = loopRes.rows[0].loop_details.prompt_ids;
-      if (Array.isArray(pIds)) {
-        pIds.forEach(id => loopPromptIds.add(id));
-      }
-    }
-
     let discardedOutputTokens = 0;
     let discardedOutputUsd = 0.0;
 
@@ -184,21 +187,26 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       }
     }
 
+    // 4. BUCKET 2: Potential Optimization (LLMLingua-2 Compression)
+    let potentialOptimizationTokens = 0;
+    let potentialOptimizationUsd = 0.0;
+    for (const log of logs) {
+      if (loopPromptIds.has(log.id)) continue;
+      const savingsTokens = parseInt(log.llmlingua_savings_tokens || 0, 10);
+      if (savingsTokens > 0) {
+        const rates = getModelRates(log.model, log.provider);
+        potentialOptimizationTokens += savingsTokens;
+        potentialOptimizationUsd += savingsTokens * rates.inputRate;
+      }
+    }
+
     const unusedFileBloatTokens = 0;
     const unusedFileBloatUsd = 0.0;
 
-    const structuralOverheadTokens = 0;
-    const structuralOverheadUsd = 0.0;
-
-    const potentialOptimizationTokens = 0;
-    const potentialOptimizationUsd = 0.0;
-
     // 5. SIGNAL 5: Session Termination Pattern (Abandonment detection)
-    // Check if session has an unresolved loop record (status = 'pending' or 'failed_to_resolve')
     const hasUnresolvedLoop = loopRes.rows.length > 0 && 
       ['pending', 'failed_to_resolve'].includes(loopRes.rows[0].status);
 
-    // Check if the last log in the session is >30 minutes old
     let isInactiveFor30Min = false;
     if (logs.length > 0) {
       const rawTime = logs[logs.length - 1].created_at;
@@ -207,7 +215,6 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       isInactiveFor30Min = (now - lastLogTime) >= (30 * 60 * 1000);
     }
 
-    // Flagged true ONLY if unresolved loop exists AND last message is >30 min old
     const sessionTerminationFlagged = hasUnresolvedLoop && isInactiveFor30Min;
 
     // 2. Upsert into waste_ledger (Overwrite existing values)
@@ -329,4 +336,73 @@ function extractLatestUserMessage(promptText) {
     return promptText.trim();
   }
   return promptText.trim();
+}
+
+/**
+ * Computes aggregated founder-facing waste summary across 3 distinct un-blended buckets.
+ *
+ * @param {string} orgId - Organization UUID.
+ * @param {string} [timeframe='all'] - Optional timeframe filter ('7d', '30d', 'all').
+ */
+export async function getFounderWasteSummary(orgId, timeframe = 'all') {
+  try {
+    let timeframeClause = '';
+    if (timeframe === '7d') {
+      timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '7 days'";
+    } else if (timeframe === '30d') {
+      timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '30 days'";
+    }
+
+    const res = await query(
+      `SELECT 
+        COALESCE(SUM(loop_waste_usd), 0.0) as loop_waste_usd,
+        COALESCE(SUM(loop_waste_tokens), 0) as loop_waste_tokens,
+        COALESCE(SUM(missed_cache_savings_usd), 0.0) as missed_cache_savings_usd,
+        COALESCE(SUM(missed_cache_savings_tokens), 0) as missed_cache_savings_tokens,
+        COALESCE(SUM(discarded_output_usd), 0.0) as discarded_output_usd,
+        COALESCE(SUM(discarded_output_tokens), 0) as discarded_output_tokens,
+        COALESCE(SUM(unused_file_bloat_usd), 0.0) as unused_file_bloat_usd,
+        COALESCE(SUM(unused_file_bloat_tokens), 0) as unused_file_bloat_tokens,
+        COALESCE(SUM(structural_overhead_usd), 0.0) as structural_overhead_usd,
+        COALESCE(SUM(structural_overhead_tokens), 0) as structural_overhead_tokens,
+        COALESCE(SUM(potential_optimization_usd), 0.0) as potential_optimization_usd,
+        COALESCE(SUM(potential_optimization_tokens), 0) as potential_optimization_tokens
+       FROM public.waste_ledger
+       WHERE org_id = $1 ${timeframeClause}`,
+      [orgId]
+    );
+
+    const r = res.rows[0] || {};
+    const loopWasteUsd = parseFloat(r.loop_waste_usd || 0);
+    const missedCacheUsd = parseFloat(r.missed_cache_savings_usd || 0);
+    const discardedOutputUsd = parseFloat(r.discarded_output_usd || 0);
+    const unusedFileUsd = parseFloat(r.unused_file_bloat_usd || 0);
+
+    const wasteDetectedUsd = loopWasteUsd + missedCacheUsd + discardedOutputUsd + unusedFileUsd;
+    const structuralOverheadUsd = parseFloat(r.structural_overhead_usd || 0);
+    const potentialOptimizationUsd = parseFloat(r.potential_optimization_usd || 0);
+
+    return {
+      waste_detected_usd: Number(wasteDetectedUsd.toFixed(4)),
+      structural_overhead_usd: Number(structuralOverheadUsd.toFixed(4)),
+      potential_optimization_usd: Number(potentialOptimizationUsd.toFixed(4)),
+      waste_breakdown: {
+        loop_waste_usd: Number(loopWasteUsd.toFixed(4)),
+        missed_cache_savings_usd: Number(missedCacheUsd.toFixed(4)),
+        discarded_output_usd: Number(discardedOutputUsd.toFixed(4)),
+        unused_file_bloat_usd: Number(unusedFileUsd.toFixed(4))
+      },
+      tokens_summary: {
+        loop_waste_tokens: parseInt(r.loop_waste_tokens || 0, 10),
+        missed_cache_savings_tokens: parseInt(r.missed_cache_savings_tokens || 0, 10),
+        discarded_output_tokens: parseInt(r.discarded_output_tokens || 0, 10),
+        unused_file_bloat_tokens: parseInt(r.unused_file_bloat_tokens || 0, 10),
+        structural_overhead_tokens: parseInt(r.structural_overhead_tokens || 0, 10),
+        potential_optimization_tokens: parseInt(r.potential_optimization_tokens || 0, 10)
+      }
+    };
+  } catch (err) {
+    console.error(`[Waste Summary Error] Failed for org ${orgId}:`, err.message);
+    throw err;
+  }
 }

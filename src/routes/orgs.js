@@ -1,8 +1,22 @@
 import express from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
 
 const router = express.Router();
+
+// GET /api/organization/waste-summary - Fetch founder-facing 3-bucket waste summary
+router.get('/organization/waste-summary', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId;
+  const timeframe = req.query.timeframe || 'all';
+  try {
+    const summary = await getFounderWasteSummary(orgId, timeframe);
+    return res.json(summary);
+  } catch (err) {
+    console.error('Error fetching waste summary:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
 
 // GET /api/organization/details - Fetch current user organization info (including account_type)
 router.get('/organization/details', requireAuth, async (req, res) => {

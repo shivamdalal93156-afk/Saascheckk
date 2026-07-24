@@ -108,24 +108,46 @@ export async function getEmbedding(text, orgId, modelVersion = 'text-embedding-3
     throw new Error('No valid API key available for generating embeddings (SAASCHECK_ANALYSIS_API_KEY is mock).');
   }
 
-  const response = await fetch('https://api.openai.com/v1/embeddings', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model: modelVersion,
-      input: text
-    })
-  });
+  const provider = (process.env.ANALYSIS_PROVIDER || 'openai').toLowerCase();
 
-  if (!response.ok) {
-    throw new Error(`OpenAI Embeddings API returned HTTP ${response.status}: ${await response.text()}`);
+  let vector;
+
+  if (provider === 'gemini' && apiKey) {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'models/gemini-embedding-001',
+        content: { parts: [{ text }] }
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Gemini Embeddings API returned HTTP ${response.status}: ${await response.text()}`);
+    }
+
+    const data = await response.json();
+    vector = data.embedding?.values || [];
+  } else {
+    const response = await fetch('https://api.openai.com/v1/embeddings', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: modelVersion,
+        input: text
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenAI Embeddings API returned HTTP ${response.status}: ${await response.text()}`);
+    }
+
+    const data = await response.json();
+    vector = data.data[0].embedding;
   }
-
-  const data = await response.json();
-  const vector = data.data[0].embedding;
 
   // 3. Write to DB Cache asynchronously
   try {

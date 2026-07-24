@@ -214,14 +214,15 @@ export async function generateLoopResolution(orgId, sessionId, developerKeyId, p
   try {
     const result = await queryDeepSeekAnalyst(orgId, sessionId, 1);
     
-    await query(
+    const resUpdate = await query(
       `UPDATE loop_resolutions 
        SET resolved_prompt = $1, 
            failed_reason = $2, 
            estimated_tokens_saved = $3, 
            estimated_cost_saved = $4,
            status = 'resolved'
-       WHERE org_id = $5 AND session_id = $6`,
+       WHERE org_id = $5 AND session_id = $6
+       RETURNING id`,
       [
         result.resolvedPrompt, 
         result.failedReason, 
@@ -233,6 +234,13 @@ export async function generateLoopResolution(orgId, sessionId, developerKeyId, p
     );
 
     console.log(`[SaaSCheck Loop Analyst] Successfully generated batch loop resolution for session ${sessionId}`);
+
+    // Trigger Out-of-Band Prompt-Optimization Verification Loop (§7)
+    if (resUpdate.rows.length > 0) {
+      const loopResId = resUpdate.rows[0].id;
+      const { verifyLoopResolution } = await import('./loopVerificationService.js');
+      await verifyLoopResolution(loopResId);
+    }
 
   } catch (err) {
     console.error('[SaaSCheck Loop Analyst Exception] Fail-open catch:', err.message);

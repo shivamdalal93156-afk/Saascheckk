@@ -515,8 +515,8 @@ router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
     const loopsRes = await query(
       `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
               lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
-              COALESCE(wl.loop_waste_tokens, lr.estimated_tokens_saved, 0)::bigint as estimated_tokens_saved, 
-              COALESCE(wl.loop_waste_usd, lr.estimated_cost_saved, 0.0)::numeric as estimated_cost_saved, 
+              COALESCE(wl.loop_waste_tokens, 0)::bigint as estimated_tokens_saved, 
+              COALESCE(wl.loop_waste_usd, 0.0)::numeric as estimated_cost_saved, 
               lr.status, u.email as developer_email
        FROM public.loop_resolutions lr
        JOIN developer_keys dk ON lr.developer_key_id = dk.id
@@ -1431,8 +1431,8 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
     const suggestionsRes = await query(
       `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
               lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
-              COALESCE(wl.loop_waste_tokens, lr.estimated_tokens_saved, 0)::bigint as estimated_tokens_saved, 
-              COALESCE(wl.loop_waste_usd, lr.estimated_cost_saved, 0.0)::numeric as estimated_cost_saved, 
+              COALESCE(wl.loop_waste_tokens, 0)::bigint as estimated_tokens_saved, 
+              COALESCE(wl.loop_waste_usd, 0.0)::numeric as estimated_cost_saved, 
               lr.status, lr.developer_key_id
        FROM public.loop_resolutions lr
        LEFT JOIN public.waste_ledger wl ON lr.session_id = wl.session_id AND lr.org_id = wl.org_id

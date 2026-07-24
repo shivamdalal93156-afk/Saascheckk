@@ -106,11 +106,12 @@ router.get('/loop-resolutions/summary', requireAuth, requireAdmin, async (req, r
   try {
     const summaryRes = await query(
       `SELECT 
-         COALESCE(SUM(estimated_cost_saved), 0.0)::numeric as estimated_cost_saved_total,
-         COALESCE(SUM(estimated_tokens_saved), 0)::integer as estimated_tokens_saved_total,
-         COUNT(*) FILTER (WHERE status = 'pending')::integer as active_loops_count
-       FROM loop_resolutions
-       WHERE org_id = $1 AND status != 'dismissed'`,
+         COALESCE(SUM(wl.loop_waste_usd), 0.0)::numeric as estimated_cost_saved_total,
+         COALESCE(SUM(wl.loop_waste_tokens), 0)::integer as estimated_tokens_saved_total,
+         COUNT(*) FILTER (WHERE lr.status = 'pending')::integer as active_loops_count
+       FROM public.loop_resolutions lr
+       LEFT JOIN public.waste_ledger wl ON lr.session_id = wl.session_id AND lr.org_id = wl.org_id
+       WHERE lr.org_id = $1 AND lr.status != 'dismissed'`,
       [org_id]
     );
 
@@ -514,12 +515,13 @@ router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
     const loopsRes = await query(
       `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
               lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
-              lr.estimated_tokens_saved::bigint as estimated_tokens_saved, 
-              lr.estimated_cost_saved::numeric as estimated_cost_saved, 
+              COALESCE(wl.loop_waste_tokens, lr.estimated_tokens_saved, 0)::bigint as estimated_tokens_saved, 
+              COALESCE(wl.loop_waste_usd, lr.estimated_cost_saved, 0.0)::numeric as estimated_cost_saved, 
               lr.status, u.email as developer_email
-       FROM loop_resolutions lr
+       FROM public.loop_resolutions lr
        JOIN developer_keys dk ON lr.developer_key_id = dk.id
        JOIN auth.users u ON dk.user_id = u.id
+       LEFT JOIN public.waste_ledger wl ON lr.session_id = wl.session_id AND lr.org_id = wl.org_id
        ${whereClause}
        ORDER BY lr.flagged_at DESC`,
       params
@@ -1365,9 +1367,9 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
     );
 
     const wasteRes = await query(
-      `SELECT COALESCE(SUM(estimated_tokens_saved), 0)::bigint as tokens_wasted,
-              COALESCE(SUM(estimated_cost_saved), 0.0)::numeric as cost_wasted
-       FROM loop_resolutions WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2 AND status != 'dismissed'`,
+      `SELECT COALESCE(SUM(loop_waste_tokens + missed_cache_savings_tokens + discarded_output_tokens + unused_file_bloat_tokens), 0)::bigint as tokens_wasted,
+              COALESCE(SUM(loop_waste_usd + missed_cache_savings_usd + discarded_output_usd + unused_file_bloat_usd), 0.0)::numeric as cost_wasted
+       FROM public.waste_ledger WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2`,
       [keyIds, orgId]
     );
 
@@ -1427,14 +1429,15 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
     }
 
     const suggestionsRes = await query(
-      `SELECT id, session_id, project_name, flagged_at::text as flagged_at, 
-              loop_details, resolved_prompt, failed_reason, 
-              estimated_tokens_saved::bigint as estimated_tokens_saved, 
-              estimated_cost_saved::numeric as estimated_cost_saved, status,
-              developer_key_id
-       FROM loop_resolutions
-       WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2
-       ORDER BY flagged_at DESC`,
+      `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
+              lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
+              COALESCE(wl.loop_waste_tokens, lr.estimated_tokens_saved, 0)::bigint as estimated_tokens_saved, 
+              COALESCE(wl.loop_waste_usd, lr.estimated_cost_saved, 0.0)::numeric as estimated_cost_saved, 
+              lr.status, lr.developer_key_id
+       FROM public.loop_resolutions lr
+       LEFT JOIN public.waste_ledger wl ON lr.session_id = wl.session_id AND lr.org_id = wl.org_id
+       WHERE lr.developer_key_id = ANY($1::uuid[]) AND lr.org_id = $2
+       ORDER BY lr.flagged_at DESC`,
       [keyIds, orgId]
     );
 

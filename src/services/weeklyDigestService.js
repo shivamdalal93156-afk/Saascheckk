@@ -230,7 +230,9 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
 
       if (response.ok) {
         const json = await response.json();
-        const content = json.choices[0]?.message?.content || '{}';
+        let content = json.choices[0]?.message?.content || '{}';
+        // Strip markdown code fences if present (e.g. ```json ... ```)
+        content = content.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
         const parsed = JSON.parse(content);
         rawClaims = parsed.claims || [];
       }

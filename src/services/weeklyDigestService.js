@@ -194,11 +194,23 @@ export async function generateWeeklyDigestForOrg(orgId) {
 
   let rawClaims = [];
 
-  // Platform-Owned Key for AI Narrative Digest (SAASCHECK_ANALYSIS_API_KEY per §4.1)
-  const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY || process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY;
-  const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
+  // Coupled Platform Key & Provider Derivation (§4.1 / §6.3)
+  let apiKey = null;
+  let provider = null;
 
-  if (apiKey && apiKey !== 'sk-ds-mock-platform-key') {
+  if (process.env.SAASCHECK_ANALYSIS_API_KEY && process.env.SAASCHECK_ANALYSIS_API_KEY !== 'sk-ds-mock-platform-key') {
+    apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
+    provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
+  } else if (process.env.DEEPSEEK_API_KEY) {
+    apiKey = process.env.DEEPSEEK_API_KEY;
+    provider = 'deepseek';
+  } else if (process.env.OPENAI_API_KEY) {
+    apiKey = process.env.OPENAI_API_KEY;
+    provider = 'openai';
+    console.warn('[Weekly Digest AI] Warning: SAASCHECK_ANALYSIS_API_KEY (DeepSeek) not found. Falling back off-spec to OPENAI_API_KEY.');
+  }
+
+  if (apiKey) {
     try {
       const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
 Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
@@ -223,20 +235,38 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
         } else {
           console.warn(`[Weekly Digest AI] Gemini API returned status ${response.status}: ${await response.text()}`);
         }
-      } else {
-        const endpoint = process.env.DEEPSEEK_API_KEY
-          ? 'https://api.deepseek.com/chat/completions'
-          : 'https://api.openai.com/v1/chat/completions';
-        const model = process.env.DEEPSEEK_API_KEY ? 'deepseek-chat' : 'gpt-4o-mini';
-
-        const response = await fetch(endpoint, {
+      } else if (provider === 'openai') {
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`
           },
           body: JSON.stringify({
-            model,
+            model: 'gpt-4o-mini',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: JSON.stringify(evidencePacket) }
+            ],
+            response_format: { type: 'json_object' }
+          })
+        });
+        if (response.ok) {
+          const json = await response.json();
+          content = json.choices?.[0]?.message?.content || '{}';
+        } else {
+          console.warn(`[Weekly Digest AI] OpenAI API returned status ${response.status}: ${await response.text()}`);
+        }
+      } else {
+        // DeepSeek API
+        const response = await fetch('https://api.deepseek.com/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: 'deepseek-chat',
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: JSON.stringify(evidencePacket) }
@@ -249,7 +279,7 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
           const json = await response.json();
           content = json.choices?.[0]?.message?.content || '{}';
         } else {
-          console.warn(`[Weekly Digest AI] LLM API returned status ${response.status}: ${await response.text()}`);
+          console.warn(`[Weekly Digest AI] DeepSeek API returned status ${response.status}: ${await response.text()}`);
         }
       }
 

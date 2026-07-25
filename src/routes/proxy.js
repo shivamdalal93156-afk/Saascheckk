@@ -684,8 +684,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       total_spend: Number(totalSpend.toFixed(6)),
       saas_spend: Number(saasSpend.toFixed(6)),
       api_spend: Number(apiSpend.toFixed(6)),
-      plane1_spend: Number(Number(infraRes.rows[0].plane1_spend || 0).toFixed(6)),
-      plane2_spend: Number(Number(proxyRes.rows[0].plane2_spend || 0).toFixed(6)),
+      plane1_spend: Number(Number(row.plane1_spend || 0).toFixed(6)),
+      plane2_spend: Number(Number(row.plane2_spend || 0).toFixed(6)),
       
       // Separate audit fact vs forward-looking trend
       waste_detected_usd: wasteDetectedUsd,
@@ -705,8 +705,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       waste_percentage: wastePercentage,
       wasted_tokens: wastedTokens,
       total_tokens_used: totalTokensUsed,
-      routes_count: routesRes.rows[0].routes_count,
-      teams_count: teamsRes.rows[0].teams_count
+      routes_count: Number(row.routes_count || 0),
+      teams_count: Number(row.teams_count || 0)
     });
   } catch (err) {
     console.error('Error fetching dashboard rollup:', err.message);

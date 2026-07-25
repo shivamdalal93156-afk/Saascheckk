@@ -60,6 +60,20 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
     }
   };
 
+  const handleDeleteIntegration = async (id, provider) => {
+    if (!window.confirm(`Are you sure you want to disconnect ${provider.toUpperCase()} integration?`)) return;
+    try {
+      const res = await fetch(`/api/integrations/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to disconnect integration');
+      fetchServices();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   if (loading) {
     return (
       <div className="h-64 flex flex-col items-center justify-center gap-3">
@@ -287,6 +301,74 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
                         onClick={() => handleDeleteSubscription(row.id)}
                         className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
                         title="Delete Subscription Log"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* SECTION C — Connected Integrations (Tier 1 Spend Visibility Connectors) */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
+        <div className="flex items-center justify-between border-b border-border/60 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+              <CreditCard className="w-5 h-5 text-sky-400" />
+              <span>Section C — Connected Integrations</span>
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Tier 1 billing connectors (GitHub, OpenAI Billing, Vercel, Datadog) for automated spend ingestion</p>
+          </div>
+          <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-extrabold">
+            {(servicesData.connected_integrations || []).length} Connectors Active
+          </span>
+        </div>
+
+        {(servicesData.connected_integrations || []).length === 0 ? (
+          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
+            No Tier 1 billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                  <th className="py-3 px-4">Provider</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4">Connected Date</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(servicesData.connected_integrations || []).map((row) => (
+                  <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
+                    <td className="py-3.5 px-4 font-bold text-foreground uppercase flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center font-bold text-sky-400 text-[10px]">
+                        {row.provider.slice(0, 2)}
+                      </div>
+                      <span>{row.provider}</span>
+                    </td>
+                    <td className="py-3.5 px-4 text-muted-foreground font-medium">
+                      {row.type}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-muted-foreground">
+                      {row.created_at ? new Date(row.created_at).toLocaleDateString() : 'N/A'}
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        CONNECTED
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        onClick={() => handleDeleteIntegration(row.id, row.provider)}
+                        className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
+                        title="Disconnect Integration"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

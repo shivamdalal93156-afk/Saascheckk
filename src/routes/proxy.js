@@ -825,9 +825,28 @@ router.get('/services/summary', requireAuth, requireAdmin, async (req, res) => {
       };
     });
 
+    // Section C: Connected Integrations (Tier 1 Spend Visibility Connectors)
+    const integrationsRes = await query(
+      `SELECT id, provider, created_at, updated_at
+       FROM integrations
+       WHERE org_id = $1
+       ORDER BY created_at DESC`,
+      [org_id]
+    );
+
+    const connectedIntegrations = integrationsRes.rows.map(row => ({
+      id: row.id,
+      provider: row.provider,
+      label: row.provider.toUpperCase(),
+      type: 'Tier 1 — Spend Visibility Connector',
+      status: 'connected',
+      created_at: row.created_at
+    }));
+
     return res.json({
       api_services: apiServices,
-      saas_subscriptions: saasSubscriptions
+      saas_subscriptions: saasSubscriptions,
+      connected_integrations: connectedIntegrations
     });
   } catch (err) {
     console.error('Error fetching services summary:', err.message);

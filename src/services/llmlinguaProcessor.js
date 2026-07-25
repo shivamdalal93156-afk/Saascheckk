@@ -1,4 +1,4 @@
-import { pool } from '../config/db.js';
+import { query } from '../config/db.js';
 
 /**
  * Sends a prompt to the LLMLingua-2 Python microservice for compressibility scoring.
@@ -52,7 +52,7 @@ export async function processUnscoredLogsBatch(batchSize = 20) {
     // flagged/sampled sessions to avoid unnecessary computation in production.
     // Also, the background loop interval (LLMLINGUA_JOB_INTERVAL_MS) defaults to 5 minutes (300000ms) for dev/testing, 
     // but should be configured to run nightly (e.g. 24h interval) in production.
-    const unScoredRes = await pool.query(
+    const unScoredRes = await query(
       `SELECT id, org_id, input_tokens, prompt_text 
        FROM public.prompt_logs 
        WHERE llmlingua_processed = FALSE 
@@ -76,7 +76,7 @@ export async function processUnscoredLogsBatch(batchSize = 20) {
         const savingsPct = parseFloat(result.savings_pct || 0);
         const estimatedSavedTokens = Math.round((inputTokens * savingsPct) / 100);
 
-        await pool.query(
+        await query(
           `UPDATE public.prompt_logs 
            SET compressibility_score = $1, 
                llmlingua_savings_tokens = $2, 

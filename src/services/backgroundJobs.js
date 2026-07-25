@@ -6,6 +6,11 @@ import { processWasteLedgerBatch } from './wasteLedgerService.js';
  * Designed to run out of band relative to live proxy requests.
  */
 export function startBackgroundJobs() {
+  if (process.env.VERCEL || process.env.DISABLE_BACKGROUND_JOBS === 'true') {
+    console.log('[Background Jobs] Serverless environment detected (Vercel). Skipping background setTimeout timer loops.');
+    return;
+  }
+
   console.log('[Background Jobs] Initializing background task runners...');
 
   // 1. LLMLingua-2 Compression Batch Job

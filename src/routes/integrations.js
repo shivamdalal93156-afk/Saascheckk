@@ -81,16 +81,19 @@ router.post('/integrations', requireAuth, requireAdmin, async (req, res) => {
     const insertRes = await query(
       `INSERT INTO integrations (org_id, provider, encrypted_api_key)
        VALUES ($1, $2, $3)
-       RETURNING id, provider, created_at`,
+       ON CONFLICT (org_id, provider) 
+       DO UPDATE SET encrypted_api_key = EXCLUDED.encrypted_api_key, updated_at = NOW()
+       RETURNING id, provider, created_at, updated_at`,
       [org_id, provider, encryptedKey]
     );
 
-    return res.status(201).json({
+    return res.status(200).json({
       id: insertRes.rows[0].id,
-      provider: insertRes.rows[0].provider
+      provider: insertRes.rows[0].provider,
+      message: 'Integration saved successfully.'
     });
   } catch (err) {
-    console.error('Error saving integration:', err.message);
+    console.error('Error saving integration:', err.stack || err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

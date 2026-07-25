@@ -77,35 +77,11 @@ export async function getEmbedding(text, orgId, modelVersion = 'text-embedding-3
     console.warn('[Embeddings Cache Warning] Error reading embedding cache:', cacheErr.message);
   }
 
-  // 2. Cache Miss: Fetch from OpenAI API
-  let apiKey = process.env.OPENAI_API_KEY;
-  
-  if (orgId) {
-    try {
-      const res = await query(
-        `SELECT encrypted_api_key, encrypted_inference_api_key 
-         FROM integrations 
-         WHERE org_id = $1 AND provider = 'openai'`,
-        [orgId]
-      );
-      if (res.rows.length > 0) {
-        const row = res.rows[0];
-        const encryptedKey = row.encrypted_inference_api_key || row.encrypted_api_key;
-        if (encryptedKey) {
-          apiKey = decrypt(encryptedKey);
-        }
-      }
-    } catch (err) {
-      console.error('[Loop Detector Embeddings] Error fetching org OpenAI key:', err.message);
-    }
-  }
-  
-  if (!apiKey) {
-    apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
-  }
+  // 2. Cache Miss: Fetch using platform API key ONLY (never org/client key)
+  const apiKey = process.env.SAASCHECK_EMBEDDING_API_KEY || process.env.SAASCHECK_ANALYSIS_API_KEY || process.env.OPENAI_API_KEY;
   
   if (!apiKey || apiKey === 'sk-ds-mock-platform-key') {
-    throw new Error('No valid API key available for generating embeddings (SAASCHECK_ANALYSIS_API_KEY is mock).');
+    throw new Error('No valid platform API key available for generating embeddings.');
   }
 
   const provider = (process.env.ANALYSIS_PROVIDER || 'openai').toLowerCase();

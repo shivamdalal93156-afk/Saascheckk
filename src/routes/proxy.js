@@ -613,24 +613,48 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
 
   try {
-    const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [org_id]);
-    const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [org_id]);
-    const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [org_id]);
-    const savingsRes = await query('SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
-    const compressionRes = await query('SELECT COALESCE(SUM(llmlingua_savings_tokens), 0)::bigint as compression_tokens_saved FROM prompt_logs WHERE org_id = $1', [org_id]);
-    const minDateRes = await query('SELECT MIN(created_at) as earliest_date FROM prompt_logs WHERE org_id = $1', [org_id]);
-    const routesRes = await query('SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1', [org_id]);
-    const teamsRes = await query('SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1', [org_id]);
-    const tokensRes = await query('SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as total_tokens FROM prompt_logs WHERE org_id = $1', [org_id]);
-    const wastedTokensRes = await query('SELECT COALESCE(SUM(estimated_tokens_saved), 0)::bigint as wasted_tokens FROM loop_resolutions WHERE org_id = $1 AND status != \'dismissed\'', [org_id]);
+    const rollupRes = await query(
+      `WITH 
+         infra AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1),
+         manual AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1),
+         logs AS (
+           SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend,
+                  COALESCE(SUM(llmlingua_savings_tokens), 0)::bigint as compression_tokens_saved,
+                  MIN(created_at) as earliest_date,
+                  COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as total_tokens
+           FROM prompt_logs WHERE org_id = $1
+         ),
+         loops AS (
+           SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total,
+                  COALESCE(SUM(estimated_tokens_saved), 0)::bigint as wasted_tokens
+           FROM loop_resolutions WHERE org_id = $1 AND status != 'dismissed'
+         ),
+         routes AS (SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1),
+         teams AS (SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1)
+       SELECT 
+         infra.plane1_spend,
+         manual.manual_spend,
+         logs.plane2_spend,
+         logs.compression_tokens_saved,
+         logs.earliest_date,
+         logs.total_tokens,
+         loops.savings_total,
+         loops.wasted_tokens,
+         routes.routes_count,
+         teams.teams_count
+       FROM infra, manual, logs, loops, routes, teams`,
+      [org_id]
+    );
 
-    const saasSpend = Number(manualRes.rows[0].manual_spend);
-    const apiSpend = Number(proxyRes.rows[0].plane2_spend) + Number(infraRes.rows[0].plane1_spend);
+    const row = rollupRes.rows[0];
+
+    const saasSpend = Number(row.manual_spend || 0);
+    const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
     const totalSpend = saasSpend + apiSpend;
 
     // Past-tense Factual Audit Components
-    const loopRepeatWasteUsd = Number(savingsRes.rows[0].savings_total || 0);
-    const compressionTokensSaved = Number(compressionRes.rows[0].compression_tokens_saved || 0);
+    const loopRepeatWasteUsd = Number(row.savings_total || 0);
+    const compressionTokensSaved = Number(row.compression_tokens_saved || 0);
     // Exact deterministic token pruning value ($5.00 per 1M tokens rate)
     const compressionWasteUsd = Number(((compressionTokensSaved / 1000000) * 5.0).toFixed(6));
     
@@ -639,8 +663,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
 
     // Calculate days elapsed for monthly trend projection
     let daysElapsed = 1.0;
-    if (minDateRes.rows[0]?.earliest_date) {
-      const earliest = new Date(minDateRes.rows[0].earliest_date);
+    if (row.earliest_date) {
+      const earliest = new Date(row.earliest_date);
       const now = new Date();
       const diffDays = (now - earliest) / (1000 * 60 * 60 * 24);
       daysElapsed = Math.max(1.0, Number(diffDays.toFixed(2)));
@@ -649,8 +673,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     // Projected Savings (Monthly trend projection based on current rate)
     const projectedMonthlySavingsUsd = Number(((wasteDetectedUsd / daysElapsed) * 30.0).toFixed(6));
 
-    const loggedTokens = Number(tokensRes.rows[0].total_tokens);
-    const wastedTokens = Number(wastedTokensRes.rows[0].wasted_tokens);
+    const loggedTokens = Number(row.total_tokens || 0);
+    const wastedTokens = Number(row.wasted_tokens || 0);
 
     // Total tokens processed equals logged prompt tokens plus wasted repeat tokens
     const totalTokensUsed = Math.max(loggedTokens, loggedTokens + wastedTokens);

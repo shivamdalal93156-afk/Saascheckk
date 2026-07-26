@@ -617,32 +617,16 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       `WITH 
          infra AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1),
          manual AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1),
-         logs AS (
-           SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend,
-                  COALESCE(SUM(llmlingua_savings_tokens), 0)::bigint as compression_tokens_saved,
-                  MIN(created_at) as earliest_date,
-                  COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as total_tokens
-           FROM prompt_logs WHERE org_id = $1
-         ),
-         loops AS (
-           SELECT COALESCE(SUM(estimated_cost_saved), 0)::numeric as savings_total,
-                  COALESCE(SUM(estimated_tokens_saved), 0)::bigint as wasted_tokens
-           FROM loop_resolutions WHERE org_id = $1 AND status != 'dismissed'
-         ),
+         proxy AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1),
          routes AS (SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1),
          teams AS (SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1)
        SELECT 
          infra.plane1_spend,
          manual.manual_spend,
-         logs.plane2_spend,
-         logs.compression_tokens_saved,
-         logs.earliest_date,
-         logs.total_tokens,
-         loops.savings_total,
-         loops.wasted_tokens,
+         proxy.plane2_spend,
          routes.routes_count,
          teams.teams_count
-       FROM infra, manual, logs, loops, routes, teams`,
+       FROM infra, manual, proxy, routes, teams`,
       [org_id]
     );
 
@@ -652,59 +636,12 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
     const totalSpend = saasSpend + apiSpend;
 
-    // Past-tense Factual Audit Components
-    const loopRepeatWasteUsd = Number(row.savings_total || 0);
-    const compressionTokensSaved = Number(row.compression_tokens_saved || 0);
-    // Exact deterministic token pruning value ($5.00 per 1M tokens rate)
-    const compressionWasteUsd = Number(((compressionTokensSaved / 1000000) * 5.0).toFixed(6));
-    
-    // Total Past Measured Waste Fact (Both are measured past facts, so can be summed into one fact total)
-    const wasteDetectedUsd = Number((loopRepeatWasteUsd + compressionWasteUsd).toFixed(6));
-
-    // Calculate days elapsed for monthly trend projection
-    let daysElapsed = 1.0;
-    if (row.earliest_date) {
-      const earliest = new Date(row.earliest_date);
-      const now = new Date();
-      const diffDays = (now - earliest) / (1000 * 60 * 60 * 24);
-      daysElapsed = Math.max(1.0, Number(diffDays.toFixed(2)));
-    }
-    
-    // Projected Savings (Monthly trend projection based on current rate)
-    const projectedMonthlySavingsUsd = Number(((wasteDetectedUsd / daysElapsed) * 30.0).toFixed(6));
-
-    const loggedTokens = Number(row.total_tokens || 0);
-    const wastedTokens = Number(row.wasted_tokens || 0);
-
-    // Total tokens processed equals logged prompt tokens plus wasted repeat tokens
-    const totalTokensUsed = Math.max(loggedTokens, loggedTokens + wastedTokens);
-    const wastePercentage = totalTokensUsed === 0 ? 0.0 : Number(Math.min(100.0, (wastedTokens / totalTokensUsed) * 100).toFixed(2));
-
     return res.json({
       total_spend: Number(totalSpend.toFixed(6)),
       saas_spend: Number(saasSpend.toFixed(6)),
       api_spend: Number(apiSpend.toFixed(6)),
       plane1_spend: Number(Number(row.plane1_spend || 0).toFixed(6)),
       plane2_spend: Number(Number(row.plane2_spend || 0).toFixed(6)),
-      
-      // Separate audit fact vs forward-looking trend
-      waste_detected_usd: wasteDetectedUsd,
-      waste_breakdown: {
-        loop_repeat_waste_usd: Number(loopRepeatWasteUsd.toFixed(6)),
-        compression_waste_usd: compressionWasteUsd,
-        compression_tokens_saved: compressionTokensSaved
-      },
-      projected_monthly_savings_usd: projectedMonthlySavingsUsd,
-      
-      // Backward compatibility fields
-      estimated_savings_total: wasteDetectedUsd,
-      loop_resolution_savings: Number(loopRepeatWasteUsd.toFixed(6)),
-      prompt_compression_savings: compressionWasteUsd,
-      prompt_compression_tokens_saved: compressionTokensSaved,
-
-      waste_percentage: wastePercentage,
-      wasted_tokens: wastedTokens,
-      total_tokens_used: totalTokensUsed,
       routes_count: Number(row.routes_count || 0),
       teams_count: Number(row.teams_count || 0)
     });

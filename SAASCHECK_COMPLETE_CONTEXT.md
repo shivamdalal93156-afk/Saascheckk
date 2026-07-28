@@ -264,6 +264,7 @@ Two of the five broader "cost-saving levers" (model-routing, semantic/response c
 10. **The whole of Part 4.4 (verified prompt-optimization)** — fully speced, zero implementation yet.
 11. **Real-time Slack alert** (Part 4.6) — explicitly deferred, needs separate sign-off if ever pursued.
 12. **Cost at extreme usage** — no defensible hard number exists yet; original rough estimate was $60–170/month (LLMLingua hosting + embeddings + classifier calls) explicitly NOT validated against real traffic. Flat infra (Supabase, Vercel, Resend, LLMLingua VM once migrated off free WSL hosting) roughly $50-100/month before any AI-call volume is added. Recalculate for real once there are actual paying clients generating actual log volume — do not invent a precise number before then.
+13. **Local Laptop Background Sync Dependency** — Ongoing `infra_usage` data refreshes only occur when the local laptop background job runner is active (gated by `DISABLE_BACKGROUND_JOBS` or `process.env.VERCEL`). The initial sync upon integration connection (`POST /api/integrations`) is executed on-demand (with a 5s fallback timeout) on Vercel, but continuous updates rely on the local laptop server being active.
 
 ---
 

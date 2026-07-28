@@ -1,13 +1,14 @@
 import express from 'express';
 import { query } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
-import { validateOpenAIKey, pollOpenAIUsage } from '../services/openai.js';
-import { validateAnthropicKey, pollAnthropicUsage } from '../services/anthropic.js';
-import { validateVercelKey, pollVercelUsage } from '../services/vercel.js';
-import { validateGitHubKey, pollGitHubUsage } from '../services/github.js';
-import { validateTwilioKey, pollTwilioUsage } from '../services/twilio.js';
-import { validateDatadogKey, pollDatadogUsage } from '../services/datadog.js';
-import { validateMistralKey, pollMistralUsage } from '../services/mistral.js';
+import { validateOpenAIKey } from '../services/openai.js';
+import { validateAnthropicKey } from '../services/anthropic.js';
+import { validateVercelKey } from '../services/vercel.js';
+import { validateGitHubKey } from '../services/github.js';
+import { validateTwilioKey } from '../services/twilio.js';
+import { validateDatadogKey } from '../services/datadog.js';
+import { validateMistralKey } from '../services/mistral.js';
+import { runIntegrationPoll } from '../services/integrationSync.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -87,10 +88,40 @@ router.post('/integrations', requireAuth, requireAdmin, async (req, res) => {
       [org_id, provider, encryptedKey]
     );
 
-    return res.status(200).json({
+    const integration = {
       id: insertRes.rows[0].id,
-      provider: insertRes.rows[0].provider,
-      message: 'Integration saved successfully.'
+      org_id: org_id,
+      provider: provider,
+      encrypted_api_key: encryptedKey
+    };
+
+    // Auto-trigger initial poll immediately (awaited with 5s timeout)
+    let syncMessage = 'Integration saved successfully.';
+    
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - 30);
+    const startDate = start.toISOString().split('T')[0];
+    const endDate = end.toISOString().split('T')[0];
+
+    const pollPromise = runIntegrationPoll(integration, startDate, endDate);
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Sync timeout')), 5000)
+    );
+
+    try {
+      const count = await Promise.race([pollPromise, timeoutPromise]);
+      syncMessage = `Integration saved successfully. Initial sync fetched ${count} records.`;
+      console.log(`[Integrations] Auto-sync success on connect for integration ${integration.id}. Mapped ${count} records.`);
+    } catch (syncErr) {
+      console.warn(`[Integrations] Initial auto-sync timed out or failed for integration ${integration.id}:`, syncErr.message);
+      syncMessage = `Integration saved successfully. Initial sync is running in the background (Status: ${syncErr.message}).`;
+    }
+
+    return res.status(200).json({
+      id: integration.id,
+      provider: integration.provider,
+      message: syncMessage
     });
   } catch (err) {
     console.error('Error saving integration:', err.stack || err.message);
@@ -167,147 +198,10 @@ router.post('/integrations/:id/poll', requireAuth, requireAdmin, async (req, res
     }
 
     const integration = integrationRes.rows[0];
-    const decryptedKey = decrypt(integration.encrypted_api_key);
 
     console.log(`[Integrations] Decrypted key and starting poll for ${integration.provider}...`);
-
-    let finalRows = [];
-    if (integration.provider === 'openai') {
-      finalRows = await pollOpenAIUsage(
-        decryptedKey,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    } else if (integration.provider === 'anthropic') {
-      finalRows = await pollAnthropicUsage(
-        decryptedKey,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    } else if (integration.provider === 'vercel') {
-      const credentials = JSON.parse(decryptedKey);
-      finalRows = await pollVercelUsage(
-        credentials.token,
-        credentials.teamId,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    } else if (integration.provider === 'github') {
-      const credentials = JSON.parse(decryptedKey);
-      finalRows = await pollGitHubUsage(
-        credentials.token,
-        credentials.org,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    } else if (integration.provider === 'twilio') {
-      const credentials = JSON.parse(decryptedKey);
-      finalRows = await pollTwilioUsage(
-        credentials.accountSid,
-        credentials.authToken,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    } else if (integration.provider === 'datadog') {
-      const credentials = JSON.parse(decryptedKey);
-      finalRows = await pollDatadogUsage(
-        credentials.apiKey,
-        credentials.appKey,
-        credentials.region,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    } else if (integration.provider === 'mistral') {
-      finalRows = await pollMistralUsage(
-        decryptedKey,
-        integration.org_id,
-        integration.id,
-        resolvedStartDate,
-        resolvedEndDate
-      );
-    }
-
-    console.log(`[Integrations] Poller returned ${finalRows.length} rows. Upserting into DB...`);
-
-    let upsertCount = 0;
-    
-    // 2. Perform batch upsert based on provider category (infra vs provider tokens)
-    if (['vercel', 'github', 'twilio', 'datadog'].includes(integration.provider)) {
-      for (const row of finalRows) {
-        await query(
-          `INSERT INTO infra_usage (
-             org_id, integration_id, provider, resource_or_sku, date_bucket, quantity, unit, cost_usd, raw_response_json, cost_is_estimated
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           ON CONFLICT (integration_id, resource_or_sku, date_bucket)
-           DO UPDATE SET
-             quantity = EXCLUDED.quantity,
-             unit = EXCLUDED.unit,
-             cost_usd = EXCLUDED.cost_usd,
-             raw_response_json = EXCLUDED.raw_response_json,
-             cost_is_estimated = EXCLUDED.cost_is_estimated,
-             fetched_at = now()`,
-          [
-            row.org_id,
-            row.integration_id,
-            row.provider,
-            row.resource_or_sku,
-            row.date_bucket,
-            row.quantity,
-            row.unit,
-            row.cost_usd,
-            JSON.stringify(row.raw_response_json),
-            row.cost_is_estimated ?? false
-          ]
-        );
-        upsertCount++;
-      }
-    } else {
-      for (const row of finalRows) {
-        await query(
-          `INSERT INTO provider_usage (
-             org_id, integration_id, provider, provider_workspace_id, provider_key_id, model, date_bucket, input_tokens, output_tokens, cost_usd, raw_response_json
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-           ON CONFLICT (integration_id, provider_workspace_id, provider_key_id, model, date_bucket)
-           DO UPDATE SET
-             input_tokens = EXCLUDED.input_tokens,
-             output_tokens = EXCLUDED.output_tokens,
-             cost_usd = EXCLUDED.cost_usd,
-             raw_response_json = EXCLUDED.raw_response_json,
-             fetched_at = now()`,
-          [
-            row.org_id,
-            row.integration_id,
-            row.provider,
-            row.provider_workspace_id,
-            row.provider_key_id,
-            row.model,
-            row.date_bucket,
-            row.input_tokens,
-            row.output_tokens,
-            row.cost_usd,
-            JSON.stringify(row.raw_response_json)
-          ]
-        );
-        upsertCount++;
-      }
-    }
-
-    // Update integration updated_at timestamp
-    await query('UPDATE integrations SET updated_at = now() WHERE id = $1', [id]);
+    const upsertCount = await runIntegrationPoll(integration, resolvedStartDate, resolvedEndDate);
+    console.log(`[Integrations] Poller finished. Upserted ${upsertCount} rows.`);
 
     return res.json({ inserted_or_updated: upsertCount });
   } catch (err) {

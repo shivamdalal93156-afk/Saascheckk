@@ -362,94 +362,111 @@ router.post('/auth/oauth/callback', async (req, res) => {
       [googleName, userId]
     );
 
-    // 2. Resolve existing user workspace & role
-    let { orgId, appRole } = await getUserRoleAndWorkspace(userId);
+    // 2. Check for pending invite first (by invite_token or email) to support new & existing users joining
+    let invite = null;
+    let inviteTokenUsed = null;
 
-    // 3. If new OAuth user without workspace, check for pending invite by invite_token or userEmail
-    if (!orgId || !appRole) {
-      let invite = null;
+    if (req.body.invite_token && typeof req.body.invite_token === 'string') {
+      const inviteTokenTrimmed = req.body.invite_token.trim();
+      const inviteRes = await query(
+        `SELECT id, workspace_id, role, team_id FROM invites WHERE invite_token = $1 AND status = 'pending' AND expires_at > now()`,
+        [inviteTokenTrimmed]
+      );
+      if (inviteRes.rows.length > 0) {
+        invite = inviteRes.rows[0];
+        inviteTokenUsed = inviteTokenTrimmed;
+      }
+    }
 
-      // Check if invite_token passed in request body
-      if (req.body.invite_token && typeof req.body.invite_token === 'string') {
-        const inviteRes = await query(
-          `SELECT workspace_id, role, team_id FROM invites WHERE invite_token = $1 AND status = 'pending' AND expires_at > now()`,
-          [req.body.invite_token.trim()]
-        );
-        if (inviteRes.rows.length > 0) {
-          invite = inviteRes.rows[0];
-          await query(`UPDATE invites SET status = 'accepted' WHERE invite_token = $1`, [req.body.invite_token.trim()]);
+    if (!invite && userEmail) {
+      const emailInviteRes = await query(
+        `SELECT id, workspace_id, role, invite_token, team_id FROM invites WHERE LOWER(email) = $1 AND status = 'pending' AND expires_at > now() LIMIT 1`,
+        [userEmail]
+      );
+      if (emailInviteRes.rows.length > 0) {
+        invite = emailInviteRes.rows[0];
+        inviteTokenUsed = invite.invite_token;
+      }
+    }
+
+    let orgId = null;
+    let appRole = null;
+
+    if (invite) {
+      orgId = invite.workspace_id;
+      appRole = invite.role || 'developer';
+
+      if (inviteTokenUsed) {
+        await query(`UPDATE invites SET status = 'accepted' WHERE invite_token = $1`, [inviteTokenUsed]);
+      } else {
+        await query(`UPDATE invites SET status = 'accepted' WHERE id = $1`, [invite.id]);
+      }
+
+      const teamMemberRole = appRole === 'developer' ? 'member' : appRole;
+      await query(
+        `INSERT INTO team_members (org_id, user_id, role, team_id) 
+         VALUES ($1, $2, $3, $4) 
+         ON CONFLICT (team_id, user_id) DO NOTHING`,
+        [orgId, userId, teamMemberRole, invite.team_id || null]
+      );
+
+      await query(
+        `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) 
+         DO UPDATE SET app_role = $3, workspace_id = $2`,
+        [userId, orgId, appRole]
+      );
+    } else {
+      // No pending invite.
+      if (req.body.intent === 'developer') {
+        // Must already be a registered developer to access developer role
+        const existing = await getUserRoleAndWorkspace(userId);
+        if (existing.appRole === 'developer') {
+          orgId = existing.orgId;
+          appRole = 'developer';
+        } else {
+          return res.status(403).json({ 
+            error: 'No invitation found for this email — ask your organisation admin to invite you.' 
+          });
         }
-      }
+      } else {
+        const existing = await getUserRoleAndWorkspace(userId);
+        orgId = existing.orgId;
+        appRole = existing.appRole;
 
-      // If no invite_token passed, check if a pending invite exists for userEmail
-      if (!invite && userEmail) {
-        const emailInviteRes = await query(
-          `SELECT id, workspace_id, role, invite_token, team_id FROM invites WHERE LOWER(email) = $1 AND status = 'pending' AND expires_at > now() LIMIT 1`,
-          [userEmail]
-        );
-        if (emailInviteRes.rows.length > 0) {
-          invite = emailInviteRes.rows[0];
-          await query(`UPDATE invites SET status = 'accepted' WHERE id = $1`, [invite.id]);
+        if (!orgId || !appRole) {
+          appRole = 'admin';
+          const orgAccountType = req.body.intent === 'single_person' ? 'single_person' : 'organisation';
+          const defaultOrgName = userEmail 
+            ? (req.body.intent === 'single_person' ? `${userEmail.split('@')[0]}'s Workspace` : `${userEmail.split('@')[0]}'s Organisation`)
+            : 'Personal Workspace';
+
+          const orgInsert = await query(
+            `INSERT INTO organizations (id, name, owner_id, account_type)
+             VALUES (gen_random_uuid(), $1, $2, $3)
+             RETURNING id`,
+            [defaultOrgName, userId, orgAccountType]
+          );
+          orgId = orgInsert.rows[0].id;
+
+          await query(
+            `INSERT INTO teams (org_id, name) VALUES ($1, 'Personal Workspace') ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name`,
+            [orgId]
+          );
+
+          await query(
+            `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT (id) DO NOTHING`,
+            [orgId, userId]
+          );
+
+          await query(
+            `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
+             VALUES ($1, $2, 'admin')
+             ON CONFLICT (user_id) DO UPDATE SET app_role = 'admin', workspace_id = $2`,
+            [userId, orgId]
+          );
         }
-      }
-
-      // If pending invite was found, attach user to invited workspace
-      if (invite) {
-        orgId = invite.workspace_id;
-        appRole = invite.role || 'developer';
-
-        const teamMemberRole = appRole === 'developer' ? 'member' : appRole;
-        await query(
-          `INSERT INTO team_members (org_id, user_id, role, team_id) VALUES ($1, $2, $3, $4) ON CONFLICT (team_id, user_id) DO NOTHING`,
-          [orgId, userId, teamMemberRole, invite.team_id || null]
-        );
-
-        await query(
-          `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (user_id) DO UPDATE SET app_role = $3, workspace_id = $2`,
-          [userId, orgId, appRole]
-        );
-      } 
-      // Strict Lock for Developer Intent: If user explicitly chose Developer flow but has no pending invite, reject!
-      else if (req.body.intent === 'developer') {
-        return res.status(403).json({ error: 'No invitation found for this email — ask your organisation admin to invite you.' });
-      }
-      // Otherwise (no pending invite, Organisation or Individual intent), auto-provision new workspace
-      else {
-        appRole = 'admin';
-        const orgAccountType = req.body.intent === 'single_person' ? 'single_person' : 'organisation';
-        const defaultOrgName = userEmail 
-          ? (req.body.intent === 'single_person' ? `${userEmail.split('@')[0]}'s Workspace` : `${userEmail.split('@')[0]}'s Organisation`)
-          : 'Personal Workspace';
-
-        const orgInsert = await query(
-          `INSERT INTO organizations (id, name, owner_id, account_type)
-           VALUES (gen_random_uuid(), $1, $2, $3)
-           RETURNING id`,
-          [defaultOrgName, userId, orgAccountType]
-        );
-        orgId = orgInsert.rows[0].id;
-
-        // Auto-provision default team "Personal Workspace"
-        await query(
-          `INSERT INTO teams (org_id, name) VALUES ($1, 'Personal Workspace') ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name`,
-          [orgId]
-        );
-
-        // Create team_members entry for owner
-        await query(
-          `INSERT INTO team_members (org_id, user_id, role) VALUES ($1, $2, 'admin') ON CONFLICT (id) DO NOTHING`,
-          [orgId, userId]
-        );
-
-        // Create user_roles entry
-        await query(
-          `INSERT INTO public.user_roles (user_id, workspace_id, app_role)
-           VALUES ($1, $2, 'admin')
-           ON CONFLICT (user_id) DO UPDATE SET app_role = 'admin', workspace_id = $2`,
-          [userId, orgId]
-        );
       }
     }
 

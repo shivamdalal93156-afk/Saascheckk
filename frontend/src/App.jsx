@@ -164,6 +164,21 @@ export default function App() {
   const [convertLoading, setConvertLoading] = useState(false);
   const [convertError, setConvertError] = useState('');
 
+  // Parse URL search parameters on mount
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const inviteToken = searchParams.get('invite_token');
+    const intent = searchParams.get('intent');
+
+    if (inviteToken) {
+      sessionStorage.setItem('saascheck_invite_token', inviteToken);
+      sessionStorage.setItem('saascheck_oauth_intent', 'developer');
+      setAuthView('auth');
+    } else if (intent) {
+      sessionStorage.setItem('saascheck_oauth_intent', intent);
+    }
+  }, []);
+
   useEffect(() => {
     if (token) {
       fetch('/api/auth/me', {
@@ -293,10 +308,11 @@ export default function App() {
             throw new Error(error?.message || 'Google OAuth authentication failed.');
           }
 
-          const inviteToken = sessionStorage.getItem('saascheck_invite_token') || '';
+          const searchParams = new URLSearchParams(window.location.search);
+          const inviteToken = searchParams.get('invite_token') || sessionStorage.getItem('saascheck_invite_token') || '';
           if (inviteToken) sessionStorage.removeItem('saascheck_invite_token');
 
-          const intent = sessionStorage.getItem('saascheck_oauth_intent') || 'organisation';
+          const intent = searchParams.get('intent') || sessionStorage.getItem('saascheck_oauth_intent') || 'organisation';
           if (sessionStorage.getItem('saascheck_oauth_intent')) sessionStorage.removeItem('saascheck_oauth_intent');
 
           // Send access_token & optional invite_token/intent to backend POST /api/auth/oauth/callback for server-side verification

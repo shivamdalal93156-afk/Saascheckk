@@ -5,10 +5,14 @@ import './auth.css';
 
 export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
   // Step state: 1 (Account Type Selection) | 2 (Auth Action Form / Developer OAuth Only)
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(() => {
+    return sessionStorage.getItem('saascheck_invite_token') ? 2 : 1;
+  });
 
   // 'organisation' | 'single_person' | 'developer'
-  const [accountType, setAccountType] = useState('organisation');
+  const [accountType, setAccountType] = useState(() => {
+    return sessionStorage.getItem('saascheck_oauth_intent') || 'organisation';
+  });
   
   // 'login' | 'signup'
   const [mode, setMode] = useState('signup');
@@ -18,7 +22,9 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [orgName, setOrgName] = useState('');
-  const [inviteToken, setInviteToken] = useState('');
+  const [inviteToken, setInviteToken] = useState(() => {
+    return sessionStorage.getItem('saascheck_invite_token') || '';
+  });
 
   // UI states
   const [loading, setLoading] = useState(false);
@@ -44,7 +50,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`
+          redirectTo: `${window.location.origin}/auth/callback?intent=${accountType}${inviteToken.trim() ? `&invite_token=${inviteToken.trim()}` : ''}`
         }
       });
       if (error) throw error;

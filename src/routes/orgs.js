@@ -188,7 +188,7 @@ router.get('/members/assignee-options', requireAuth, async (req, res) => {
   try {
     // 1. Fetch people (users) in this organization from team_members
     const peopleRes = await query(
-      `SELECT u.id, u.email,
+      `SELECT DISTINCT u.id, u.email,
               COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(u.email, '@', 1)) as name
        FROM auth.users u
        JOIN team_members tm ON u.id = tm.user_id

@@ -13,6 +13,15 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Log Content-Length of incoming proxy requests before parsing
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/proxy/')) {
+    const contentLength = req.headers['content-length'];
+    console.log(`[Proxy Request Init] Path: ${req.path}, Content-Length: ${contentLength || 'unknown'} bytes`);
+  }
+  next();
+});
+
 app.use(express.json({ limit: '25mb' }));
 
 // Dynamic CORS Middleware

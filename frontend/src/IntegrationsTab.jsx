@@ -49,6 +49,15 @@ const MODEL_GROUPS = [
       { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro (2M Context Window)' },
       { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Low-Latency)' }
     ]
+  },
+  {
+    provider: 'OpenRouter',
+    models: [
+      { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet' },
+      { id: 'deepseek/deepseek-r1', label: 'DeepSeek R1' },
+      { id: 'openai/gpt-4o', label: 'GPT-4o' }
+    ]
   }
 ];
 

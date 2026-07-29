@@ -902,11 +902,19 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     await client.query('BEGIN');
 
     const pLower = provider.trim().toLowerCase();
-    const compatibilityMode = pLower.includes('anthropic') ? 'anthropic-compatible' : 'openai-compatible';
-    const label = `${provider.toUpperCase()} (${model.trim()})`;
+    let compatibilityMode = 'openai-compatible';
+    let baseUrl = 'https://api.openai.com/v1';
 
+    if (pLower.includes('anthropic')) {
+      compatibilityMode = 'anthropic-compatible';
+      baseUrl = 'https://api.anthropic.com';
+    } else if (pLower.includes('openrouter')) {
+      compatibilityMode = 'openai-compatible';
+      baseUrl = 'https://openrouter.ai/api/v1';
+    }
+
+    const label = `${provider.toUpperCase()} (${model.trim()})`;
     const encryptedKey = encrypt(upstream_api_key.trim());
-    const baseUrl = pLower.includes('anthropic') ? 'https://api.anthropic.com' : 'https://api.openai.com/v1';
 
     const routeRes = await client.query(
       `INSERT INTO proxy_routes (org_id, label, upstream_base_url, encrypted_upstream_api_key, compatibility_mode)

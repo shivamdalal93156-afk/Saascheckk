@@ -1626,6 +1626,57 @@ export async function isBudgetExceededAndBlocked(orgId) {
   return false;
 }
 
+// Helper to copy and sanitize response headers from upstream to client
+export function sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody) {
+  res.status(upstreamResponse.status);
+  
+  for (const [key, value] of upstreamResponse.headers.entries()) {
+    const k = key.toLowerCase();
+    if (
+      k === 'content-encoding' || 
+      k === 'transfer-encoding' || 
+      k === 'content-length' || 
+      k === 'connection' || 
+      k === 'keep-alive'
+    ) {
+      continue;
+    }
+    res.set(key, value);
+  }
+
+  if (!res.get('Content-Type')) {
+    res.set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json');
+  }
+
+  res.send(rawBody);
+}
+
+// Helper to sanitize stream headers
+export function getSanitizedStreamHeaders(upstreamResponse) {
+  const streamHeaders = {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive'
+  };
+  
+  for (const [key, value] of upstreamResponse.headers.entries()) {
+    const k = key.toLowerCase();
+    if (
+      k === 'content-encoding' || 
+      k === 'transfer-encoding' || 
+      k === 'content-length' || 
+      k === 'connection' || 
+      k === 'keep-alive' ||
+      k === 'content-type' ||
+      k === 'cache-control'
+    ) {
+      continue;
+    }
+    streamHeaders[key] = value;
+  }
+  return streamHeaders;
+}
+
 // 1. OpenAI-Compatible Proxy Endpoint
 router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) => {
   const authHeader = req.headers.authorization || '';
@@ -1674,10 +1725,12 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     const upstreamUrl = `${base}${cleanPath}${queryString}`;
 
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${realApiKey}`
-    };
+    // Forward all incoming client headers as-is, swapping only key and removing conflicting/sensitive headers
+    const headers = { ...req.headers };
+    delete headers.host;
+    delete headers['content-length'];
+    headers['authorization'] = `Bearer ${realApiKey}`;
+    delete headers['x-api-key'];
 
     console.log(`[Proxy] Forwarding OpenAI-compatible request to ${upstreamUrl} for org ${orgId}...`);
     const upstreamResponse = await fetch(upstreamUrl, {
@@ -1694,11 +1747,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     }
 
     if (req.body.stream) {
-      res.writeHead(upstreamResponse.status, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-      });
+      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
+      res.writeHead(upstreamResponse.status, streamHeaders);
 
       const reader = upstreamResponse.body.getReader();
       const decoder = new TextDecoder();
@@ -1754,8 +1804,16 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       });
 
     } else {
-      const responseData = await upstreamResponse.json();
-      res.status(upstreamResponse.status).json(responseData);
+      // Pure passthrough response sending (no re-serialization, no field dropping)
+      const rawBody = await upstreamResponse.text();
+      sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody);
+
+      let responseData = {};
+      try {
+        responseData = JSON.parse(rawBody);
+      } catch (e) {
+        // Fail-open parsed copy fallback
+      }
 
       logRequestAsync({
         orgId,
@@ -1828,11 +1886,13 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     const upstreamUrl = `${base}${cleanPath}${queryString}`;
 
-    const headers = {
-      'Content-Type': 'application/json',
-      'x-api-key': realApiKey,
-      'anthropic-version': req.headers['anthropic-version'] || '2023-06-01'
-    };
+    // Forward all incoming client headers as-is, swapping only key and removing conflicting/sensitive headers
+    const headers = { ...req.headers };
+    delete headers.host;
+    delete headers['content-length'];
+    headers['x-api-key'] = realApiKey;
+    headers['anthropic-version'] = req.headers['anthropic-version'] || '2023-06-01';
+    delete headers['authorization'];
 
     console.log(`[Proxy] Forwarding Anthropic-compatible request to ${upstreamUrl} for org ${orgId}...`);
     const upstreamResponse = await fetch(upstreamUrl, {
@@ -1849,11 +1909,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     }
 
     if (req.body.stream) {
-      res.writeHead(upstreamResponse.status, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-      });
+      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
+      res.writeHead(upstreamResponse.status, streamHeaders);
 
       const reader = upstreamResponse.body.getReader();
       const decoder = new TextDecoder();
@@ -1914,8 +1971,16 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       });
 
     } else {
-      const responseData = await upstreamResponse.json();
-      res.status(upstreamResponse.status).json(responseData);
+      // Pure passthrough response sending (no re-serialization, no field dropping)
+      const rawBody = await upstreamResponse.text();
+      sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody);
+
+      let responseData = {};
+      try {
+        responseData = JSON.parse(rawBody);
+      } catch (e) {
+        // Fail-open parsed copy fallback
+      }
 
       let textContent = '';
       if (responseData.content && Array.isArray(responseData.content)) {

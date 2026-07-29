@@ -1531,7 +1531,7 @@ export async function logRequestAsync({
             org_id, session_id, developer_key_id, project_name, 
             loop_details, estimated_tokens_saved, estimated_cost_saved, status
           ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
-          ON CONFLICT (org_id, session_id) DO NOTHING`,
+          ON CONFLICT (org_id, session_id, loop_sequence_number) DO NOTHING`,
           [
             orgId,
             sessionId,

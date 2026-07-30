@@ -62,8 +62,10 @@ const MODEL_GROUPS = [
   {
     provider: 'Amazon Bedrock',
     models: [
-      { id: 'anthropic.claude-3-5-sonnet-20241022-v2:0', label: 'Claude 3.5 Sonnet v2 (Bedrock)' },
-      { id: 'us.anthropic.claude-3-5-sonnet-20241022-v2:0', label: 'Claude 3.5 Sonnet v2 (Bedrock Cross-Region)' }
+      { id: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0', label: 'Claude 4.5 Sonnet (Bedrock Cross-Region)' },
+      { id: 'anthropic.claude-sonnet-4-5-20250929-v1:0', label: 'Claude 4.5 Sonnet (Bedrock On-Demand)' },
+      { id: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', label: 'Claude 4.5 Haiku (Bedrock Cross-Region)' },
+      { id: 'anthropic.claude-haiku-4-5-20251001-v1:0', label: 'Claude 4.5 Haiku (Bedrock On-Demand)' }
     ]
   }
 ];

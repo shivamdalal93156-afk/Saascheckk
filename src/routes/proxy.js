@@ -2240,16 +2240,18 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
     const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
     const sessionId = await getOrCreateSession(developerKeyId, projectName);
 
-    const modelInput = req.body.model || 'anthropic.claude-3-5-sonnet-20241022-v2:0';
+    const modelInput = req.body.model || 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
     
     // Model ID mapping
     const modelMapping = {
+      'claude-4-5-sonnet': 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+      'claude-4.5-sonnet': 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
+      'claude-haiku-4-5': 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+      'claude-4.5-haiku': 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
       'claude-3-5-sonnet-20241022': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
       'claude-3.5-sonnet': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
-      'claude-3-5-sonnet': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
       'claude-3-5-haiku-20241022': 'anthropic.claude-3-5-haiku-20241022-v1:0',
-      'claude-3-haiku': 'anthropic.claude-3-haiku-20240307-v1:0',
-      'claude-3.5-sonnet-v2': 'anthropic.claude-3-5-sonnet-20241022-v2:0'
+      'claude-3-haiku': 'anthropic.claude-3-haiku-20240307-v1:0'
     };
     const bedrockModelId = modelMapping[modelInput] || modelInput;
 

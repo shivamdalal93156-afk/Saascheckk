@@ -86,7 +86,7 @@ async function main() {
         'Authorization': `Bearer ${mockApiKey}`
       },
       body: JSON.stringify({
-        model: 'us.anthropic.claude-3-5-sonnet-20241022-v2:0', // using cross-region inference ID if region allows, otherwise defaults
+        model: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
         messages: [
           { role: 'user', content: 'Say hello in 5 words.' }
         ],
@@ -143,7 +143,7 @@ async function main() {
         'Authorization': `Bearer ${mockApiKey}`
       },
       body: JSON.stringify({
-        model: 'us.anthropic.claude-3-5-sonnet-20241022-v2:0',
+        model: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0',
         messages: [
           { role: 'user', content: 'Say world in 1 word.' }
         ]

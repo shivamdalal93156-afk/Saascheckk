@@ -244,6 +244,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
       for (const file of highConfFiles) {
         const baseName = getBaseName(file.name);
+        const fileContentStr = getFileContent(currLog.prompt_text, file.name);
+        const identifiers = extractFileIdentifiers(fileContentStr);
         let isUsed = false;
 
         // Check turn t (assistant response) and subsequent turns t+1 and t+2 (both user prompts and assistant responses)
@@ -251,13 +253,27 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
           const textToCheck = (logs[k].completion_text || '') + ' ' + (k > t ? (logs[k].prompt_text || '') : '');
           const lowerText = textToCheck.toLowerCase();
 
+          // Check literal path or basename
           if (lowerText.includes(file.name.toLowerCase()) || (baseName && lowerText.includes(baseName.toLowerCase()))) {
+            isUsed = true;
+            break;
+          }
+
+          // Check content declarations/identifiers (helps avoid false positives when filename isn't typed out)
+          let matchedId = false;
+          for (const id of identifiers) {
+            if (lowerText.includes(id)) {
+              matchedId = true;
+              break;
+            }
+          }
+          if (matchedId) {
             isUsed = true;
             break;
           }
         }
 
-        const contentLength = getFileContentLength(currLog.prompt_text, file.name);
+        const contentLength = fileContentStr.length;
         const estimatedTokens = contentLength > 0 ? Math.round(contentLength / 4) : 0;
 
         if (!isUsed) {
@@ -508,15 +524,10 @@ function getUnescapedPromptText(promptText) {
   return promptText;
 }
 
-function getFileContentLength(promptText, fileName) {
-  if (!promptText || !fileName) return 0;
-  
+function getFileContent(promptText, fileName) {
+  if (!promptText || !fileName) return '';
   const plainText = getUnescapedPromptText(promptText);
-  
-  // Clean path to handle regex special characters
   const esc = fileName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
-  
-  // Match <file path="fileName">content</file> or similar tags
   const regexes = [
     new RegExp(`<file(?:_content)?\\s+(?:path|name)="${esc}">([\\s\\S]*?)<\\/file(?:_content)?>`, 'i'),
     new RegExp(`<file(?:_content)?\\s+(?:path|name)='${esc}'>([\\s\\S]*?)<\\/file(?:_content)?>`, 'i')
@@ -525,8 +536,36 @@ function getFileContentLength(promptText, fileName) {
   for (const regex of regexes) {
     const match = regex.exec(plainText);
     if (match && match[1]) {
-      return match[1].trim().length;
+      return match[1].trim();
     }
   }
-  return 0;
+  return '';
+}
+
+function getFileContentLength(promptText, fileName) {
+  return getFileContent(promptText, fileName).length;
+}
+
+function extractFileIdentifiers(content) {
+  if (!content) return [];
+  const ids = new Set();
+  
+  // Match declarations: function, const, let, var, class, def, interface, type
+  const declRegex = /(?:function|const|let|var|class|def|interface|type)\s+([a-zA-Z0-9_$]+)/g;
+  let match;
+  while ((match = declRegex.exec(content)) !== null) {
+    if (match[1] && match[1].length >= 3) {
+      ids.add(match[1].toLowerCase());
+    }
+  }
+  
+  // Match function calls or invocations
+  const funcRegex = /([a-zA-Z0-9_$]+)\s*\(/g;
+  while ((match = funcRegex.exec(content)) !== null) {
+    if (match[1] && match[1].length >= 3) {
+      ids.add(match[1].toLowerCase());
+    }
+  }
+  
+  return Array.from(ids);
 }

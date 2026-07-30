@@ -3,6 +3,7 @@ import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
+import { BedrockRuntimeClient, InvokeModelCommand, InvokeModelWithResponseStreamCommand } from '@aws-sdk/client-bedrock-runtime';
 
 const router = express.Router();
 
@@ -869,7 +870,6 @@ router.get('/proxy/logs', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// POST /api/integrations/batch-generate-keys - Atomic batch generation of N virtual keys off 1 real key (Admin Only)
 router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   const { provider, model, upstream_api_key, keys } = req.body;
@@ -880,9 +880,27 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
   if (!model || typeof model !== 'string' || model.trim() === '') {
     return res.status(400).json({ error: 'model is required (e.g. gpt-4o, claude-3-5-sonnet).' });
   }
-  if (!upstream_api_key || typeof upstream_api_key !== 'string' || upstream_api_key.trim() === '') {
-    return res.status(400).json({ error: 'upstream_api_key is required.' });
+
+  const pLower = provider.trim().toLowerCase();
+  const isBedrock = pLower.includes('bedrock');
+
+  if (!isBedrock) {
+    if (!upstream_api_key || typeof upstream_api_key !== 'string' || upstream_api_key.trim() === '') {
+      return res.status(400).json({ error: 'upstream_api_key is required.' });
+    }
+  } else {
+    const { bedrock_access_key_id, bedrock_secret_access_key, bedrock_region } = req.body;
+    if (!bedrock_access_key_id || typeof bedrock_access_key_id !== 'string' || bedrock_access_key_id.trim() === '') {
+      return res.status(400).json({ error: 'bedrock_access_key_id is required.' });
+    }
+    if (!bedrock_secret_access_key || typeof bedrock_secret_access_key !== 'string' || bedrock_secret_access_key.trim() === '') {
+      return res.status(400).json({ error: 'bedrock_secret_access_key is required.' });
+    }
+    if (!bedrock_region || typeof bedrock_region !== 'string' || bedrock_region.trim() === '') {
+      return res.status(400).json({ error: 'bedrock_region is required.' });
+    }
   }
+
   if (!Array.isArray(keys) || keys.length === 0) {
     return res.status(400).json({ error: 'keys array with at least 1 entry is required.' });
   }
@@ -901,9 +919,9 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     // 1. BEGIN TRANSACTION for atomicity guarantee
     await client.query('BEGIN');
 
-    const pLower = provider.trim().toLowerCase();
     let compatibilityMode = 'openai-compatible';
     let baseUrl = 'https://api.openai.com/v1';
+    let finalApiKey = upstream_api_key || 'bedrock';
 
     if (pLower.includes('anthropic')) {
       compatibilityMode = 'anthropic-compatible';
@@ -911,10 +929,14 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     } else if (pLower.includes('openrouter')) {
       compatibilityMode = 'openai-compatible';
       baseUrl = 'https://openrouter.ai/api/v1';
+    } else if (isBedrock) {
+      compatibilityMode = 'bedrock-compatible';
+      baseUrl = 'bedrock://aws';
+      finalApiKey = req.body.bedrock_secret_access_key;
     }
 
     const label = `${provider.toUpperCase()} (${model.trim()})`;
-    const encryptedKey = encrypt(upstream_api_key.trim());
+    const encryptedKey = encrypt(finalApiKey.trim());
 
     const routeRes = await client.query(
       `INSERT INTO proxy_routes (org_id, label, upstream_base_url, encrypted_upstream_api_key, compatibility_mode)
@@ -924,6 +946,15 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     );
 
     const routeId = routeRes.rows[0].id;
+
+    if (isBedrock) {
+      const encryptedSecret = encrypt(req.body.bedrock_secret_access_key.trim());
+      await client.query(
+        `INSERT INTO bedrock_credentials (proxy_route_id, access_key_id, encrypted_secret_access_key, region)
+         VALUES ($1, $2, $3, $4)`,
+        [routeId, req.body.bedrock_access_key_id.trim(), encryptedSecret, req.body.bedrock_region.trim()]
+      );
+    }
     const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${compatibilityMode}`;
 
     const generatedKeys = [];
@@ -2121,6 +2152,284 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
   } catch (err) {
     console.error('[Anthropic Proxy Error]:', err.message);
+    return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
+  }
+});
+
+// 3. Amazon Bedrock Proxy Endpoint
+router.post('/proxy/bedrock-compatible/*', async (req, res) => {
+  const authHeader = req.headers.authorization || req.headers['x-api-key'] || '';
+  let virtualKey = '';
+  if (authHeader.startsWith('Bearer ')) {
+    virtualKey = authHeader.slice(7).trim();
+  } else {
+    virtualKey = authHeader.trim();
+  }
+
+  if (!virtualKey) {
+    return res.status(401).json({ error: 'Unauthorized: Missing or invalid API key' });
+  }
+
+  try {
+    const devKeyRes = await query(
+      `SELECT dk.id as developer_key_id, dk.org_id, 
+              r.id as proxy_route_id, r.label as proxy_route_label, r.compatibility_mode,
+              bc.access_key_id, bc.encrypted_secret_access_key, bc.region
+       FROM developer_keys dk 
+       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
+       LEFT JOIN bedrock_credentials bc ON r.id = bc.proxy_route_id
+       WHERE dk.api_key = $1`,
+      [virtualKey]
+    );
+
+    if (devKeyRes.rows.length === 0) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
+    }
+
+    const { 
+      developer_key_id: developerKeyId, 
+      org_id: orgId, 
+      access_key_id: accessKeyId, 
+      encrypted_secret_access_key: encryptedSecret, 
+      region 
+    } = devKeyRes.rows[0];
+
+    if (!accessKeyId || !encryptedSecret || !region) {
+      return res.status(400).json({ error: 'Bad Request: Selected route is not configured for Amazon Bedrock credentials.' });
+    }
+
+    // Check budget limit block
+    const isBlocked = await isBudgetExceededAndBlocked(orgId);
+    if (isBlocked) {
+      return res.status(429).json({ error: 'Budget threshold exceeded — contact your admin' });
+    }
+
+    const secretAccessKey = decrypt(encryptedSecret);
+    const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
+    const sessionId = await getOrCreateSession(developerKeyId, projectName);
+
+    const modelInput = req.body.model || 'anthropic.claude-3-5-sonnet-20241022-v2:0';
+    
+    // Model ID mapping
+    const modelMapping = {
+      'claude-3-5-sonnet-20241022': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+      'claude-3.5-sonnet': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+      'claude-3-5-sonnet': 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+      'claude-3-5-haiku-20241022': 'anthropic.claude-3-5-haiku-20241022-v1:0',
+      'claude-3-haiku': 'anthropic.claude-3-haiku-20240307-v1:0',
+      'claude-3.5-sonnet-v2': 'anthropic.claude-3-5-sonnet-20241022-v2:0'
+    };
+    const bedrockModelId = modelMapping[modelInput] || modelInput;
+
+    const attachedFilesMeta = extractFileReferences(req.body);
+
+    // Format prompt text for caching/analytics logs
+    const promptText = formatPromptText(req.body);
+
+    // Initialize AWS Bedrock client
+    const bedrockClient = new BedrockRuntimeClient({
+      region,
+      credentials: {
+        accessKeyId,
+        secretAccessKey
+      }
+    });
+
+    // Detect format
+    const isAnthropicFormat = !!(req.body.anthropic_version || req.headers['x-api-key'] || (req.body.max_tokens !== undefined && !req.body.messages?.some(m => m.role === 'system')));
+
+    // Translate body to Bedrock Anthropic payload
+    let bedrockPayload = {};
+    if (isAnthropicFormat) {
+      bedrockPayload = {
+        anthropic_version: req.body.anthropic_version || 'bedrock-2023-05-31',
+        max_tokens: req.body.max_tokens || 4000,
+        messages: req.body.messages || [],
+        system: req.body.system,
+        temperature: req.body.temperature,
+        top_p: req.body.top_p,
+        top_k: req.body.top_k,
+        stop_sequences: req.body.stop_sequences
+      };
+    } else {
+      // OpenAI format translation
+      const openaiMessages = req.body.messages || [];
+      const systemMessage = openaiMessages.find(m => m.role === 'system');
+      const messages = openaiMessages.filter(m => m.role !== 'system').map(m => {
+        return {
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+          content: m.content
+        };
+      });
+
+      bedrockPayload = {
+        anthropic_version: 'bedrock-2023-05-31',
+        max_tokens: req.body.max_tokens || req.body.max_completion_tokens || 4000,
+        messages,
+        system: systemMessage ? systemMessage.content : undefined,
+        temperature: req.body.temperature,
+        top_p: req.body.top_p,
+        stop_sequences: req.body.stop || req.body.stop_sequences
+      };
+    }
+
+    const isStream = !!req.body.stream;
+
+    if (isStream) {
+      const command = new InvokeModelWithResponseStreamCommand({
+        modelId: bedrockModelId,
+        contentType: 'application/json',
+        accept: 'application/json',
+        body: JSON.stringify(bedrockPayload)
+      });
+
+      const response = await bedrockClient.send(command);
+
+      // Set streaming headers
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive'
+      });
+
+      let fullCompletionText = '';
+      let inputTokens = 0;
+      let outputTokens = 0;
+
+      try {
+        const textDecoder = new TextDecoder();
+        for await (const event of response.body) {
+          if (event.chunk && event.chunk.bytes) {
+            const decoded = JSON.parse(textDecoder.decode(event.chunk.bytes));
+            
+            // Keep track of tokens if provided by Bedrock
+            if (decoded['amazon-bedrock-invocationMetrics']) {
+              inputTokens = decoded['amazon-bedrock-invocationMetrics'].inputTokenCount || 0;
+              outputTokens = decoded['amazon-bedrock-invocationMetrics'].outputTokenCount || 0;
+            }
+
+            // Extract completion text chunk
+            let chunkText = '';
+            if (decoded.type === 'content_block_delta' && decoded.delta?.text) {
+              chunkText = decoded.delta.text;
+              fullCompletionText += chunkText;
+            }
+
+            // Stream chunk to developer client
+            if (isAnthropicFormat) {
+              res.write(`data: ${JSON.stringify(decoded)}\n\n`);
+            } else {
+              // OpenAI compatible stream format
+              const openAiChunk = {
+                id: `chatcmpl-${developerKeyId}-${Date.now()}`,
+                object: 'chat.completion.chunk',
+                created: Math.floor(Date.now() / 1000),
+                model: modelInput,
+                choices: [
+                  {
+                    index: 0,
+                    delta: { content: chunkText },
+                    finish_reason: decoded.type === 'message_stop' ? 'stop' : null
+                  }
+                ]
+              };
+              res.write(`data: ${JSON.stringify(openAiChunk)}\n\n`);
+            }
+          }
+        }
+        res.write('data: [DONE]\n\n');
+      } finally {
+        res.end();
+      }
+
+      // Log request to DB
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'bedrock',
+        model: modelInput,
+        promptText,
+        completionText: fullCompletionText,
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+        projectName,
+        attachedFilesMeta
+      });
+
+    } else {
+      // Non-streaming request
+      const command = new InvokeModelCommand({
+        modelId: bedrockModelId,
+        contentType: 'application/json',
+        accept: 'application/json',
+        body: JSON.stringify(bedrockPayload)
+      });
+
+      const response = await bedrockClient.send(command);
+      const responseBody = JSON.parse(new TextDecoder().decode(response.body));
+
+      let contentText = '';
+      if (Array.isArray(responseBody.content)) {
+        contentText = responseBody.content.map(c => c.text || '').join('');
+      } else if (typeof responseBody.content === 'string') {
+        contentText = responseBody.content;
+      }
+
+      const inputTokens = responseBody.usage?.input_tokens || 0;
+      const outputTokens = responseBody.usage?.output_tokens || 0;
+
+      // Translate output payload back to requested format
+      let finalResponse = {};
+      if (isAnthropicFormat) {
+        finalResponse = {
+          id: responseBody.id || `msg_${developerKeyId}_${Date.now()}`,
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'text', text: contentText }],
+          model: modelInput,
+          usage: responseBody.usage || { input_tokens: inputTokens, output_tokens: outputTokens }
+        };
+      } else {
+        // OpenAI format
+        finalResponse = {
+          id: `chatcmpl-${developerKeyId}-${Date.now()}`,
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model: modelInput,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: contentText },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: inputTokens,
+            completion_tokens: outputTokens,
+            total_tokens: inputTokens + outputTokens
+          }
+        };
+      }
+
+      res.status(200).json(finalResponse);
+
+      // Log request to DB
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'bedrock',
+        model: modelInput,
+        promptText,
+        completionText: contentText,
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+        projectName,
+        attachedFilesMeta
+      });
+    }
+
+  } catch (err) {
+    console.error('[Amazon Bedrock Proxy Error]:', err.message, err.stack);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
   }
 });

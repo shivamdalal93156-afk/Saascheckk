@@ -58,6 +58,13 @@ const MODEL_GROUPS = [
       { id: 'deepseek/deepseek-r1', label: 'DeepSeek R1' },
       { id: 'openai/gpt-4o', label: 'GPT-4o' }
     ]
+  },
+  {
+    provider: 'Amazon Bedrock',
+    models: [
+      { id: 'anthropic.claude-3-5-sonnet-20241022-v2:0', label: 'Claude 3.5 Sonnet v2 (Bedrock)' },
+      { id: 'us.anthropic.claude-3-5-sonnet-20241022-v2:0', label: 'Claude 3.5 Sonnet v2 (Bedrock Cross-Region)' }
+    ]
   }
 ];
 
@@ -66,6 +73,12 @@ export default function IntegrationsTab({ token }) {
   const [selectedProvider, setSelectedProvider] = useState('OpenAI');
   const [selectedModel, setSelectedModel] = useState('gpt-4o');
   const [providerApiKey, setProviderApiKey] = useState('');
+  
+  // Bedrock specific form states
+  const [bedrockAccessKeyId, setBedrockAccessKeyId] = useState('');
+  const [bedrockSecretAccessKey, setBedrockSecretAccessKey] = useState('');
+  const [bedrockRegion, setBedrockRegion] = useState('us-east-1');
+
   const [numKeys, setNumKeys] = useState(1);
   const [keyEntries, setKeyEntries] = useState([
     { name: 'Developer Key 1', assignee_type: 'user', assignee_id: '', assignee_value: '' }
@@ -139,6 +152,9 @@ export default function IntegrationsTab({ token }) {
     setSelectedProvider('OpenAI');
     setSelectedModel('gpt-4o');
     setProviderApiKey('');
+    setBedrockAccessKeyId('');
+    setBedrockSecretAccessKey('');
+    setBedrockRegion('us-east-1');
     setNumKeys(1);
     setKeyEntries([{ name: 'Developer Key 1', assignee_type: 'user', assignee_id: '' }]);
     setError('');
@@ -149,9 +165,26 @@ export default function IntegrationsTab({ token }) {
     e.preventDefault();
     setError('');
 
-    if (!providerApiKey.trim()) {
-      setError('Please paste the real provider API key.');
-      return;
+    const isBedrock = selectedProvider.toLowerCase().includes('bedrock');
+
+    if (isBedrock) {
+      if (!bedrockAccessKeyId.trim()) {
+        setError('Please provide the AWS Access Key ID.');
+        return;
+      }
+      if (!bedrockSecretAccessKey.trim()) {
+        setError('Please provide the AWS Secret Access Key.');
+        return;
+      }
+      if (!bedrockRegion.trim()) {
+        setError('Please provide the AWS Region.');
+        return;
+      }
+    } else {
+      if (!providerApiKey.trim()) {
+        setError('Please paste the real provider API key.');
+        return;
+      }
     }
 
     try {
@@ -159,7 +192,10 @@ export default function IntegrationsTab({ token }) {
       const payload = {
         provider: selectedProvider.toLowerCase(),
         model: selectedModel,
-        upstream_api_key: providerApiKey.trim(),
+        upstream_api_key: isBedrock ? 'bedrock' : providerApiKey.trim(),
+        bedrock_access_key_id: isBedrock ? bedrockAccessKeyId.trim() : undefined,
+        bedrock_secret_access_key: isBedrock ? bedrockSecretAccessKey.trim() : undefined,
+        bedrock_region: isBedrock ? bedrockRegion.trim() : undefined,
         keys: keyEntries.map(k => ({
           name: k.name.trim() || 'Virtual Key',
           assignee_type: k.assignee_type,
@@ -225,49 +261,94 @@ export default function IntegrationsTab({ token }) {
         <form onSubmit={handleSubmit} className="space-y-6">
 
           {/* STEP 1 & 2: Provider, Model & Real API Key */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
-            {/* Model Selector grouped by provider */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                1. Select AI Model
-              </label>
-              <select
-                value={selectedModel}
-                onChange={(e) => {
-                  const mId = e.target.value;
-                  setSelectedModel(mId);
-                  const group = MODEL_GROUPS.find(g => g.models.some(m => m.id === mId));
-                  if (group) setSelectedProvider(group.provider);
-                }}
-                className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary"
-              >
-                {MODEL_GROUPS.map((group) => (
-                  <optgroup key={group.provider} label={group.provider}>
-                    {group.models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              {/* Model Selector grouped by provider */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-foreground uppercase tracking-wider">
+                  1. Select AI Model
+                </label>
+                <select
+                  value={selectedModel}
+                  onChange={(e) => {
+                    const mId = e.target.value;
+                    setSelectedModel(mId);
+                    const group = MODEL_GROUPS.find(g => g.models.some(m => m.id === mId));
+                    if (group) setSelectedProvider(group.provider);
+                  }}
+                  className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary"
+                >
+                  {MODEL_GROUPS.map((group) => (
+                    <optgroup key={group.provider} label={group.provider}>
+                      {group.models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+
+              {/* Real Provider API Key (only shown for non-Bedrock) */}
+              {!selectedProvider.toLowerCase().includes('bedrock') && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    2. Real Upstream Provider API Key
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="Paste real provider key (e.g. sk-proj-... or sk-ant-...)"
+                    value={providerApiKey}
+                    onChange={(e) => setProviderApiKey(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Real Provider API Key */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                2. Real Upstream Provider API Key
-              </label>
-              <input
-                type="password"
-                placeholder="Paste real provider key (e.g. sk-proj-... or sk-ant-...)"
-                value={providerApiKey}
-                onChange={(e) => setProviderApiKey(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
-              />
-            </div>
-
+            {/* AWS Bedrock Specific Fields */}
+            {selectedProvider.toLowerCase().includes('bedrock') && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-lg bg-secondary/20 border border-border/50 animate-slide-in-up">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    2a. AWS Access Key ID
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="AKIA..."
+                    value={bedrockAccessKeyId}
+                    onChange={(e) => setBedrockAccessKeyId(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    2b. AWS Secret Access Key
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="AWS secret key..."
+                    value={bedrockSecretAccessKey}
+                    onChange={(e) => setBedrockSecretAccessKey(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    2c. AWS Region
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="us-east-1"
+                    value={bedrockRegion}
+                    onChange={(e) => setBedrockRegion(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* STEP 3: Number of Virtual Keys (N) */}

@@ -210,6 +210,26 @@
 
 ---
 
+### `bedrock_credentials`
+- **Added in:** Phase 2, migration `026_create_bedrock_credentials.sql`
+- **Purpose:** Stores isolated Amazon Bedrock Access Key and Region credentials linked to a specific proxy gateway route.
+- **Columns:**
+  | Column | Type | Notes |
+  |---|---|---|
+  | `id` | UUID | Primary key, default `gen_random_uuid()` |
+  | `proxy_route_id` | UUID | Unique, foreign key referencing `proxy_routes(id) ON DELETE CASCADE` |
+  | `access_key_id` | TEXT | AWS Access Key ID |
+  | `encrypted_secret_access_key` | TEXT | Encrypted AWS Secret Access Key (format: `iv:tag:ciphertext`) |
+  | `region` | TEXT | AWS Bedrock deployment region (e.g. `us-east-1`) |
+  | `created_at` | TIMESTAMPTZ | Creation timestamp |
+- **Constraints:**
+  - Primary Key.
+  - Foreign Key to `proxy_routes(id) ON DELETE CASCADE`.
+  - Unique constraint: `UNIQUE (proxy_route_id)`.
+- **Confirmed working:** Yes.
+
+---
+
 ## Row Level Security (RLS) Policies
 Row Level Security is enabled across all organization-scoped tables to enforce multi-tenant isolation. To prevent policy recursion, the checks use `SECURITY DEFINER` database functions that query user membership bypassing policies.
 

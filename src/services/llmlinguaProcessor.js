@@ -1,5 +1,25 @@
 import { query } from '../config/db.js';
 
+export function isCodeHeavy(text) {
+  if (!text || text.length < 100) return false;
+  
+  const bracesCount = (text.match(/[{}]/g) || []).length;
+  const semicolonsCount = (text.match(/;/g) || []).length;
+  
+  const keywords = ['const', 'let', 'var', 'function', 'import', 'export', 'return', 'class', 'def', 'public', 'private'];
+  let keywordCount = 0;
+  for (const kw of keywords) {
+    const regex = new RegExp(`\\b${kw}\\b`, 'g');
+    keywordCount += (text.match(regex) || []).length;
+  }
+
+  const score = bracesCount * 5 + semicolonsCount * 5 + keywordCount * 10;
+  const density = score / text.length;
+
+  // We consider it "majorly code" if code density is high (e.g. > 0.06)
+  return density > 0.06;
+}
+
 /**
  * Sends a prompt to the LLMLingua-2 Python microservice for compressibility scoring.
  * FAIL-OPEN: Returns null if microservice is down, unreachable, or returns an error.
@@ -14,11 +34,22 @@ export async function compressPrompt(promptText, rate = 0.6) {
     };
   }
 
+  // Code-heavy skip heuristic (code is not safely compressible)
+  if (isCodeHeavy(promptText)) {
+    return {
+      compressed_prompt: promptText,
+      original_tokens: 0,
+      compressed_tokens: 0,
+      savings_pct: 0.0
+    };
+  }
+
   const baseUrl = process.env.LLMLINGUA_SERVICE_URL || 'http://localhost:5001';
+  const timeoutMs = parseInt(process.env.LLMLINGUA_TIMEOUT_MS || '60000', 10);
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5s timeout
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs); // Bounded background timeout
 
     const res = await fetch(`${baseUrl}/compress`, {
       method: 'POST',

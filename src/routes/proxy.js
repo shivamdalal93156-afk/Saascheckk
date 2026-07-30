@@ -1583,7 +1583,13 @@ export function extractFileReferences(body) {
     const key = `${type}:${name}`;
     if (!seen.has(key)) {
       seen.add(key);
-      items.push({ name, type, ...extra });
+      const isHeuristic = ['file_reference_xml', 'file_reference_comment'].includes(type);
+      items.push({ 
+        name, 
+        type, 
+        confidence: isHeuristic ? 'low' : 'high',
+        ...extra 
+      });
     }
   }
 

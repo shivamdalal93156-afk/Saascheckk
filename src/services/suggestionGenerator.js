@@ -16,15 +16,30 @@ const GENERIC_FALLBACK_SUGGESTION = {
  * Safely parses LLM JSON response, stripping markdown blocks if present.
  */
 export function parseResolutionResponse(rawText, promptCount = 1) {
+  let cleanText = '';
   try {
-    let cleanText = rawText.trim();
+    cleanText = rawText.trim();
     const firstBrace = cleanText.indexOf('{');
     const lastBrace = cleanText.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
       cleanText = cleanText.substring(firstBrace, lastBrace + 1);
     }
     
-    const parsed = JSON.parse(cleanText);
+    let parsed = null;
+    let tempText = cleanText;
+    while (tempText.includes('}')) {
+      try {
+        parsed = JSON.parse(tempText);
+        break; // successfully parsed!
+      } catch (parseErr) {
+        // Find the last index of '}' and truncate it to try parsing again
+        const lastIdx = tempText.lastIndexOf('}');
+        if (lastIdx === -1 || lastIdx === tempText.indexOf('{')) {
+          throw parseErr; // throw the original error if we can't clean it further
+        }
+        tempText = tempText.substring(0, lastIdx).trim();
+      }
+    }
     
     if (promptCount === 2) {
       return {

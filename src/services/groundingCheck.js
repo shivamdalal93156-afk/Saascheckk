@@ -10,7 +10,8 @@
  * - Contains numbers/digits
  */
 function isCodeEntity(token) {
-  if (token.includes('.') || token.includes('/') || token.includes('_') || token.includes('-')) {
+  const hasDotInMiddle = token.includes('.') && !token.startsWith('.') && !token.endsWith('.');
+  if (hasDotInMiddle || token.includes('/') || token.includes('_') || token.includes('-')) {
     return true;
   }
   const hasLower = /[a-z]/.test(token);
@@ -38,8 +39,10 @@ function extractCodeEntities(text) {
 
   const entities = new Set();
   for (const m of matches) {
-    if (m.length >= 3 && isCodeEntity(m)) {
-      entities.add(m.toLowerCase());
+    // Strip trailing sentence-punctuation (., !, ?, ,, ;, :)
+    const cleaned = m.replace(/[.!?,;:~]+$/, '');
+    if (cleaned.length >= 3 && isCodeEntity(cleaned)) {
+      entities.add(cleaned.toLowerCase());
     }
   }
   return entities;

@@ -249,7 +249,7 @@ export default function Dashboard({ token }) {
               {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
-              Stateless API context resends below provider caching eligibility thresholds.
+              Cost of resending earlier conversation history that's too small to qualify for your provider's discount.
             </p>
           </div>
 
@@ -276,13 +276,13 @@ export default function Dashboard({ token }) {
               ~{formatUsd(wasteSummary?.potential_optimization_usd || 0)}
             </div>
             <p className="text-[11px] font-semibold text-teal-700/90 mt-1">
-              Estimated, not guaranteed — via LLMLingua-2 prompt compression
+              Estimated, not guaranteed — based on how much shorter your prompts could be made.
             </p>
           </div>
 
           <div className="p-2.5 rounded-lg bg-teal-50/80 border border-teal-200/60 text-[11px] text-teal-800 flex items-start gap-2">
             <Sparkles className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-            <span>Estimated savings if prompt payloads are compressed prior to provider inference.</span>
+            <span>Estimated savings if your prompts are optimized to be more concise.</span>
           </div>
         </div>
 

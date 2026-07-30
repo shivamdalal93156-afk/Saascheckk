@@ -263,7 +263,7 @@ export default function AlertsTab({ token }) {
                             <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">Diagnostic Detail</span>
                             <div className="p-2.5 rounded bg-card border border-border space-y-1">
                               <div><span className="text-muted-foreground">Trigger Reason:</span> <span className="font-semibold text-foreground">{detailReason}</span></div>
-                              <div><span className="text-muted-foreground">Similiarity Coefficient:</span> <span className="font-mono text-foreground font-bold">{(score * 100).toFixed(1)}% Jaccard</span></div>
+                              <div><span className="text-muted-foreground">Similarity Coefficient:</span> <span className="font-mono text-foreground font-bold">{(score * 100).toFixed(1)}% match</span></div>
                               <div><span className="text-muted-foreground">Detected:</span> <span className="font-mono text-foreground">{new Date(loop.flagged_at).toLocaleString()}</span></div>
                             </div>
                           </div>

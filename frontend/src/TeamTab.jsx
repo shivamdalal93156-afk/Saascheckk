@@ -882,7 +882,7 @@ export default function TeamTab({ token }) {
             <div className="mt-6 p-3 rounded bg-secondary/30 border border-border/50 text-[10px] text-muted-foreground flex items-start gap-2 max-w-3xl">
               <Info className="w-3.5 h-3.5 text-primary flex-shrink-0 mt-0.5" />
               <span>
-                <strong>Note:</strong> Cross-employee comparison is restricted to structurally similar work clusters (leveraging pgvector database embedding analysis). SaaSCheck strictly blocks simple leaderboards comparing developers in unrelated roles to protect workplace trust and support meaningful optimization metrics.
+                <strong>Note:</strong> Cross-employee comparison is restricted to structurally similar work clusters (leveraging semantic similarity and role matching analysis). SaaSCheck strictly blocks simple leaderboards comparing developers in unrelated roles to protect workplace trust and support meaningful optimization metrics.
               </span>
             </div>
 

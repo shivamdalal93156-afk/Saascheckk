@@ -1,7 +1,7 @@
 import { query } from '../config/db.js';
 
 export function isCodeHeavy(text) {
-  if (!text || text.length < 100) return false;
+  if (!text || text.length < 200) return false;
   
   const bracesCount = (text.match(/[{}]/g) || []).length;
   const semicolonsCount = (text.match(/;/g) || []).length;
@@ -16,8 +16,8 @@ export function isCodeHeavy(text) {
   const score = bracesCount * 5 + semicolonsCount * 5 + keywordCount * 10;
   const density = score / text.length;
 
-  // We consider it "majorly code" if code density is high (e.g. > 0.06)
-  return density > 0.06;
+  // We consider it "majorly code" if code density is high (e.g. > 0.08)
+  return density > 0.08;
 }
 
 /**

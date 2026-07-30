@@ -163,7 +163,7 @@ export async function evaluateContinuationAndBreakout(lastPromptText, newPromptT
     const vecB = await getEmbedding(newPromptText, orgId);
     const cosine = calculateCosineSimilarity(vecA, vecB);
     
-    if (cosine >= 0.75) {
+    if (cosine >= 0.95) {
       return { status: 'continuation', method: 'cosine', score: cosine };
     } else {
       return { status: 'breakout', method: 'cosine', score: cosine };
@@ -230,7 +230,7 @@ export async function detectLoop(prompts, orgId) {
       const vecB = await getEmbedding(textB, orgId);
       const cosine = calculateCosineSimilarity(vecA, vecB);
 
-      if (cosine < 0.75) {
+      if (cosine < 0.95) {
         // Did not cross the embedding threshold
         return { isLoop: false, loopPrompts: [], jaccardScores: [], methodUsed: 'cosine' };
       }

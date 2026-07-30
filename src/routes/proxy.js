@@ -1446,7 +1446,8 @@ export async function logRequestAsync({
   promptText,
   completionText,
   usage,
-  projectName
+  projectName,
+  attachedFilesMeta = null
 }) {
   try {
     const inputTokens = usage 
@@ -1467,8 +1468,8 @@ export async function logRequestAsync({
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
         prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
-        cache_read_tokens, cache_creation_tokens
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        cache_read_tokens, cache_creation_tokens, attached_files_meta
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         orgId,
         developerKeyId,
@@ -1483,7 +1484,8 @@ export async function logRequestAsync({
         projectName,
         true,
         Number(cacheReadTokens),
-        Number(cacheCreationTokens)
+        Number(cacheCreationTokens),
+        attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null
       ]
     );
 
@@ -1567,6 +1569,100 @@ function formatPromptText(body) {
     return JSON.stringify(body.messages);
   }
   return '';
+}
+
+// Extract files and tools references from the request body JSON
+export function extractFileReferences(body) {
+  if (!body) return null;
+
+  const items = [];
+  const seen = new Set();
+
+  function addItem(name, type, extra = {}) {
+    if (!name || typeof name !== 'string') return;
+    const key = `${type}:${name}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      items.push({ name, type, ...extra });
+    }
+  }
+
+  // 1. Extract tools definitions
+  if (Array.isArray(body.tools)) {
+    for (const t of body.tools) {
+      const toolName = t.function?.name || t.name;
+      if (toolName) {
+        addItem(toolName, 'tool_definition');
+      }
+    }
+  }
+
+  // 2. Extract tools from messages (calls/results)
+  if (Array.isArray(body.messages)) {
+    for (const msg of body.messages) {
+      // OpenAI tool_calls
+      if (Array.isArray(msg.tool_calls)) {
+        for (const tc of msg.tool_calls) {
+          const toolName = tc.function?.name;
+          if (toolName) {
+            addItem(toolName, 'tool_call', { id: tc.id });
+          }
+        }
+      }
+      // OpenAI tool role
+      if (msg.role === 'tool') {
+        addItem(msg.name || msg.tool_call_id, 'tool_result_openai');
+      }
+
+      // Extract message content
+      let text = '';
+      if (typeof msg.content === 'string') {
+        text = msg.content;
+      } else if (Array.isArray(msg.content)) {
+        for (const block of msg.content) {
+          if (block.type === 'text' && typeof block.text === 'string') {
+            text += '\n' + block.text;
+          }
+          // Anthropic tool_use
+          if (block.type === 'tool_use' && block.name) {
+            addItem(block.name, 'tool_use', { id: block.id });
+          }
+          // Anthropic tool_result
+          if (block.type === 'tool_result' && block.tool_use_id) {
+            addItem(block.tool_use_id, 'tool_result_anthropic');
+          }
+        }
+      }
+
+      // Regex matches on prompt content text
+      if (text) {
+        // XML tags: <file path="...">, <file_content path="...">, <attached_file name="...">, etc.
+        const fileTagRegex = /<(?:attached_)?file(?:_content)?\s+(?:path|name)="([^"]+)"/gi;
+        let match;
+        while ((match = fileTagRegex.exec(text)) !== null) {
+          addItem(match[1], 'file_reference_xml');
+        }
+
+        // Filepath comments: // filepath: ... or # filepath: ...
+        const commentRegex = /(?:\/\/\s*filepath:\s*|#\s*filepath:\s*)([a-zA-Z0-9_\-\.\/]+)/gi;
+        while ((match = commentRegex.exec(text)) !== null) {
+          addItem(match[1], 'file_reference_comment');
+        }
+      }
+    }
+  }
+
+  // 3. Extract custom files array at top level
+  if (Array.isArray(body.files)) {
+    for (const f of body.files) {
+      const fileName = f.name || f.path || (typeof f === 'string' ? f : null);
+      if (fileName) {
+        addItem(fileName, 'file_attachment_array');
+      }
+    }
+  }
+
+  return items.length > 0 ? items : null;
 }
 
 // Helper to determine session id (30-min window)
@@ -1726,6 +1822,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
 
     const model = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
+    const attachedFilesMeta = extractFileReferences(req.body);
 
     const trailingPath = req.params[0] || '';
     const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
@@ -1808,7 +1905,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         promptText,
         completionText: fullCompletionText,
         usage: aggregatedUsage,
-        projectName
+        projectName,
+        attachedFilesMeta
       });
 
     } else {
@@ -1832,7 +1930,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         promptText,
         completionText: responseData.choices?.[0]?.message?.content || '',
         usage: responseData.usage || null,
-        projectName
+        projectName,
+        attachedFilesMeta
       });
     }
 
@@ -1887,6 +1986,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
     const model = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
+    const attachedFilesMeta = extractFileReferences(req.body);
 
     const trailingPath = req.params[0] || '';
     const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
@@ -1975,7 +2075,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         promptText,
         completionText: fullCompletionText,
         usage: aggregatedUsage,
-        projectName
+        projectName,
+        attachedFilesMeta
       });
 
     } else {
@@ -2007,7 +2108,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         promptText,
         completionText: textContent,
         usage: responseData.usage || null,
-        projectName
+        projectName,
+        attachedFilesMeta
       });
     }
 

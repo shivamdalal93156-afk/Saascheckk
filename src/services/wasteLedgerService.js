@@ -96,11 +96,20 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     );
 
     const logs = logsRes.rows;
-    let missedCacheSavingsTokens = 0;
-    let missedCacheSavingsUsd = 0.0;
-    let structuralOverheadTokens = 0;
-    let structuralOverheadUsd = 0.0;
+    // Maps to track calculated waste/overhead metrics per log row to prevent double-counting and verify invariants
+    const turnMissedCacheUsd = new Map();
+    const turnMissedCacheTokens = new Map();
 
+    const turnStructuralUsd = new Map();
+    const turnStructuralTokens = new Map();
+
+    const turnDiscardedUsd = new Map();
+    const turnDiscardedTokens = new Map();
+
+    const turnBloatUsd = new Map();
+    const turnBloatTokens = new Map();
+
+    const claimedInputTokensMap = new Map();
     let isPrefixActive = false;
 
     for (let i = 1; i < logs.length; i++) {
@@ -132,6 +141,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       const prefixRatio = currPromptLen > 0 ? (lcpLen / currPromptLen) : 0;
       const currInputTokens = parseInt(currLog.input_tokens || 0, 10);
       const prefixTokens = Math.round(currInputTokens * prefixRatio);
+      claimedInputTokensMap.set(currLog.id, prefixTokens);
 
       const cacheReadTokens = parseInt(currLog.cache_read_tokens || 0, 10);
       const uncachedPrefixTokens = Math.max(0, prefixTokens - cacheReadTokens);
@@ -145,17 +155,19 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         // If prefix >= threshold AND session has >= 3 turns => Bucket 1 (Missed Cache Savings)
         // Else => Bucket 3 (Structural Overhead)
         if (prefixTokens >= threshold && logs.length >= 3) {
-          missedCacheSavingsTokens += uncachedPrefixTokens;
-          missedCacheSavingsUsd += uncachedPrefixTokens * (rates.inputRate - rates.cacheReadRate);
+          let wasteUsd = uncachedPrefixTokens * (rates.inputRate - rates.cacheReadRate);
 
           if (isAnthropic && !isPrefixActive) {
             const writePremium = prefixTokens * (rates.cacheCreateRate - rates.inputRate);
-            missedCacheSavingsUsd = Math.max(0.0, missedCacheSavingsUsd - writePremium);
+            wasteUsd = Math.max(0.0, wasteUsd - writePremium);
             isPrefixActive = true;
           }
+          turnMissedCacheTokens.set(currLog.id, uncachedPrefixTokens);
+          turnMissedCacheUsd.set(currLog.id, wasteUsd);
         } else {
-          structuralOverheadTokens += uncachedPrefixTokens;
-          structuralOverheadUsd += uncachedPrefixTokens * rates.inputRate;
+          const wasteUsd = uncachedPrefixTokens * rates.inputRate;
+          turnStructuralTokens.set(currLog.id, uncachedPrefixTokens);
+          turnStructuralUsd.set(currLog.id, wasteUsd);
           isPrefixActive = false;
         }
       } else {
@@ -164,9 +176,6 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     }
 
     // 3. SIGNAL 3: Discarded Output Waste
-    let discardedOutputTokens = 0;
-    let discardedOutputUsd = 0.0;
-
     const { getEmbedding, calculateCosineSimilarity } = await import('./loopDetector.js');
 
     for (let i = 1; i < logs.length; i++) {
@@ -192,8 +201,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
             const rates = getModelRates(priorLog.model, priorLog.provider);
             const priorOutput = parseInt(priorLog.output_tokens || 0, 10);
             
-            discardedOutputTokens += priorOutput;
-            discardedOutputUsd += priorOutput * rates.outputRate;
+            turnDiscardedTokens.set(priorLog.id, priorOutput);
+            turnDiscardedUsd.set(priorLog.id, priorOutput * rates.outputRate);
           }
         } catch (err) {
           console.warn(`[Waste Ledger Signal 3 Error] Cosine embeddings check failed:`, err.message);
@@ -215,9 +224,6 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     }
 
     // 4. SIGNAL 4: Unused File Bloat
-    let unusedFileBloatTokens = 0;
-    let unusedFileBloatUsd = 0.0;
-
     for (let t = 0; t < logs.length; t++) {
       const currLog = logs[t];
 
@@ -278,16 +284,62 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
         if (!isUsed) {
           if (estimatedTokens > 0) {
-            // Safeguard: cap at total prompt input tokens
-            const capped = Math.min(estimatedTokens, parseInt(currLog.input_tokens || 0, 10));
-            unusedFileBloatTokens += capped;
-            unusedFileBloatUsd += capped * rates.inputRate;
+            // Safeguard: subtract already claimed prefix tokens from capacity to prevent double-counting input tokens
+            const prefixTokens = claimedInputTokensMap.get(currLog.id) || 0;
+            const remainingInputTokens = Math.max(0, parseInt(currLog.input_tokens || 0, 10) - prefixTokens);
+            const capped = Math.min(estimatedTokens, remainingInputTokens);
+            if (capped > 0) {
+              turnBloatTokens.set(currLog.id, (turnBloatTokens.get(currLog.id) || 0) + capped);
+              turnBloatUsd.set(currLog.id, (turnBloatUsd.get(currLog.id) || 0) + (capped * rates.inputRate));
+            }
           }
         }
       }
     }
 
-    // 5. SIGNAL 5: Session Termination Pattern (Abandonment detection)
+    // 5. Invariant safety cap check (Verify no turn calculated waste USD exceeds actual log cost_usd)
+    let missedCacheSavingsTokens = 0;
+    let missedCacheSavingsUsd = 0.0;
+    let structuralOverheadTokens = 0;
+    let structuralOverheadUsd = 0.0;
+    let discardedOutputTokens = 0;
+    let discardedOutputUsd = 0.0;
+    let unusedFileBloatTokens = 0;
+    let unusedFileBloatUsd = 0.0;
+
+    for (const log of logs) {
+      if (loopPromptIds.has(log.id)) {
+        continue;
+      }
+
+      const maxCost = parseFloat(log.cost_usd || 0);
+
+      const mCacheUsd = turnMissedCacheUsd.get(log.id) || 0;
+      const structUsd = turnStructuralUsd.get(log.id) || 0;
+      const discUsd = turnDiscardedUsd.get(log.id) || 0;
+      const bloatUsd = turnBloatUsd.get(log.id) || 0;
+
+      const calculatedTotal = mCacheUsd + structUsd + discUsd + bloatUsd;
+
+      let scale = 1.0;
+      if (calculatedTotal > maxCost && calculatedTotal > 0) {
+        scale = maxCost / calculatedTotal;
+      }
+
+      missedCacheSavingsTokens += turnMissedCacheTokens.get(log.id) || 0;
+      missedCacheSavingsUsd += mCacheUsd * scale;
+
+      structuralOverheadTokens += turnStructuralTokens.get(log.id) || 0;
+      structuralOverheadUsd += structUsd * scale;
+
+      discardedOutputTokens += turnDiscardedTokens.get(log.id) || 0;
+      discardedOutputUsd += discUsd * scale;
+
+      unusedFileBloatTokens += turnBloatTokens.get(log.id) || 0;
+      unusedFileBloatUsd += bloatUsd * scale;
+    }
+
+    // 6. SIGNAL 5: Session Termination Pattern (Abandonment detection)
     const hasUnresolvedLoop = loopRes.rows.length > 0 && 
       ['pending', 'failed_to_resolve'].includes(loopRes.rows[0].status);
 
@@ -357,41 +409,46 @@ function getModelRates(model, provider) {
   const m = (model || '').toLowerCase();
   const prov = (provider || '').toLowerCase();
 
-  let inputRate = 5 / 1000000;
-  let outputRate = 15 / 1000000;
+  let inputRate = 5 / 1000000;   // $5 per MTok default
+  let outputRate = 15 / 1000000; // $15 per MTok default
   let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
-  let cacheCreateRate = inputRate * 1.25; // Anthropic default 1.25x premium
+  let cacheCreateRate = inputRate * 1.25; // Anthropic prompt cache creation rate (125%)
 
   if (m.includes('haiku')) {
     inputRate = 1 / 1000000;
     outputRate = 5 / 1000000;
-    cacheReadRate = 0.10 / 1000000;
-    cacheCreateRate = 1.25 / 1000000;
+    cacheReadRate = 0.10 / 1000000;   // Anthropic Haiku 10% cache read ($0.10/MTok)
+    cacheCreateRate = 1.25 / 1000000; // Anthropic Haiku 125% cache creation
   } else if (m.includes('sonnet')) {
     inputRate = 3 / 1000000;
     outputRate = 15 / 1000000;
-    cacheReadRate = 0.30 / 1000000;
-    cacheCreateRate = 3.75 / 1000000;
+    cacheReadRate = 0.30 / 1000000;   // Anthropic Sonnet 10% cache read ($0.30/MTok)
+    cacheCreateRate = 3.75 / 1000000; // Anthropic Sonnet 125% cache creation ($3.75/MTok)
   } else if (m.includes('opus')) {
     inputRate = 15 / 1000000;
     outputRate = 75 / 1000000;
-    cacheReadRate = 1.50 / 1000000;
+    cacheReadRate = 1.50 / 1000000;   // Anthropic Opus 10% cache read ($1.50/MTok)
     cacheCreateRate = 18.75 / 1000000;
   } else if (m.includes('gpt-4o-mini')) {
     inputRate = 0.15 / 1000000;
-    outputRate = 0.60 / 1000000;
-    cacheReadRate = inputRate * 0.5;
-    cacheCreateRate = inputRate * 1.0;
+    outputRate = 0.6 / 1000000;
+    cacheReadRate = 0.075 / 1000000;  // OpenAI gpt-4o-mini 50% cache read ($0.075/MTok)
+    cacheCreateRate = inputRate;
   } else if (m.includes('gpt-4o')) {
     inputRate = 2.50 / 1000000;
-    outputRate = 10.00 / 1000000;
-    cacheReadRate = inputRate * 0.5;
-    cacheCreateRate = inputRate * 1.0;
-  } else if (m.includes('o1-')) {
+    outputRate = 10.0 / 1000000;
+    cacheReadRate = 1.25 / 1000000;   // OpenAI gpt-4o 50% cache read ($1.25/MTok)
+    cacheCreateRate = inputRate;
+  } else if (m.includes('o1') || m.includes('o3')) {
     inputRate = 15 / 1000000;
     outputRate = 60 / 1000000;
-    cacheReadRate = inputRate * 0.5;
-    cacheCreateRate = inputRate * 1.0;
+    cacheReadRate = 7.50 / 1000000;   // OpenAI o1 50% cache read ($7.50/MTok)
+    cacheCreateRate = inputRate;
+  } else if (m.includes('deepseek')) {
+    inputRate = 0.14 / 1000000;
+    outputRate = 0.28 / 1000000;
+    cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
+    cacheCreateRate = inputRate;
   }
 
   return { inputRate, cacheReadRate, cacheCreateRate, outputRate };

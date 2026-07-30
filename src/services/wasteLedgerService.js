@@ -324,6 +324,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       let scale = 1.0;
       if (calculatedTotal > maxCost && calculatedTotal > 0) {
         scale = maxCost / calculatedTotal;
+        console.warn(`[Waste Ledger Invariant Warning]: Calculated total waste $${calculatedTotal.toFixed(6)} for turn ${log.id} exceeds actual cost $${maxCost.toFixed(6)}. Applying scale factor: ${scale.toFixed(4)}`);
       }
 
       missedCacheSavingsTokens += turnMissedCacheTokens.get(log.id) || 0;

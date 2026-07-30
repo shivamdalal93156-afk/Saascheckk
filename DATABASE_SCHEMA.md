@@ -211,15 +211,14 @@
 ---
 
 ### `bedrock_credentials`
-- **Added in:** Phase 2, migration `026_create_bedrock_credentials.sql`
-- **Purpose:** Stores isolated Amazon Bedrock Access Key and Region credentials linked to a specific proxy gateway route.
+- **Added in:** Phase 2, migration `027_alter_bedrock_credentials.sql`
+- **Purpose:** Stores isolated Amazon Bedrock Bearer Token and Region credentials linked to a specific proxy gateway route.
 - **Columns:**
   | Column | Type | Notes |
   |---|---|---|
   | `id` | UUID | Primary key, default `gen_random_uuid()` |
   | `proxy_route_id` | UUID | Unique, foreign key referencing `proxy_routes(id) ON DELETE CASCADE` |
-  | `access_key_id` | TEXT | AWS Access Key ID |
-  | `encrypted_secret_access_key` | TEXT | Encrypted AWS Secret Access Key (format: `iv:tag:ciphertext`) |
+  | `encrypted_bearer_token` | TEXT | Encrypted AWS Bedrock Bearer Token (format: `iv:tag:ciphertext`, prefix: `ABSK...`) |
   | `region` | TEXT | AWS Bedrock deployment region (e.g. `us-east-1`) |
   | `created_at` | TIMESTAMPTZ | Creation timestamp |
 - **Constraints:**

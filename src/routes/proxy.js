@@ -3,7 +3,6 @@ import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
-import { BedrockRuntimeClient, InvokeModelCommand, InvokeModelWithResponseStreamCommand } from '@aws-sdk/client-bedrock-runtime';
 
 const router = express.Router();
 
@@ -889,12 +888,9 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
       return res.status(400).json({ error: 'upstream_api_key is required.' });
     }
   } else {
-    const { bedrock_access_key_id, bedrock_secret_access_key, bedrock_region } = req.body;
-    if (!bedrock_access_key_id || typeof bedrock_access_key_id !== 'string' || bedrock_access_key_id.trim() === '') {
-      return res.status(400).json({ error: 'bedrock_access_key_id is required.' });
-    }
-    if (!bedrock_secret_access_key || typeof bedrock_secret_access_key !== 'string' || bedrock_secret_access_key.trim() === '') {
-      return res.status(400).json({ error: 'bedrock_secret_access_key is required.' });
+    const { bedrock_bearer_token, bedrock_region } = req.body;
+    if (!bedrock_bearer_token || typeof bedrock_bearer_token !== 'string' || bedrock_bearer_token.trim() === '') {
+      return res.status(400).json({ error: 'bedrock_bearer_token is required.' });
     }
     if (!bedrock_region || typeof bedrock_region !== 'string' || bedrock_region.trim() === '') {
       return res.status(400).json({ error: 'bedrock_region is required.' });
@@ -932,7 +928,7 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     } else if (isBedrock) {
       compatibilityMode = 'bedrock-compatible';
       baseUrl = 'bedrock://aws';
-      finalApiKey = req.body.bedrock_secret_access_key;
+      finalApiKey = req.body.bedrock_bearer_token;
     }
 
     const label = `${provider.toUpperCase()} (${model.trim()})`;
@@ -948,11 +944,11 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     const routeId = routeRes.rows[0].id;
 
     if (isBedrock) {
-      const encryptedSecret = encrypt(req.body.bedrock_secret_access_key.trim());
+      const encryptedToken = encrypt(req.body.bedrock_bearer_token.trim());
       await client.query(
-        `INSERT INTO bedrock_credentials (proxy_route_id, access_key_id, encrypted_secret_access_key, region)
-         VALUES ($1, $2, $3, $4)`,
-        [routeId, req.body.bedrock_access_key_id.trim(), encryptedSecret, req.body.bedrock_region.trim()]
+        `INSERT INTO bedrock_credentials (proxy_route_id, encrypted_bearer_token, region)
+         VALUES ($1, $2, $3)`,
+        [routeId, encryptedToken, req.body.bedrock_region.trim()]
       );
     }
     const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${compatibilityMode}`;
@@ -2156,6 +2152,43 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
   }
 });
 
+// Helper to decode AWS EventStream binary frames into parsed JSON payloads
+function decodeEventStream(buffer) {
+  const events = [];
+  let offset = 0;
+  
+  while (offset < buffer.length) {
+    if (buffer.length - offset < 16) {
+      break;
+    }
+    
+    const totalMessageLength = buffer.readUInt32BE(offset);
+    const headersLength = buffer.readUInt32BE(offset + 4);
+    
+    if (buffer.length - offset < totalMessageLength) {
+      break;
+    }
+    
+    const payloadOffset = offset + 12 + headersLength;
+    const payloadLength = totalMessageLength - 16 - headersLength;
+    
+    if (payloadLength > 0) {
+      const payloadBuffer = buffer.subarray(payloadOffset, payloadOffset + payloadLength);
+      try {
+        const payloadStr = payloadBuffer.toString('utf8');
+        const parsed = JSON.parse(payloadStr);
+        events.push(parsed);
+      } catch (err) {
+        console.error('Failed to parse event stream payload:', err.message);
+      }
+    }
+    
+    offset += totalMessageLength;
+  }
+  
+  return { events, remaining: buffer.subarray(offset) };
+}
+
 // 3. Amazon Bedrock Proxy Endpoint
 router.post('/proxy/bedrock-compatible/*', async (req, res) => {
   const authHeader = req.headers.authorization || req.headers['x-api-key'] || '';
@@ -2174,7 +2207,7 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
     const devKeyRes = await query(
       `SELECT dk.id as developer_key_id, dk.org_id, 
               r.id as proxy_route_id, r.label as proxy_route_label, r.compatibility_mode,
-              bc.access_key_id, bc.encrypted_secret_access_key, bc.region
+              bc.encrypted_bearer_token, bc.region
        FROM developer_keys dk 
        JOIN proxy_routes r ON dk.proxy_route_id = r.id 
        LEFT JOIN bedrock_credentials bc ON r.id = bc.proxy_route_id
@@ -2189,12 +2222,11 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
     const { 
       developer_key_id: developerKeyId, 
       org_id: orgId, 
-      access_key_id: accessKeyId, 
-      encrypted_secret_access_key: encryptedSecret, 
+      encrypted_bearer_token: encryptedBearerToken, 
       region 
     } = devKeyRes.rows[0];
 
-    if (!accessKeyId || !encryptedSecret || !region) {
+    if (!encryptedBearerToken || !region) {
       return res.status(400).json({ error: 'Bad Request: Selected route is not configured for Amazon Bedrock credentials.' });
     }
 
@@ -2204,7 +2236,7 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
       return res.status(429).json({ error: 'Budget threshold exceeded — contact your admin' });
     }
 
-    const secretAccessKey = decrypt(encryptedSecret);
+    const bearerToken = decrypt(encryptedBearerToken);
     const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
     const sessionId = await getOrCreateSession(developerKeyId, projectName);
 
@@ -2225,15 +2257,6 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
 
     // Format prompt text for caching/analytics logs
     const promptText = formatPromptText(req.body);
-
-    // Initialize AWS Bedrock client
-    const bedrockClient = new BedrockRuntimeClient({
-      region,
-      credentials: {
-        accessKeyId,
-        secretAccessKey
-      }
-    });
 
     // Detect format
     const isAnthropicFormat = !!(req.body.anthropic_version || req.headers['x-api-key'] || (req.body.max_tokens !== undefined && !req.body.messages?.some(m => m.role === 'system')));
@@ -2276,14 +2299,22 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
     const isStream = !!req.body.stream;
 
     if (isStream) {
-      const command = new InvokeModelWithResponseStreamCommand({
-        modelId: bedrockModelId,
-        contentType: 'application/json',
-        accept: 'application/json',
+      const url = `https://bedrock-runtime.${region}.amazonaws.com/model/${bedrockModelId}/invoke-with-response-stream`;
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${bearerToken}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
         body: JSON.stringify(bedrockPayload)
       });
 
-      const response = await bedrockClient.send(command);
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`AWS Bedrock REST API returned HTTP ${response.status}: ${errText}`);
+      }
 
       // Set streaming headers
       res.writeHead(200, {
@@ -2297,43 +2328,51 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
       let outputTokens = 0;
 
       try {
-        const textDecoder = new TextDecoder();
-        for await (const event of response.body) {
-          if (event.chunk && event.chunk.bytes) {
-            const decoded = JSON.parse(textDecoder.decode(event.chunk.bytes));
-            
-            // Keep track of tokens if provided by Bedrock
-            if (decoded['amazon-bedrock-invocationMetrics']) {
-              inputTokens = decoded['amazon-bedrock-invocationMetrics'].inputTokenCount || 0;
-              outputTokens = decoded['amazon-bedrock-invocationMetrics'].outputTokenCount || 0;
-            }
+        let accumulatedBuffer = Buffer.alloc(0);
+        for await (const chunk of response.body) {
+          accumulatedBuffer = Buffer.concat([accumulatedBuffer, Buffer.from(chunk)]);
+          const { events, remaining } = decodeEventStream(accumulatedBuffer);
+          accumulatedBuffer = remaining;
 
-            // Extract completion text chunk
-            let chunkText = '';
-            if (decoded.type === 'content_block_delta' && decoded.delta?.text) {
-              chunkText = decoded.delta.text;
-              fullCompletionText += chunkText;
-            }
+          for (const event of events) {
+            const bytesStr = event.chunk?.bytes || event.bytes;
+            if (bytesStr) {
+              const decodedPayload = JSON.parse(Buffer.from(bytesStr, 'base64').toString('utf8'));
+              
+              // Keep track of tokens if provided by Bedrock
+              const metrics = event['amazon-bedrock-invocationMetrics'] || decodedPayload?.['amazon-bedrock-invocationMetrics'];
+              if (metrics) {
+                inputTokens = metrics.inputTokenCount || 0;
+                outputTokens = metrics.outputTokenCount || 0;
+              }
 
-            // Stream chunk to developer client
-            if (isAnthropicFormat) {
-              res.write(`data: ${JSON.stringify(decoded)}\n\n`);
-            } else {
-              // OpenAI compatible stream format
-              const openAiChunk = {
-                id: `chatcmpl-${developerKeyId}-${Date.now()}`,
-                object: 'chat.completion.chunk',
-                created: Math.floor(Date.now() / 1000),
-                model: modelInput,
-                choices: [
-                  {
-                    index: 0,
-                    delta: { content: chunkText },
-                    finish_reason: decoded.type === 'message_stop' ? 'stop' : null
-                  }
-                ]
-              };
-              res.write(`data: ${JSON.stringify(openAiChunk)}\n\n`);
+              // Extract completion text chunk
+              let chunkText = '';
+              if (decodedPayload.type === 'content_block_delta' && decodedPayload.delta?.text) {
+                chunkText = decodedPayload.delta.text;
+                fullCompletionText += chunkText;
+              }
+
+              // Stream chunk to developer client
+              if (isAnthropicFormat) {
+                res.write(`data: ${JSON.stringify(decodedPayload)}\n\n`);
+              } else {
+                // OpenAI compatible stream format
+                const openAiChunk = {
+                  id: `chatcmpl-${developerKeyId}-${Date.now()}`,
+                  object: 'chat.completion.chunk',
+                  created: Math.floor(Date.now() / 1000),
+                  model: modelInput,
+                  choices: [
+                    {
+                      index: 0,
+                      delta: { content: chunkText },
+                      finish_reason: decodedPayload.type === 'message_stop' ? 'stop' : null
+                    }
+                  ]
+                };
+                res.write(`data: ${JSON.stringify(openAiChunk)}\n\n`);
+              }
             }
           }
         }
@@ -2358,15 +2397,24 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
 
     } else {
       // Non-streaming request
-      const command = new InvokeModelCommand({
-        modelId: bedrockModelId,
-        contentType: 'application/json',
-        accept: 'application/json',
+      const url = `https://bedrock-runtime.${region}.amazonaws.com/model/${bedrockModelId}/invoke`;
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${bearerToken}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
         body: JSON.stringify(bedrockPayload)
       });
 
-      const response = await bedrockClient.send(command);
-      const responseBody = JSON.parse(new TextDecoder().decode(response.body));
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`AWS Bedrock REST API returned HTTP ${response.status}: ${errText}`);
+      }
+
+      const responseBody = await response.json();
 
       let contentText = '';
       if (Array.isArray(responseBody.content)) {

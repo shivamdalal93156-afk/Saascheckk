@@ -75,8 +75,7 @@ export default function IntegrationsTab({ token }) {
   const [providerApiKey, setProviderApiKey] = useState('');
   
   // Bedrock specific form states
-  const [bedrockAccessKeyId, setBedrockAccessKeyId] = useState('');
-  const [bedrockSecretAccessKey, setBedrockSecretAccessKey] = useState('');
+  const [bedrockBearerToken, setBedrockBearerToken] = useState('');
   const [bedrockRegion, setBedrockRegion] = useState('us-east-1');
 
   const [numKeys, setNumKeys] = useState(1);
@@ -152,8 +151,7 @@ export default function IntegrationsTab({ token }) {
     setSelectedProvider('OpenAI');
     setSelectedModel('gpt-4o');
     setProviderApiKey('');
-    setBedrockAccessKeyId('');
-    setBedrockSecretAccessKey('');
+    setBedrockBearerToken('');
     setBedrockRegion('us-east-1');
     setNumKeys(1);
     setKeyEntries([{ name: 'Developer Key 1', assignee_type: 'user', assignee_id: '' }]);
@@ -168,12 +166,8 @@ export default function IntegrationsTab({ token }) {
     const isBedrock = selectedProvider.toLowerCase().includes('bedrock');
 
     if (isBedrock) {
-      if (!bedrockAccessKeyId.trim()) {
-        setError('Please provide the AWS Access Key ID.');
-        return;
-      }
-      if (!bedrockSecretAccessKey.trim()) {
-        setError('Please provide the AWS Secret Access Key.');
+      if (!bedrockBearerToken.trim()) {
+        setError('Please provide the AWS Bedrock Bearer Token.');
         return;
       }
       if (!bedrockRegion.trim()) {
@@ -193,8 +187,7 @@ export default function IntegrationsTab({ token }) {
         provider: selectedProvider.toLowerCase(),
         model: selectedModel,
         upstream_api_key: isBedrock ? 'bedrock' : providerApiKey.trim(),
-        bedrock_access_key_id: isBedrock ? bedrockAccessKeyId.trim() : undefined,
-        bedrock_secret_access_key: isBedrock ? bedrockSecretAccessKey.trim() : undefined,
+        bedrock_bearer_token: isBedrock ? bedrockBearerToken.trim() : undefined,
         bedrock_region: isBedrock ? bedrockRegion.trim() : undefined,
         keys: keyEntries.map(k => ({
           name: k.name.trim() || 'Virtual Key',
@@ -310,34 +303,22 @@ export default function IntegrationsTab({ token }) {
 
             {/* AWS Bedrock Specific Fields */}
             {selectedProvider.toLowerCase().includes('bedrock') && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-lg bg-secondary/20 border border-border/50 animate-slide-in-up">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-lg bg-secondary/20 border border-border/50 animate-slide-in-up">
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    2a. AWS Access Key ID
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="AKIA..."
-                    value={bedrockAccessKeyId}
-                    onChange={(e) => setBedrockAccessKeyId(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    2b. AWS Secret Access Key
+                    2a. AWS Bedrock Bearer Token
                   </label>
                   <input
                     type="password"
-                    placeholder="AWS secret key..."
-                    value={bedrockSecretAccessKey}
-                    onChange={(e) => setBedrockSecretAccessKey(e.target.value)}
+                    placeholder="ABSK... (paste bearer token)"
+                    value={bedrockBearerToken}
+                    onChange={(e) => setBedrockBearerToken(e.target.value)}
                     className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
                   />
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    2c. AWS Region
+                    2b. AWS Region
                   </label>
                   <input
                     type="text"

@@ -84,7 +84,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     // 2. SIGNAL 2 & BUCKET 3: Missed Cache Savings (Bucket 1) & Structural Overhead (Bucket 3)
     // Fetch all logs in the session ordered by time
     const logsRes = await query(
-      `SELECT id, provider, model, prompt_text, input_tokens, output_tokens, created_at,
+      `SELECT id, provider, model, prompt_text, completion_text, input_tokens, output_tokens, created_at,
+              attached_files_meta,
               COALESCE(llmlingua_savings_tokens, 0)::bigint as llmlingua_savings_tokens,
               COALESCE(cache_read_tokens, 0)::bigint as cache_read_tokens, 
               COALESCE(cache_creation_tokens, 0)::bigint as cache_creation_tokens
@@ -213,8 +214,62 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       }
     }
 
-    const unusedFileBloatTokens = 0;
-    const unusedFileBloatUsd = 0.0;
+    // 4. SIGNAL 4: Unused File Bloat
+    let unusedFileBloatTokens = 0;
+    let unusedFileBloatUsd = 0.0;
+
+    for (let t = 0; t < logs.length; t++) {
+      const currLog = logs[t];
+
+      // MUTUAL EXCLUSION RULE: Skip if prompt is already claimed by Signal 1 (Loop Waste)
+      if (loopPromptIds.has(currLog.id)) {
+        continue;
+      }
+
+      const filesMeta = typeof currLog.attached_files_meta === 'string'
+        ? JSON.parse(currLog.attached_files_meta)
+        : (currLog.attached_files_meta || null);
+
+      if (!Array.isArray(filesMeta) || filesMeta.length === 0) {
+        continue;
+      }
+
+      // High confidence only (structured tool definitions/attachments/calls)
+      const highConfFiles = filesMeta.filter(f => f.confidence === 'high');
+      if (highConfFiles.length === 0) {
+        continue;
+      }
+
+      const rates = getModelRates(currLog.model, currLog.provider);
+
+      for (const file of highConfFiles) {
+        const baseName = getBaseName(file.name);
+        let isUsed = false;
+
+        // Check turn t (assistant response) and subsequent turns t+1 and t+2 (both user prompts and assistant responses)
+        for (let k = t; k <= Math.min(t + 2, logs.length - 1); k++) {
+          const textToCheck = (logs[k].completion_text || '') + ' ' + (k > t ? (logs[k].prompt_text || '') : '');
+          const lowerText = textToCheck.toLowerCase();
+
+          if (lowerText.includes(file.name.toLowerCase()) || (baseName && lowerText.includes(baseName.toLowerCase()))) {
+            isUsed = true;
+            break;
+          }
+        }
+
+        const contentLength = getFileContentLength(currLog.prompt_text, file.name);
+        const estimatedTokens = contentLength > 0 ? Math.round(contentLength / 4) : 0;
+
+        if (!isUsed) {
+          if (estimatedTokens > 0) {
+            // Safeguard: cap at total prompt input tokens
+            const capped = Math.min(estimatedTokens, parseInt(currLog.input_tokens || 0, 10));
+            unusedFileBloatTokens += capped;
+            unusedFileBloatUsd += capped * rates.inputRate;
+          }
+        }
+      }
+    }
 
     // 5. SIGNAL 5: Session Termination Pattern (Abandonment detection)
     const hasUnresolvedLoop = loopRes.rows.length > 0 && 
@@ -418,4 +473,60 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
     console.error(`[Waste Summary Error] Failed for org ${orgId}:`, err.message);
     throw err;
   }
+}
+
+// Helpers for Signal 4 (Unused-File-Bloat)
+
+function getBaseName(path) {
+  if (!path) return '';
+  const idx = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return idx === -1 ? path : path.substring(idx + 1);
+}
+
+function getUnescapedPromptText(promptText) {
+  if (!promptText) return '';
+  try {
+    const messages = typeof promptText === 'string' ? JSON.parse(promptText) : promptText;
+    if (Array.isArray(messages)) {
+      let fullText = '';
+      for (const msg of messages) {
+        if (typeof msg.content === 'string') {
+          fullText += '\n' + msg.content;
+        } else if (Array.isArray(msg.content)) {
+          for (const block of msg.content) {
+            if (block.type === 'text' && typeof block.text === 'string') {
+              fullText += '\n' + block.text;
+            }
+          }
+        }
+      }
+      return fullText;
+    }
+  } catch (e) {
+    // fallback to raw
+  }
+  return promptText;
+}
+
+function getFileContentLength(promptText, fileName) {
+  if (!promptText || !fileName) return 0;
+  
+  const plainText = getUnescapedPromptText(promptText);
+  
+  // Clean path to handle regex special characters
+  const esc = fileName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+  
+  // Match <file path="fileName">content</file> or similar tags
+  const regexes = [
+    new RegExp(`<file(?:_content)?\\s+(?:path|name)="${esc}">([\\s\\S]*?)<\\/file(?:_content)?>`, 'i'),
+    new RegExp(`<file(?:_content)?\\s+(?:path|name)='${esc}'>([\\s\\S]*?)<\\/file(?:_content)?>`, 'i')
+  ];
+
+  for (const regex of regexes) {
+    const match = regex.exec(plainText);
+    if (match && match[1]) {
+      return match[1].trim().length;
+    }
+  }
+  return 0;
 }

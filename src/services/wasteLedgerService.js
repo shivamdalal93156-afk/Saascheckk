@@ -84,7 +84,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     // 2. SIGNAL 2 & BUCKET 3: Missed Cache Savings (Bucket 1) & Structural Overhead (Bucket 3)
     // Fetch all logs in the session ordered by time
     const logsRes = await query(
-      `SELECT id, provider, model, prompt_text, completion_text, input_tokens, output_tokens, created_at,
+      `SELECT id, provider, model, prompt_text, completion_text, input_tokens, output_tokens, cost_usd, created_at,
               attached_files_meta,
               COALESCE(llmlingua_savings_tokens, 0)::bigint as llmlingua_savings_tokens,
               COALESCE(cache_read_tokens, 0)::bigint as cache_read_tokens, 

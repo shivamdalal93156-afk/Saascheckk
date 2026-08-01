@@ -10,11 +10,20 @@ import {
   ShieldAlert,
   BookOpen,
   Sliders,
-  ChevronDown
+  ChevronDown,
+  User
 } from 'lucide-react';
 
 export default function DeveloperPortal({ token, onLogout }) {
   const [activeTab, setActiveTab] = useState('key'); // 'key' | 'usage' | 'suggestions' | 'library'
+
+  // Profile states
+  const [currentUser, setCurrentUser] = useState(null);
+  const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editLoading, setEditLoading] = useState(false);
+  const [editError, setEditError] = useState('');
 
   // Keys state
   const [keysList, setKeysList] = useState([]);
@@ -33,9 +42,28 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(true);
 
-  // Initial Fetch of Key Details
+  // Fetch User Profile
+  const fetchUserProfile = async () => {
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentUser(data);
+        setEditName(data.name || '');
+      }
+    } catch (err) {
+      console.error('Error fetching user profile:', err);
+    }
+  };
+
+  // Initial Fetch of Key Details & Profile
   useEffect(() => {
     fetchKeyDetails();
+    if (token) {
+      fetchUserProfile();
+    }
   }, [token]);
 
   // Fetch Usage & Suggestions when selectedKeyId changes
@@ -145,15 +173,48 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
+  const handleEditProfileSubmit = async (e) => {
+    e.preventDefault();
+    if (!editName.trim()) return;
+    setEditError('');
+    setEditLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ name: editName.trim() })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update display name.');
+
+      setCurrentUser(prev => prev ? { ...prev, name: data.name, initials: data.initials } : null);
+      setShowEditProfileModal(false);
+      setShowProfileDropdown(false);
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
   const activeKeyObject = keysList.find(k => k.key_id === selectedKeyId) || keysList[0];
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-border bg-card/50 backdrop-blur-md px-6 py-4 flex items-center justify-between">
+      <header className="border-b border-border bg-card/50 backdrop-blur-md px-6 py-4 flex items-center justify-between relative">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center font-bold text-primary-foreground text-sm">
-            SC
+          <div className="w-8 h-8 overflow-hidden rounded-lg flex items-center justify-center bg-transparent border border-border/20 shadow-sm shrink-0">
+            <img 
+              src="/logo.png" 
+              alt="SaaSCheck Logo" 
+              className="w-full h-full object-cover object-[50%_15%] scale-[1.4]" 
+            />
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -166,12 +227,48 @@ export default function DeveloperPortal({ token, onLogout }) {
           </div>
         </div>
 
-        <button
-          onClick={onLogout}
-          className="text-xs text-muted-foreground hover:text-foreground px-3 py-1.5 rounded-lg border border-border hover:bg-secondary transition-all"
-        >
-          Sign Out
-        </button>
+        {/* User Profile Info & Dropdown Trigger */}
+        <div className="relative">
+          <button
+            onClick={() => setShowProfileDropdown(!showProfileDropdown)}
+            className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-secondary border border-transparent hover:border-border transition-all"
+          >
+            <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center text-xs font-bold font-mono">
+              {currentUser?.initials || 'US'}
+            </div>
+            <div className="hidden md:block text-left">
+              <div className="text-xs font-bold text-foreground leading-none">{currentUser?.name || 'Loading...'}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5 font-mono">{currentUser?.email}</div>
+            </div>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+
+          {/* Profile actions dropdown */}
+          {showProfileDropdown && (
+            <div className="absolute right-0 top-11 z-50 w-56 rounded-xl bg-card border border-border p-1.5 shadow-xl animate-fade-in text-left">
+              <div className="px-3 py-2 border-b border-border/60">
+                <div className="text-xs font-bold text-foreground truncate">{currentUser?.name}</div>
+                <div className="text-[10px] text-muted-foreground truncate font-mono mt-0.5">{currentUser?.email}</div>
+              </div>
+              <button
+                onClick={() => {
+                  setShowEditProfileModal(true);
+                  setShowProfileDropdown(false);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-all text-left mt-1.5"
+              >
+                <User className="w-3.5 h-3.5 text-slate-400" />
+                <span>Edit Profile</span>
+              </button>
+              <button
+                onClick={onLogout}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 transition-all text-left mt-1"
+              >
+                Sign Out
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       {/* Main Content Area */}
@@ -419,6 +516,74 @@ export default function DeveloperPortal({ token, onLogout }) {
         )}
 
       </div>
+
+      {/* Edit Profile Modal */}
+      {showEditProfileModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-foreground">Edit User Profile</h3>
+              <button
+                onClick={() => setShowEditProfileModal(false)}
+                className="text-muted-foreground hover:text-foreground text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Update your display name. Your login email address cannot be edited.
+            </p>
+
+            {editError && (
+              <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs font-semibold">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleEditProfileSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">Email Address:</label>
+                <input
+                  type="text"
+                  disabled
+                  value={currentUser?.email || ''}
+                  className="w-full bg-secondary/60 border border-border rounded-lg px-3 py-2 text-xs text-muted-foreground cursor-not-allowed focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">Display Name:</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Shivam"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEditProfileModal(false)}
+                  className="h-9 px-4 rounded-lg border border-border text-foreground hover:bg-secondary text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editLoading}
+                  className="h-9 px-5 rounded-lg bg-primary text-white text-xs font-bold hover:shadow-lg disabled:opacity-50"
+                >
+                  {editLoading ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

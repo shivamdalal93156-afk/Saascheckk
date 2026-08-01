@@ -39,7 +39,7 @@ import BudgetAlertsTab from './BudgetAlertsTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import TeamMembersTab from './TeamMembersTab.jsx';
 import { supabase } from './supabaseClient.js';
-import { prefetchData } from './utils/cache.js';
+import { prefetchData, invalidateClientCache } from './utils/cache.js';
 import './connect-service.css';
 
 const PROVIDER_TAGS = {
@@ -582,6 +582,7 @@ export default function App() {
     }
 
     // Refresh integrations list
+    invalidateClientCache();
     fetchIntegrations();
   };
 
@@ -617,6 +618,7 @@ export default function App() {
     }
 
     // Refresh manual spend logs list
+    invalidateClientCache();
     fetchManualData();
   };
 
@@ -653,6 +655,7 @@ export default function App() {
         }
       }));
 
+      invalidateClientCache();
       fetchUsageData();
       fetchInfraData();
     } catch (err) {
@@ -698,6 +701,7 @@ export default function App() {
         throw new Error(data.error || `HTTP ${res.status} error`);
       }
 
+      invalidateClientCache();
       setManualSuccess('Manual spend record logged successfully.');
       setManualCost('');
       setManualQuantity('');
@@ -719,6 +723,7 @@ export default function App() {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || `HTTP ${res.status}`);
       }
+      invalidateClientCache();
       fetchManualData();
     } catch (err) {
       alert(`Error deleting record: ${err.message}`);

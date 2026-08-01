@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { invalidateOrgCache } from '../utils/backendCache.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -616,6 +617,7 @@ router.post('/auth/accept-invite', async (req, res) => {
       { expiresIn: '7d' }
     );
 
+    invalidateOrgCache(invite.workspace_id);
     return res.status(201).json({ token, userId, orgId: invite.workspace_id, role: invite.role });
   } catch (err) {
     console.error('Error accepting invite:', err.message);

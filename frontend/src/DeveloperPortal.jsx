@@ -13,7 +13,7 @@ import {
   ChevronDown,
   User
 } from 'lucide-react';
-
+import { invalidateClientCache } from './utils/cache.js';
 export default function DeveloperPortal({ token, onLogout }) {
   const [activeTab, setActiveTab] = useState('key'); // 'key' | 'usage' | 'suggestions' | 'library'
 
@@ -153,6 +153,7 @@ export default function DeveloperPortal({ token, onLogout }) {
         const err = await res.json();
         throw new Error(err.error || 'Key rotation failed.');
       }
+      invalidateClientCache();
       await fetchKeyDetails();
       alert('Virtual API Key rotated successfully!');
     } catch (err) {
@@ -192,6 +193,7 @@ export default function DeveloperPortal({ token, onLogout }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to update display name.');
 
+      invalidateClientCache();
       setCurrentUser(prev => prev ? { ...prev, name: data.name, initials: data.initials } : null);
       setShowEditProfileModal(false);
       setShowProfileDropdown(false);

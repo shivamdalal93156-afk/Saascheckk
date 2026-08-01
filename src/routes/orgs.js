@@ -3,7 +3,7 @@ import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
 import { getLatestWeeklyInsights } from '../services/weeklyDigestService.js';
-import { getCachedData, setCachedData } from '../utils/backendCache.js';
+import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
 
 const router = express.Router();
 
@@ -260,6 +260,7 @@ router.post('/teams/:teamId/members', requireAuth, requireAdmin, async (req, res
       [orgId, userId, role, teamId]
     );
 
+    invalidateOrgCache(orgId);
     return res.json({ success: true, message: 'Member added to team successfully.' });
   } catch (err) {
     console.error('Error adding member to team:', err.message);
@@ -277,6 +278,7 @@ router.delete('/teams/:teamId/members/:userId', requireAuth, requireAdmin, async
       'DELETE FROM team_members WHERE org_id = $1 AND team_id = $2 AND user_id = $3',
       [orgId, teamId, userId]
     );
+    invalidateOrgCache(orgId);
     return res.json({ success: true, message: 'Member removed from team.' });
   } catch (err) {
     console.error('Error removing member from team:', err.message);

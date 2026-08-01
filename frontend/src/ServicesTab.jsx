@@ -10,8 +10,10 @@ import {
   PlusCircle,
   Sparkles,
   Search,
-  Filter
+  Filter,
+  HelpCircle
 } from 'lucide-react';
+import { invalidateClientCache } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
@@ -54,6 +56,7 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) throw new Error('Failed to delete subscription');
+      invalidateClientCache();
       fetchServices();
     } catch (err) {
       alert(err.message);
@@ -68,6 +71,7 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) throw new Error('Failed to disconnect integration');
+      invalidateClientCache();
       fetchServices();
     } catch (err) {
       alert(err.message);

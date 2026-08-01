@@ -1,6 +1,7 @@
 import express from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { invalidateOrgCache } from '../utils/backendCache.js';
 
 const router = express.Router();
 
@@ -57,6 +58,7 @@ router.post('/manual-spend', requireAuth, requireAdmin, async (req, res) => {
       [org_id, provider.toLowerCase().trim(), date_bucket, cost, qty, unit || 'units', description || '', userId, teamId]
     );
 
+    invalidateOrgCache(org_id);
     return res.status(201).json(dbRes.rows[0]);
   } catch (err) {
     console.error('Error inserting manual spend:', err.message);
@@ -98,6 +100,7 @@ router.delete('/manual-spend/:id', requireAuth, requireAdmin, async (req, res) =
       return res.status(404).json({ error: 'Manual spend record not found.' });
     }
 
+    invalidateOrgCache(org_id);
     return res.json({ success: true, id: deleteRes.rows[0].id });
   } catch (err) {
     console.error('Error deleting manual spend:', err.message);

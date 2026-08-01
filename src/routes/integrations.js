@@ -10,6 +10,7 @@ import { validateDatadogKey } from '../services/datadog.js';
 import { validateMistralKey } from '../services/mistral.js';
 import { runIntegrationPoll } from '../services/integrationSync.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { invalidateOrgCache } from '../utils/backendCache.js';
 
 const router = express.Router();
 
@@ -118,6 +119,7 @@ router.post('/integrations', requireAuth, requireAdmin, async (req, res) => {
       syncMessage = `Integration saved successfully. Initial sync is running in the background (Status: ${syncErr.message}).`;
     }
 
+    invalidateOrgCache(org_id);
     return res.status(200).json({
       id: integration.id,
       provider: integration.provider,
@@ -160,6 +162,7 @@ router.delete('/integrations/:id', requireAuth, requireAdmin, async (req, res) =
     }
 
     await query('DELETE FROM integrations WHERE id = $1 AND org_id = $2', [id, org_id]);
+    invalidateOrgCache(org_id);
     return res.json({ message: 'Integration deleted successfully.' });
   } catch (err) {
     console.error('Error deleting integration:', err.message);
@@ -203,6 +206,7 @@ router.post('/integrations/:id/poll', requireAuth, requireAdmin, async (req, res
     const upsertCount = await runIntegrationPoll(integration, resolvedStartDate, resolvedEndDate);
     console.log(`[Integrations] Poller finished. Upserted ${upsertCount} rows.`);
 
+    invalidateOrgCache(org_id);
     return res.json({ inserted_or_updated: upsertCount });
   } catch (err) {
     console.error(`[Integrations] Poll failed:`, err.message);

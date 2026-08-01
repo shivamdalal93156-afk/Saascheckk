@@ -34,3 +34,17 @@ export function clearCache(key) {
     delete cacheStore[key];
   }
 }
+
+/**
+ * Invalidate all cache entries matching an orgId.
+ * @param {string} orgId 
+ */
+export function invalidateOrgCache(orgId) {
+  if (!orgId) return;
+  const prefix = `${orgId}:`;
+  for (const key in cacheStore) {
+    if (key.startsWith(prefix)) {
+      delete cacheStore[key];
+    }
+  }
+}

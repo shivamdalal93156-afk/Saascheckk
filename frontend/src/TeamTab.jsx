@@ -4,7 +4,7 @@ import {
   Database, Sparkles, ShieldAlert, Info, ShieldCheck,
   Edit3, Trash2, Globe, ArrowRightLeft, X, AlertCircle
 } from 'lucide-react';
-
+import { invalidateClientCache } from './utils/cache.js';
 export default function TeamTab({ token }) {
   const [proxyRoutes, setProxyRoutes] = useState([]);
   const [developerKeys, setDeveloperKeys] = useState([]);
@@ -127,6 +127,7 @@ export default function TeamTab({ token }) {
       setConnectLabel('');
       setConnectKey('');
       setBaseUrlInput(connectMode === 'openai-compatible' ? 'https://api.openai.com/v1' : 'https://api.anthropic.com');
+      invalidateClientCache();
       setSuccessMsg('Proxy route connected successfully.');
       setTimeout(() => setSuccessMsg(''), 3000);
       await fetchData();
@@ -160,6 +161,7 @@ export default function TeamTab({ token }) {
         throw new Error(errData.error || 'Failed to delete route.');
       }
 
+      invalidateClientCache();
       setSuccessMsg(`Proxy route "${label}" deleted.`);
       setTimeout(() => setSuccessMsg(''), 3000);
       await fetchData();
@@ -210,6 +212,7 @@ export default function TeamTab({ token }) {
       }
 
       setEditingRoute(null);
+      invalidateClientCache();
       setSuccessMsg('Proxy route updated successfully.');
       setTimeout(() => setSuccessMsg(''), 3000);
       await fetchData();
@@ -259,6 +262,7 @@ export default function TeamTab({ token }) {
       }
 
       const newKeyData = await res.json();
+      invalidateClientCache();
       setRevealedKey(newKeyData.api_key);
       setRevealedDevName(newKeyData.developer_name);
       setDevName('');
@@ -286,6 +290,7 @@ export default function TeamTab({ token }) {
         throw new Error(errData.error || 'Failed to rotate key.');
       }
       const data = await res.json();
+      invalidateClientCache();
       setRevealedKey(data.api_key);
       setRevealedDevName(data.developer_name);
       await fetchData();
@@ -326,6 +331,7 @@ export default function TeamTab({ token }) {
       }
 
       setReassigningKey(null);
+      invalidateClientCache();
       setSuccessMsg(`Developer key reassigned successfully. Future requests take effect immediately.`);
       setTimeout(() => setSuccessMsg(''), 4000);
       await fetchData();

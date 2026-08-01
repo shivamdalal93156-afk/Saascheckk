@@ -176,3 +176,12 @@ export function prefetchData(url, token, staleTime = 60000) {
       console.warn('[Cache Prefetch Warning]:', err.message);
     });
 }
+
+/**
+ * Invalidate all client-side cache entries.
+ */
+export function invalidateClientCache() {
+  for (const key in globalCache) {
+    delete globalCache[key];
+  }
+}

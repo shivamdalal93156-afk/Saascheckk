@@ -3,7 +3,7 @@ import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
-import { getCachedData, setCachedData } from '../utils/backendCache.js';
+import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
 
 const router = express.Router();
 
@@ -93,6 +93,7 @@ router.post('/proxy-routes', requireAuth, requireAdmin, async (req, res) => {
        RETURNING id, label, upstream_base_url, compatibility_mode, created_at`,
       [org_id, label.trim(), upstream_base_url.trim(), encryptedKey, compatibility_mode]
     );
+    invalidateOrgCache(org_id);
     return res.status(201).json({ proxy_route: routeRes.rows[0] });
   } catch (err) {
     console.error('[Proxy Route Provisioning Error]:', err.message);
@@ -186,6 +187,7 @@ router.patch('/proxy-routes/:id', requireAuth, requireAdmin, async (req, res) =>
     updateQuery += setClauses.join(', ') + ` WHERE id = $${queryParams.length - 1} AND org_id = $${queryParams.length} RETURNING id, label, compatibility_mode, upstream_base_url, created_at`;
 
     const updateRes = await query(updateQuery, queryParams);
+    invalidateOrgCache(org_id);
     return res.json(updateRes.rows[0]);
   } catch (err) {
     console.error('Error updating proxy route:', err.message);
@@ -212,6 +214,7 @@ router.delete('/proxy-routes/:id', requireAuth, requireAdmin, async (req, res) =
     }
 
     await query('DELETE FROM proxy_routes WHERE id = $1 AND org_id = $2', [id, org_id]);
+    invalidateOrgCache(org_id);
     return res.json({ message: 'Proxy route deleted successfully.' });
   } catch (err) {
     console.error('Error deleting proxy route:', err.message);
@@ -279,6 +282,7 @@ router.patch('/developer-keys/:id/reassign', requireAuth, requireAdmin, async (r
       [proxy_route_id, id, org_id]
     );
 
+    invalidateOrgCache(org_id);
     return res.json(reassignRes.rows[0]);
   } catch (err) {
     console.error('Error reassigning developer key:', err.message);
@@ -312,6 +316,7 @@ router.post('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
       [org_id, user_id, virtualKey, proxy_route_id]
     );
 
+    invalidateOrgCache(org_id);
     return res.status(201).json(devKeyRes.rows[0]);
   } catch (err) {
     console.error('Error creating developer key:', err.message);
@@ -339,6 +344,7 @@ router.post('/developer-keys/:id/rotate', requireAuth, requireAdmin, async (req,
       [virtualKey, id, org_id]
     );
 
+    invalidateOrgCache(org_id);
     return res.json(rotateRes.rows[0]);
   } catch (err) {
     console.error('Error rotating developer key:', err.message);
@@ -358,6 +364,7 @@ router.delete('/developer-keys/:id', requireAuth, requireAdmin, async (req, res)
     }
 
     await query('DELETE FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    invalidateOrgCache(org_id);
     return res.json({ message: 'Developer key revoked successfully.' });
   } catch (err) {
     console.error('Error deleting developer key:', err.message);
@@ -381,6 +388,7 @@ router.post('/teams', requireAuth, requireAdmin, async (req, res) => {
        RETURNING id, org_id, name, created_at`,
       [org_id, name.trim()]
     );
+    invalidateOrgCache(org_id);
     return res.status(201).json(teamRes.rows[0]);
   } catch (err) {
     console.error('Error creating team:', err.message);
@@ -449,6 +457,7 @@ router.post('/team-routes', requireAuth, requireAdmin, async (req, res) => {
        ON CONFLICT (team_id, proxy_route_id) DO NOTHING`,
       [team_id, proxy_route_id]
     );
+    invalidateOrgCache(req.user.orgId);
     return res.status(201).json({ message: 'Route assigned to team.' });
   } catch (err) {
     console.error('Error assigning team route:', err.message);
@@ -469,6 +478,7 @@ router.delete('/team-routes', requireAuth, requireAdmin, async (req, res) => {
       `DELETE FROM team_routes WHERE team_id = $1 AND proxy_route_id = $2`,
       [team_id, proxy_route_id]
     );
+    invalidateOrgCache(req.user.orgId);
     return res.json({ message: 'Route unassigned from team.' });
   } catch (err) {
     console.error('Error unassigning team route:', err.message);
@@ -554,6 +564,7 @@ router.patch('/loop-resolutions/:id', requireAuth, requireAdmin, async (req, res
       return res.status(404).json({ error: 'Loop resolution not found.' });
     }
 
+    invalidateOrgCache(org_id);
     return res.json(updateRes.rows[0]);
   } catch (err) {
     console.error('Error updating loop resolution status:', err.message);
@@ -602,6 +613,7 @@ router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (
       return res.status(404).json({ error: 'Organization not found.' });
     }
 
+    invalidateOrgCache(org_id);
     return res.json(updateRes.rows[0]);
   } catch (err) {
     console.error('Error updating budget threshold:', err.message);
@@ -1019,6 +1031,8 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     // 3. COMMIT TRANSACTION
     await client.query('COMMIT');
 
+    invalidateOrgCache(org_id);
+
     const envVarName = pLower.includes('anthropic') ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL';
 
     return res.status(201).json({
@@ -1341,6 +1355,7 @@ router.post('/developer/rotate-key', requireAuth, async (req, res) => {
       [newKey, devKeyId, orgId]
     );
 
+    invalidateOrgCache(orgId);
     return res.json(updateRes.rows[0]);
   } catch (err) {
     console.error('Error rotating developer key:', err.message);

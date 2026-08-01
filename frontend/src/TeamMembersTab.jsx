@@ -18,8 +18,10 @@ import {
   ChevronUp,
   DollarSign,
   Activity,
-  CreditCard
+  CreditCard,
+  HelpCircle
 } from 'lucide-react';
+import { invalidateClientCache } from './utils/cache.js';
 
 export default function TeamMembersTab({ token }) {
   const [members, setMembers] = useState([]);
@@ -92,6 +94,7 @@ export default function TeamMembersTab({ token }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to generate invite link.');
 
+      invalidateClientCache();
       setGeneratedInviteUrl(data.invite_url);
       setSuccessMsg(`Invite generated for ${inviteEmail.trim()}`);
       setInviteEmail('');
@@ -127,6 +130,7 @@ export default function TeamMembersTab({ token }) {
         throw new Error(errData.error || 'Failed to create team.');
       }
 
+      invalidateClientCache();
       setTeamName('');
       setSuccessMsg('Team created successfully!');
       fetchDirectory();
@@ -160,6 +164,7 @@ export default function TeamMembersTab({ token }) {
       if (!res.ok) {
         throw new Error(data.error || 'Failed to add member to team.');
       }
+      invalidateClientCache();
       setSuccessMsg(data.message || `Member added to ${teamName} successfully!`);
       setSelectedTeamMember(prev => ({ ...prev, [teamId]: '' }));
       fetchDirectory();
@@ -449,6 +454,7 @@ export default function TeamMembersTab({ token }) {
                                         headers: { 'Authorization': `Bearer ${token}` }
                                       });
                                       if (!res.ok) throw new Error('Failed to remove member.');
+                                      invalidateClientCache();
                                       setSuccessMsg(`Removed ${m.name || m.email} from ${t.team_name}`);
                                       fetchDirectory();
                                     } catch (err) {

@@ -32,7 +32,7 @@ async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
     console.log(`[Resend Invoking]: Attempting to send invite email to ${email} (Key prefix: ${apiKey.slice(0, 7)}...)`);
 
     const result = await resend.emails.send({
-      from: 'SaaSCheck <onboarding@resend.dev>',
+      from: 'SaaSCheck <hello@saascheck.software>',
       to: [email],
       subject: `You have been invited to join ${workspaceName || 'SaaSCheck Workspace'}`,
       html: `

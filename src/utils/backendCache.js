@@ -1,3 +1,8 @@
+import crypto from 'crypto';
+
+const instanceId = crypto.randomUUID();
+console.log(`[Cache Boot] Instance ID: ${instanceId}`);
+
 const cacheStore = {};
 
 /**
@@ -8,8 +13,10 @@ const cacheStore = {};
 export function getCachedData(key, ttlMs = 15000) {
   const cached = cacheStore[key];
   if (cached && (Date.now() - cached.timestamp < ttlMs)) {
+    console.log(`[Cache Hit] Instance: ${instanceId}, Key: ${key}`);
     return cached.data;
   }
+  console.log(`[Cache Miss] Instance: ${instanceId}, Key: ${key}`);
   return null;
 }
 
@@ -19,6 +26,7 @@ export function getCachedData(key, ttlMs = 15000) {
  * @param {any} data Data payload to store
  */
 export function setCachedData(key, data) {
+  console.log(`[Cache Set] Instance: ${instanceId}, Key: ${key}`);
   cacheStore[key] = {
     data,
     timestamp: Date.now()

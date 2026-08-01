@@ -7,6 +7,7 @@ import usageRouter from './routes/usage.js';
 import infraUsageRouter from './routes/infra-usage.js';
 import manualSpendRouter from './routes/manual-spend.js';
 import proxyRouter from './routes/proxy.js';
+import { requireAuth, requireAdmin } from './middleware/auth.js';
 
 dotenv.config();
 
@@ -52,6 +53,23 @@ app.use('/api', usageRouter);
 app.use('/api', infraUsageRouter);
 app.use('/api', manualSpendRouter);
 app.use('/api', proxyRouter);
+
+// Temporary Diagnostics Route (will be removed in final PR/commit)
+app.get('/api/debug-env', requireAuth, requireAdmin, (req, res) => {
+  res.json({
+    status: 'ok',
+    environment: {
+      KV_URL: !!process.env.KV_URL,
+      KV_REST_API_URL: !!process.env.KV_REST_API_URL,
+      KV_REST_API_TOKEN: !!process.env.KV_REST_API_TOKEN,
+      UPSTASH_REDIS_REST_URL: !!process.env.UPSTASH_REDIS_REST_URL,
+      UPSTASH_REDIS_REST_TOKEN: !!process.env.UPSTASH_REDIS_REST_TOKEN,
+      REDIS_URL: !!process.env.REDIS_URL,
+      NODE_ENV: process.env.NODE_ENV,
+      VERCEL_ENV: process.env.VERCEL_ENV
+    }
+  });
+});
 
 // Basic Health Check Route
 app.get('/health', (req, res) => {

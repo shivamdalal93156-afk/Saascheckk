@@ -228,9 +228,9 @@ export default function Landing({ onEnterDashboard }) {
 
             <div className="landing-footer-col">
               <h4>Contact</h4>
-              <p className="contact-item">Phone: <a href="tel:9306610865">+91 93066 10865</a></p>
-              <p className="contact-item">Phone: <a href="tel:9315665593">+91 93156 65593</a></p>
-              <p className="contact-item">Email: <a href="mailto:info@saascheck.com">info@saascheck.com</a></p>
+              <p className="contact-item">Phone: +91 93066 10865</p>
+              <p className="contact-item">Phone: +91 93156 65593</p>
+              <p className="contact-item">Email: info@saascheck.com</p>
             </div>
           </div>
 
@@ -313,11 +313,11 @@ export default function Landing({ onEnterDashboard }) {
                   <div className="contact-info-grid">
                     <div className="contact-info-card">
                       <span className="contact-label">Call Support (General & Billing)</span>
-                      <span className="contact-value"><a href="tel:9306610865">+91 93066 10865</a></span>
+                      <span className="contact-value">+91 93066 10865</span>
                     </div>
                     <div className="contact-info-card">
                       <span className="contact-label">Technical Escalations</span>
-                      <span className="contact-value"><a href="tel:9315665593">+91 93156 65593</a></span>
+                      <span className="contact-value">+91 93156 65593</span>
                     </div>
                   </div>
 

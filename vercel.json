@@ -27,6 +27,10 @@
       "dest": "frontend/assets/$1"
     },
     {
+      "src": "/([^/]+\\.(png|ico|jpg|svg|json))",
+      "dest": "frontend/$1"
+    },
+    {
       "handle": "filesystem"
     },
     {

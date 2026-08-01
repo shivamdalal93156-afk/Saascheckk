@@ -776,9 +776,9 @@ export default function App() {
         <div className="flex items-center gap-2.5 px-2 py-1 select-none">
           <div className="w-8 h-8 overflow-hidden rounded-lg flex items-center justify-center bg-transparent border border-border/20 shadow-sm shrink-0">
             <img 
-              src="/logo.png" 
+              src="/logo.png?v=2" 
               alt="SaaSCheck Logo" 
-              className="w-full h-full object-cover object-[50%_15%] scale-[1.4]" 
+              className="w-full h-full object-cover object-top scale-[1.8] origin-top" 
             />
           </div>
           <span className="text-lg font-bold text-foreground">SaaSCheck</span>

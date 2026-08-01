@@ -39,6 +39,7 @@ import BudgetAlertsTab from './BudgetAlertsTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import TeamMembersTab from './TeamMembersTab.jsx';
 import { supabase } from './supabaseClient.js';
+import { prefetchData } from './utils/cache.js';
 import './connect-service.css';
 
 const PROVIDER_TAGS = {
@@ -95,6 +96,7 @@ export default function App() {
   const [orgName, setOrgName] = useState(() => localStorage.getItem('saascheck_org_name') || '');
   const [newOrgName, setNewOrgName] = useState('');
   const [authView, setAuthView] = useState('landing'); // 'landing' | 'auth'
+  const [authExchangeLoading, setAuthExchangeLoading] = useState(() => window.location.pathname === '/auth/callback' || window.location.hash.includes('access_token'));
 
   // Navigation / Tabs State
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'pipelines' | 'calendar' | 'analytics' | 'loops' | 'settings' | 'help'
@@ -181,6 +183,12 @@ export default function App() {
 
   useEffect(() => {
     if (token) {
+      // Background prefetch for all dashboard data to guarantee instant tab switches
+      prefetchData('/api/dashboard/rollup', token);
+      prefetchData('/api/teams/spend-summary', token);
+      prefetchData('/api/organization/waste-summary', token);
+      prefetchData('/api/organization/weekly-insights', token);
+
       fetch('/api/auth/me', {
         headers: { 'Authorization': `Bearer ${token}` }
       })
@@ -193,7 +201,7 @@ export default function App() {
         })
         .catch(err => console.error(err));
     }
-  }, [token, activeTab]);
+  }, [token]);
 
   const handleConvertOrgSubmit = async (e) => {
     e.preventDefault();
@@ -340,9 +348,11 @@ export default function App() {
 
           // Clean URL
           window.history.replaceState({}, document.title, '/');
+          setAuthExchangeLoading(false);
         } catch (err) {
           console.error('[OAuth Callback Exception]:', err.message);
           window.history.replaceState({}, document.title, '/');
+          setAuthExchangeLoading(false);
         }
       }
     };
@@ -724,6 +734,18 @@ export default function App() {
     localStorage.removeItem('saascheck_user_role');
     setAuthView('landing');
   };
+
+  if (authExchangeLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-4 text-slate-100 font-sans">
+        <Loader2 className="w-10 h-10 animate-spin text-primary" />
+        <div className="space-y-1 text-center">
+          <h2 className="text-sm font-semibold tracking-wide text-foreground">Completing authentication...</h2>
+          <p className="text-xs text-muted-foreground animate-pulse">Securing your session credentials</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!token) {
     if (authView === 'auth') {

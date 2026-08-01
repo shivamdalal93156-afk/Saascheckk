@@ -19,6 +19,7 @@ import {
   Info,
   BookOpen
 } from 'lucide-react';
+import { cachedFetch } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
@@ -49,18 +50,12 @@ export default function Dashboard({ token }) {
       setLoading(true);
       setError(null);
       try {
-        const headers = { 'Authorization': `Bearer ${token}` };
-        const [rollupRes, teamsRes, wasteRes, insightsRes] = await Promise.all([
-          fetch('/api/dashboard/rollup', { headers }),
-          fetch('/api/teams/spend-summary', { headers }),
-          fetch('/api/organization/waste-summary', { headers }),
-          fetch('/api/organization/weekly-insights', { headers })
+        const [rollupData, teamsData, wasteData, insightsData] = await Promise.all([
+          cachedFetch('/api/dashboard/rollup', token, 60000, (data) => { if (!cancelled) setRollup(data); }),
+          cachedFetch('/api/teams/spend-summary', token, 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
+          cachedFetch('/api/organization/waste-summary', token, 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
+          cachedFetch('/api/organization/weekly-insights', token, 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })
         ]);
-
-        const rollupData = rollupRes.ok ? await rollupRes.json() : null;
-        const teamsData = teamsRes.ok ? await teamsRes.json() : [];
-        const wasteData = wasteRes.ok ? await wasteRes.json() : null;
-        const insightsData = insightsRes.ok ? await insightsRes.json() : null;
 
         if (!cancelled) {
           setRollup(rollupData);

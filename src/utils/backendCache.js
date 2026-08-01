@@ -1,0 +1,36 @@
+const cacheStore = {};
+
+/**
+ * Get cached database query data.
+ * @param {string} key Unique key, e.g. "org_id:endpoint"
+ * @param {number} ttlMs Time to live in milliseconds (default 15 seconds)
+ */
+export function getCachedData(key, ttlMs = 15000) {
+  const cached = cacheStore[key];
+  if (cached && (Date.now() - cached.timestamp < ttlMs)) {
+    return cached.data;
+  }
+  return null;
+}
+
+/**
+ * Set data to cache.
+ * @param {string} key Unique key, e.g. "org_id:endpoint"
+ * @param {any} data Data payload to store
+ */
+export function setCachedData(key, data) {
+  cacheStore[key] = {
+    data,
+    timestamp: Date.now()
+  };
+}
+
+/**
+ * Clear cached data for key.
+ * @param {string} key
+ */
+export function clearCache(key) {
+  if (key) {
+    delete cacheStore[key];
+  }
+}

@@ -3,6 +3,7 @@ import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
+import { getCachedData, setCachedData } from '../utils/backendCache.js';
 
 const router = express.Router();
 
@@ -611,6 +612,9 @@ router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (
 // GET /api/dashboard/rollup - Org-wide spend rollup (Admin Only)
 router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
+  const cacheKey = `${org_id}:dashboard:rollup`;
+  const cached = getCachedData(cacheKey);
+  if (cached) return res.json(cached);
 
   try {
     const rollupRes = await query(
@@ -636,7 +640,7 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
     const totalSpend = saasSpend + apiSpend;
 
-    return res.json({
+    const result = {
       total_spend: Number(totalSpend.toFixed(6)),
       saas_spend: Number(saasSpend.toFixed(6)),
       api_spend: Number(apiSpend.toFixed(6)),
@@ -644,7 +648,10 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       plane2_spend: Number(Number(row.plane2_spend || 0).toFixed(6)),
       routes_count: Number(row.routes_count || 0),
       teams_count: Number(row.teams_count || 0)
-    });
+    };
+
+    setCachedData(cacheKey, result);
+    return res.json(result);
   } catch (err) {
     console.error('Error fetching dashboard rollup:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
@@ -654,6 +661,9 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
 // GET /api/teams/spend-summary - Aggregated SaaS + API spend per team (Admin Only)
 router.get('/teams/spend-summary', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
+  const cacheKey = `${org_id}:teams:spend-summary`;
+  const cached = getCachedData(cacheKey);
+  if (cached) return res.json(cached);
 
   try {
     const dbRes = await query(
@@ -681,6 +691,7 @@ router.get('/teams/spend-summary', requireAuth, requireAdmin, async (req, res) =
       };
     });
 
+    setCachedData(cacheKey, teams);
     return res.json(teams);
   } catch (err) {
     console.error('Error fetching team spend summary:', err.message);

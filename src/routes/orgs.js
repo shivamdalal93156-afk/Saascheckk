@@ -3,15 +3,22 @@ import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
 import { getLatestWeeklyInsights } from '../services/weeklyDigestService.js';
+import { getCachedData, setCachedData } from '../utils/backendCache.js';
 
 const router = express.Router();
 
 // GET /api/organization/weekly-insights - Fetch latest schema-grounded AI insights digest
 router.get('/organization/weekly-insights', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
+  const cacheKey = `${orgId}:weekly-insights`;
+  const cached = getCachedData(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     const insights = await getLatestWeeklyInsights(orgId);
-    return res.json(insights || { grounded_claims_json: [], total_waste_analyzed_usd: 0 });
+    const result = insights || { grounded_claims_json: [], total_waste_analyzed_usd: 0 };
+    setCachedData(cacheKey, result);
+    return res.json(result);
   } catch (err) {
     console.error('Error fetching weekly insights:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
@@ -22,8 +29,13 @@ router.get('/organization/weekly-insights', requireAuth, async (req, res) => {
 router.get('/organization/waste-summary', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
   const timeframe = req.query.timeframe || 'all';
+  const cacheKey = `${orgId}:waste-summary:${timeframe}`;
+  const cached = getCachedData(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     const summary = await getFounderWasteSummary(orgId, timeframe);
+    setCachedData(cacheKey, summary);
     return res.json(summary);
   } catch (err) {
     console.error('Error fetching waste summary:', err.message);

@@ -370,7 +370,7 @@ export default function TeamMembersTab({ token }) {
                             {t.assigned_keys.length} API Key{t.assigned_keys.length !== 1 ? 's' : ''}
                           </span>
                           <span className="text-[9px] text-muted-foreground block font-mono">
-                            Spend: ${totalKeysCost.toFixed(2)}
+                            Spend: ${totalKeysCost < 0.01 && totalKeysCost > 0 ? totalKeysCost.toFixed(4) : totalKeysCost.toFixed(2)}
                           </span>
                         </div>
                         <div className="h-6 w-px bg-border hidden sm:block" />
@@ -587,7 +587,7 @@ export default function TeamMembersTab({ token }) {
                           {m.assigned_keys.length} API Key{m.assigned_keys.length !== 1 ? 's' : ''}
                         </span>
                         <span className="text-[9px] text-muted-foreground block font-mono">
-                          Spend: ${totalKeysCost.toFixed(2)}
+                          Spend: ${totalKeysCost < 0.01 && totalKeysCost > 0 ? totalKeysCost.toFixed(4) : totalKeysCost.toFixed(2)}
                         </span>
                       </div>
                       <div className="h-6 w-px bg-border hidden sm:block" />

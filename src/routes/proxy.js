@@ -661,7 +661,7 @@ router.get('/teams/spend-summary', requireAuth, requireAdmin, async (req, res) =
               COALESCE(SUM(pl.cost_usd), 0)::numeric as api_spend,
               0.0::numeric as saas_spend
        FROM teams t
-       LEFT JOIN developer_keys dk ON t.id = dk.team_id
+       LEFT JOIN developer_keys dk ON (t.id = dk.team_id OR (dk.user_id IS NOT NULL AND dk.user_id IN (SELECT user_id FROM team_members WHERE team_id = t.id)))
        LEFT JOIN prompt_logs pl ON dk.id = pl.developer_key_id
        WHERE t.org_id = $1
        GROUP BY t.id, t.name
@@ -1137,10 +1137,10 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
     );
 
     const teamKeysRes = await query(
-      `SELECT dk.id, dk.team_id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+      `SELECT dk.id, dk.team_id, dk.user_id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.org_id = $1 AND dk.team_id IS NOT NULL
+       WHERE dk.org_id = $1 AND (dk.team_id IS NOT NULL OR dk.user_id IN (SELECT user_id FROM team_members WHERE org_id = $1 AND team_id IS NOT NULL))
        ORDER BY dk.created_at DESC`,
       [org_id]
     );
@@ -1156,7 +1156,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
         }));
 
       const teamKeys = teamKeysRes.rows
-        .filter(k => k.team_id === team.team_id)
+        .filter(k => k.team_id === team.team_id || (k.user_id && teamMembers.some(tm => tm.user_id === k.user_id)))
         .map(k => {
           let maskedKey = 'sk-sc-dev-xxxx...';
           if (k.api_key && k.api_key.length > 15) {

@@ -772,14 +772,14 @@ export default function App() {
     <div className="flex flex-col h-full justify-between">
       <div className="space-y-6">
 
-        {/* Smiley Face Logo */}
+        {/* SaaSCheck Logo */}
         <div className="flex items-center gap-2.5 px-2 py-1 select-none">
-          <div className="relative w-8 h-8 rounded-full bg-primary flex items-center justify-center transition-all duration-300 hover:scale-110 cursor-pointer group shadow-lg shadow-primary/20">
-            {/* Eyes */}
-            <div className="absolute top-[30%] left-[25%] w-1.5 h-1.5 bg-primary-foreground rounded-full" />
-            <div className="absolute top-[30%] right-[25%] w-1.5 h-1.5 bg-primary-foreground rounded-full" />
-            {/* Smile */}
-            <div className="absolute bottom-[20%] w-4 h-2 border-b-2 border-primary-foreground rounded-b-full" />
+          <div className="w-8 h-8 overflow-hidden rounded-lg flex items-center justify-center bg-transparent border border-border/20 shadow-sm shrink-0">
+            <img 
+              src="/logo.png" 
+              alt="SaaSCheck Logo" 
+              className="w-full h-full object-cover object-[50%_15%] scale-[1.4]" 
+            />
           </div>
           <span className="text-lg font-bold text-foreground">SaaSCheck</span>
         </div>

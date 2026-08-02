@@ -2,6 +2,7 @@ import { query } from '../config/db.js';
 import { decrypt } from '../config/encrypt.js';
 import { verifyGrounding } from './groundingCheck.js';
 import crypto from 'crypto';
+import fs from 'fs';
 import { extractLatestUserMessage, tokenizePrompt, calculateJaccardSimilarity } from './loopDetector.js';
 
 // Generic checklist fallback suggestion if grounding checks fail
@@ -138,7 +139,7 @@ Rules:
   let text = '';
 
   if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -342,19 +343,30 @@ const timelineClassificationCache = new Map();
  * Uses tiered routing: heuristic first, then ambiguity checks, then LLM with caching.
  * Additionally samples 5% of heuristic classifications for validation.
  */
-async function classifySupersessionTiered(orgId, activeNodes, promptText) {
+export async function classifySupersessionTiered(orgId, activeNodes, promptText) {
   const lastNode = activeNodes[activeNodes.length - 1];
   const newText = promptText || '';
   const lastText = lastNode.prompt_text || '';
 
-  // Heuristic regexes
+  // Heuristic regexes (expanded for standard English + global Hinglish and mixed-language commands)
   const supersessionPhrases = [
     /\binstead\b/i,
     /\bno wait\b/i,
     /\bscrap that\b/i,
     /\bactually do\b/i,
     /\bactually\b/i,
-    /\bno, do\b/i
+    /\bno, do\b/i,
+    /\brevert\b/i,
+    /\bscrap\b/i,
+    /\bcancel\b/i,
+    /\bhatao\b/i,      // Hinglish: "remove" / "scrap"
+    /\bchhodo\b/i,     // Hinglish: "leave it"
+    /\bgalat\b/i,      // Hinglish: "wrong"
+    /\bnahi\b/i,       // Hinglish: "no"
+    /\bnhi\b/i,        // Hinglish: "no" (variant)
+    /\bradd\b/i,       // Hinglish: "cancel"
+    /revert kr/i,      // Hinglish: "do revert"
+    /change kr/i       // Hinglish: "do change"
   ];
   
   const matchesRule = supersessionPhrases.some(regex => regex.test(newText));
@@ -404,6 +416,7 @@ async function classifySupersessionTiered(orgId, activeNodes, promptText) {
 
 /**
  * Asynchronously validates heuristic classifications against LLM logic on 5% of traffic.
+ * Logs output to a persistent local log file in the conversation artifacts directory.
  */
 function triggerSamplingValidation(orgId, activeNodes, promptText, heuristicDecision) {
   if (Math.random() >= 0.05) return; // 5% sample rate
@@ -413,17 +426,50 @@ function triggerSamplingValidation(orgId, activeNodes, promptText, heuristicDeci
     try {
       const llmDecision = await callLLMClassifier(orgId, activeNodes, promptText);
       const agreement = heuristicDecision.supersedes === llmDecision.supersedes;
-      console.log(`[Heuristic Validation Sample] Agreement: ${agreement}. Heuristic: ${heuristicDecision.supersedes}, LLM: ${llmDecision.supersedes}. Prompt: "${promptText.slice(0, 100)}..."`);
+      
+      const logEntry = JSON.stringify({
+        timestamp: new Date().toISOString(),
+        orgId,
+        promptSnippet: promptText.slice(0, 150),
+        heuristicDecision: heuristicDecision.supersedes,
+        llmDecision: llmDecision.supersedes,
+        agreement,
+        tierUsed: heuristicDecision.tier
+      }) + '\n';
+
+      const logPath = 'C:/Users/SHIVAM/.gemini/antigravity-ide/brain/a5bb6e72-b1c1-4804-be76-9f845e466583/sampling_validation.log';
+      fs.appendFileSync(logPath, logEntry, 'utf8');
+      console.log(`[Heuristic Validation Sample] Agreement: ${agreement}. Heuristic: ${heuristicDecision.supersedes}, LLM: ${llmDecision.supersedes}`);
     } catch (err) {
       console.warn('[Heuristic Validation Error]:', err.message);
     }
   });
 }
 
+async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      const res = await fetch(url, options);
+      if (res.status === 429) {
+        throw new Error(`Rate limit hit (429)`);
+      }
+      if (res.status >= 500) {
+        throw new Error(`Server error (${res.status})`);
+      }
+      return res;
+    } catch (err) {
+      if (i === retries - 1) throw err;
+      const backoff = delay * (i + 1);
+      console.warn(`[Fetch Retry] Attempt ${i + 1} failed: ${err.message}. Retrying in ${backoff}ms...`);
+      await new Promise(resolve => setTimeout(resolve, backoff));
+    }
+  }
+}
+
 /**
  * Underlying LLM query for state-graph classification.
  */
-async function callLLMClassifier(orgId, activeNodes, promptText) {
+export async function callLLMClassifier(orgId, activeNodes, promptText) {
   const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
   if (!apiKey || apiKey === 'sk-ds-mock-platform-key') {
     return { supersedes: false, supersededNodeId: null };
@@ -448,8 +494,8 @@ If it does not supersede any node, output:
   let answerText = '';
 
   if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-    const response = await fetch(url, {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
+    const response = await fetchWithRetry(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -462,10 +508,12 @@ If it does not supersede any node, output:
     if (response.ok) {
       const resData = await response.json();
       answerText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } else {
+      console.warn(`[LLM Classifier Error] Gemini returned status: ${response.status} ${response.statusText}`);
     }
   } else {
     // DeepSeek API
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
+    const response = await fetchWithRetry('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -484,6 +532,8 @@ If it does not supersede any node, output:
     if (response.ok) {
       const resData = await response.json();
       answerText = resData.choices?.[0]?.message?.content || '';
+    } else {
+      console.warn(`[LLM Classifier Error] DeepSeek returned status: ${response.status} ${response.statusText}`);
     }
   }
 

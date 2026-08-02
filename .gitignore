@@ -41,3 +41,7 @@ pnpm-debug.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Validation test scripts
+scripts/test-ambiguous-real.js
+

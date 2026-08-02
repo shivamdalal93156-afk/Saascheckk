@@ -140,7 +140,7 @@ Rules:
 
   if (provider === 'gemini') {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
-    const response = await fetch(url, {
+    const response = await fetchWithRetry(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
@@ -167,7 +167,7 @@ Rules:
     text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
   } else {
     // DeepSeek API
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
+    const response = await fetchWithRetry('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -190,7 +190,7 @@ Rules:
     const data = await response.json();
     text = data.choices?.[0]?.message?.content || '';
   }
-  
+
   const parsed = parseResolutionResponse(text, promptCount);
   if (!parsed) {
     throw new Error(`Failed to parse suggestions response from ${provider === 'gemini' ? 'Gemini' : 'DeepSeek'}.`);

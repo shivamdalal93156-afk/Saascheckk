@@ -445,8 +445,7 @@ function triggerSamplingValidation(orgId, activeNodes, promptText, heuristicDeci
     }
   });
 }
-
-async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
+export async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
   for (let i = 0; i < retries; i++) {
     try {
       const res = await fetch(url, options);

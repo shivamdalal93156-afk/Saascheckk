@@ -1,5 +1,6 @@
 import { query } from '../config/db.js';
 import { extractLatestUserMessage } from './wasteLedgerService.js';
+import { fetchWithRetry } from './suggestionGenerator.js';
 
 /**
  * Redacts secrets, API keys, bearer tokens, and DB URIs from prompt snippets.
@@ -146,7 +147,8 @@ export function validateClaim(claimObj, evidencePacket) {
     'the', 'that', 'with', 'from', 'have', 'this', 'using', 'would', 'should',
     'could', 'because', 'which', 'about', 'session', 'waste', 'tokens', 'dollars',
     'detected', 'savings', 'prompt', 'code', 'error', 'entered', 'unresolved',
-    'loop', 'issue', 'found', 'system', 'user', 'failed', 'status'
+    'loop', 'issue', 'found', 'system', 'user', 'failed', 'status',
+    'developer', 'attempted', 'tried', 'wanted', 'trying', 'attempt', 'attempts'
   ]);
 
   const claimTerms = (claimObj.claim || '')
@@ -192,8 +194,6 @@ export async function generateWeeklyDigestForOrg(orgId) {
     (sum, s) => sum + s.waste_signals.total_waste_detected_usd, 0
   );
 
-  let rawClaims = [];
-
   // Coupled Platform Key & Provider Derivation (§4.1 / §6.3)
   let apiKey = null;
   let provider = null;
@@ -210,102 +210,154 @@ export async function generateWeeklyDigestForOrg(orgId) {
     console.warn('[Weekly Digest AI] Warning: SAASCHECK_ANALYSIS_API_KEY (DeepSeek) not found. Falling back off-spec to OPENAI_API_KEY.');
   }
 
+  let finalClaimsToSave = [];
+  let bestRefinedPrompt = '';
+
   if (apiKey) {
-    try {
-      const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
+    const maxAttempts = 3;
+    let attemptErrors = [];
+
+    const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
 Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
 Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`;
 
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      console.log(`[Weekly Digest] Generation attempt ${attempt}/${maxAttempts} for org ${orgId}...`);
+      let userMessageText = JSON.stringify(evidencePacket);
+      if (attemptErrors.length > 0) {
+        userMessageText += `\n\n=== REFINEMENT FEEDBACK FROM PREVIOUS ATTEMPT ===\nYour previous response failed validation with the following errors:\n${attemptErrors.map(e => `- ${e}`).join('\n')}\nPlease correct these errors, refine the claims to be strictly grounded, and output the updated JSON.`;
+      }
+
+      bestRefinedPrompt = `SYSTEM:\n${systemPrompt}\n\nUSER:\n${userMessageText}`;
+
       let content = '';
+      try {
+        if (provider === 'gemini') {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
+          const response = await fetchWithRetry(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: userMessageText }] }],
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+            })
+          });
+          if (response.ok) {
+            const json = await response.json();
+            content = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          } else {
+            console.warn(`[Weekly Digest AI] Gemini API returned status ${response.status}: ${await response.text()}`);
+          }
+        } else if (provider === 'openai') {
+          const response = await fetchWithRetry('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              model: 'gpt-4o-mini',
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessageText }
+              ],
+              response_format: { type: 'json_object' }
+            })
+          });
+          if (response.ok) {
+            const json = await response.json();
+            content = json.choices?.[0]?.message?.content || '{}';
+          } else {
+            console.warn(`[Weekly Digest AI] OpenAI API returned status ${response.status}: ${await response.text()}`);
+          }
+        } else {
+          // DeepSeek API
+          const response = await fetchWithRetry('https://api.deepseek.com/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              model: 'deepseek-chat',
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessageText }
+              ],
+              response_format: { type: 'json_object' }
+            })
+          });
 
-      if (provider === 'gemini') {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: JSON.stringify(evidencePacket) }] }],
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-          })
-        });
-        if (response.ok) {
-          const json = await response.json();
-          content = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-        } else {
-          console.warn(`[Weekly Digest AI] Gemini API returned status ${response.status}: ${await response.text()}`);
+          if (response.ok) {
+            const json = await response.json();
+            content = json.choices?.[0]?.message?.content || '{}';
+          } else {
+            console.warn(`[Weekly Digest AI] DeepSeek API returned status ${response.status}: ${await response.text()}`);
+          }
         }
-      } else if (provider === 'openai') {
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify({
-            model: 'gpt-4o-mini',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: JSON.stringify(evidencePacket) }
-            ],
-            response_format: { type: 'json_object' }
-          })
-        });
-        if (response.ok) {
-          const json = await response.json();
-          content = json.choices?.[0]?.message?.content || '{}';
-        } else {
-          console.warn(`[Weekly Digest AI] OpenAI API returned status ${response.status}: ${await response.text()}`);
-        }
-      } else {
-        // DeepSeek API
-        const response = await fetch('https://api.deepseek.com/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify({
-            model: 'deepseek-chat',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: JSON.stringify(evidencePacket) }
-            ],
-            response_format: { type: 'json_object' }
-          })
-        });
 
-        if (response.ok) {
-          const json = await response.json();
-          content = json.choices?.[0]?.message?.content || '{}';
+        let rawClaims = [];
+        if (content && content.trim()) {
+          content = content.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+          const parsed = JSON.parse(content);
+          rawClaims = parsed.claims || [];
+        }
+
+        const currentGroundedClaims = [];
+        const currentErrors = [];
+
+        for (const claimObj of rawClaims) {
+          const val = validateClaim(claimObj, evidencePacket);
+          if (val.isValid) {
+            currentGroundedClaims.push({
+              ...claimObj,
+              grounding_ratio: val.ratio,
+              validated_at: new Date().toISOString()
+            });
+          } else {
+            currentErrors.push(`Claim "${claimObj.claim}" failed validation. Reason: ${val.reason}`);
+          }
+        }
+
+        if (currentErrors.length === 0 && currentGroundedClaims.length > 0) {
+          console.log(`[Weekly Digest] Success: All ${currentGroundedClaims.length} generated claims passed validation on attempt ${attempt}.`);
+          finalClaimsToSave = currentGroundedClaims;
+          break;
         } else {
-          console.warn(`[Weekly Digest AI] DeepSeek API returned status ${response.status}: ${await response.text()}`);
+          if (currentGroundedClaims.length === 0 && currentErrors.length === 0) {
+            currentErrors.push('No claims were generated by the LLM.');
+          }
+          console.warn(`[Weekly Digest Refinement] Attempt ${attempt} failed with ${currentErrors.length} errors. Retrying...`);
+          attemptErrors = currentErrors;
+
+          // For the final attempt, accept partial claims if some are valid
+          if (attempt === maxAttempts) {
+            if (currentGroundedClaims.length > 0) {
+              console.log(`[Weekly Digest] Attempt 3 partial success: Saving ${currentGroundedClaims.length} valid claims, dropping ${currentErrors.length} invalid claims.`);
+              finalClaimsToSave = currentGroundedClaims;
+            } else {
+              console.error(`[Weekly Digest Fallback Triggered] Attempt 3 failed with 0 valid claims. Falling back to copyable prompt.`);
+              finalClaimsToSave = {
+                fallback_prompt: bestRefinedPrompt,
+                attempts_run: maxAttempts,
+                failed_due_to_hallucination: true
+              };
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(`[Weekly Digest Attempt Error] Attempt ${attempt} failed:`, err.message);
+        attemptErrors = [`LLM invocation or parsing error: ${err.message}`];
+        if (attempt === maxAttempts) {
+          finalClaimsToSave = {
+            fallback_prompt: bestRefinedPrompt,
+            attempts_run: maxAttempts,
+            failed_due_to_hallucination: true,
+            error_message: err.message
+          };
         }
       }
-
-      if (content && content.trim()) {
-        content = content.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-        const parsed = JSON.parse(content);
-        rawClaims = parsed.claims || [];
-      }
-    } catch (e) {
-      console.warn(`[Weekly Digest AI Call Warning] LLM call failed:`, e.message);
-    }
-  }
-
-  // 2-Pass Grounding Validation Filter
-  const groundedClaims = [];
-
-  for (const claimObj of rawClaims) {
-    const val = validateClaim(claimObj, evidencePacket);
-    if (val.isValid) {
-      groundedClaims.push({
-        ...claimObj,
-        grounding_ratio: val.ratio,
-        validated_at: new Date().toISOString()
-      });
-    } else {
-      console.warn(`[Weekly Digest Grounding Rejection] Claim rejected: "${claimObj.claim}" | Reason: ${val.reason}`);
     }
   }
 
@@ -326,7 +378,7 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
        total_waste_analyzed_usd = EXCLUDED.total_waste_analyzed_usd,
        created_at = NOW()
      RETURNING *`,
-    [orgId, monday, JSON.stringify(groundedClaims), totalWasteAnalyzed]
+    [orgId, monday, JSON.stringify(finalClaimsToSave), totalWasteAnalyzed]
   );
 
   return dbRes.rows[0];

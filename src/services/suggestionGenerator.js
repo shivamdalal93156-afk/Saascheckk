@@ -1,6 +1,8 @@
 import { query } from '../config/db.js';
 import { decrypt } from '../config/encrypt.js';
 import { verifyGrounding } from './groundingCheck.js';
+import crypto from 'crypto';
+import { extractLatestUserMessage, tokenizePrompt, calculateJaccardSimilarity } from './loopDetector.js';
 
 // Generic checklist fallback suggestion if grounding checks fail
 const GENERIC_FALLBACK_SUGGESTION = {
@@ -297,22 +299,8 @@ export async function updateSessionStateGraph(orgId, sessionId, promptText, resp
     const activeNodes = graph.nodes.filter(n => n.status === 'current');
 
     if (activeNodes.length > 0) {
-      let supersedesNodeId = null;
-
-      // Cheap Rule-Based Check First
-      const supersessionPhrases = [
-        /\binstead\b/i,
-        /\bno wait\b/i,
-        /\bscrap that\b/i,
-        /\bactually do\b/i,
-        /\bactually\b/i,
-        /\bno, do\b/i
-      ];
-      const matchesRule = supersessionPhrases.some(regex => regex.test(promptText));
-
-      if (matchesRule) {
-        supersedesNodeId = activeNodes[activeNodes.length - 1].id;
-      }
+      const decision = await classifySupersessionTiered(orgId, activeNodes, promptText);
+      const supersedesNodeId = decision.supersedes ? decision.supersededNodeId : null;
 
       if (supersedesNodeId) {
         for (const n of graph.nodes) {
@@ -345,4 +333,173 @@ export async function updateSessionStateGraph(orgId, sessionId, promptText, resp
   } catch (err) {
     console.error('[Session State-Graph Update Error]:', err.message);
   }
+}
+
+const timelineClassificationCache = new Map();
+
+/**
+ * Classifies whether a new prompt supersedes previous active decisions.
+ * Uses tiered routing: heuristic first, then ambiguity checks, then LLM with caching.
+ * Additionally samples 5% of heuristic classifications for validation.
+ */
+async function classifySupersessionTiered(orgId, activeNodes, promptText) {
+  const lastNode = activeNodes[activeNodes.length - 1];
+  const newText = promptText || '';
+  const lastText = lastNode.prompt_text || '';
+
+  // Heuristic regexes
+  const supersessionPhrases = [
+    /\binstead\b/i,
+    /\bno wait\b/i,
+    /\bscrap that\b/i,
+    /\bactually do\b/i,
+    /\bactually\b/i,
+    /\bno, do\b/i
+  ];
+  
+  const matchesRule = supersessionPhrases.some(regex => regex.test(newText));
+  
+  if (matchesRule) {
+    const decision = { supersedes: true, supersededNodeId: lastNode.id, tier: 'heuristic' };
+    triggerSamplingValidation(orgId, activeNodes, promptText, decision);
+    return decision;
+  }
+
+  // Ambiguity check
+  const ambiguousPhrases = [
+    /^(no|incorrect|wrong|error|fail|change|revert|fix|correction|oops)\b/i,
+    /\bnot working\b/i,
+    /\bfailed\b/i
+  ];
+  const matchesAmbiguous = ambiguousPhrases.some(regex => regex.test(newText));
+
+  // Compute user command Jaccard similarity
+  const userNew = extractLatestUserMessage(newText);
+  const userPrev = extractLatestUserMessage(lastText);
+  const tokensNew = tokenizePrompt(userNew);
+  const tokensPrev = tokenizePrompt(userPrev);
+  const jaccard = calculateJaccardSimilarity(tokensNew, tokensPrev);
+
+  // Escalate to LLM if ambiguous
+  const isAmbiguous = matchesAmbiguous || (jaccard > 0.40 && jaccard < 0.90);
+
+  if (isAmbiguous) {
+    // Check Cache
+    const promptHash = crypto.createHash('sha256').update(newText.trim()).digest('hex');
+    if (timelineClassificationCache.has(promptHash)) {
+      return { ...timelineClassificationCache.get(promptHash), tier: 'cache' };
+    }
+
+    // Call cheapest capable LLM
+    const decision = await callLLMClassifier(orgId, activeNodes, promptText);
+    timelineClassificationCache.set(promptHash, decision);
+    return { ...decision, tier: 'llm' };
+  }
+
+  // Clear non-match
+  const decision = { supersedes: false, supersededNodeId: null, tier: 'heuristic' };
+  triggerSamplingValidation(orgId, activeNodes, promptText, decision);
+  return decision;
+}
+
+/**
+ * Asynchronously validates heuristic classifications against LLM logic on 5% of traffic.
+ */
+function triggerSamplingValidation(orgId, activeNodes, promptText, heuristicDecision) {
+  if (Math.random() >= 0.05) return; // 5% sample rate
+  
+  // Async call so it doesn't block the request path
+  Promise.resolve().then(async () => {
+    try {
+      const llmDecision = await callLLMClassifier(orgId, activeNodes, promptText);
+      const agreement = heuristicDecision.supersedes === llmDecision.supersedes;
+      console.log(`[Heuristic Validation Sample] Agreement: ${agreement}. Heuristic: ${heuristicDecision.supersedes}, LLM: ${llmDecision.supersedes}. Prompt: "${promptText.slice(0, 100)}..."`);
+    } catch (err) {
+      console.warn('[Heuristic Validation Error]:', err.message);
+    }
+  });
+}
+
+/**
+ * Underlying LLM query for state-graph classification.
+ */
+async function callLLMClassifier(orgId, activeNodes, promptText) {
+  const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
+  if (!apiKey || apiKey === 'sk-ds-mock-platform-key') {
+    return { supersedes: false, supersededNodeId: null };
+  }
+
+  const systemPrompt = `You are a state-graph timeline analyzer. Determine if the new prompt in a coding session supersedes and replaces the decisions or context of previous prompts (indicating a change of direction, correction of an error, or scraping of previous approaches).
+Output ONLY a JSON object:
+{
+  "supersedes": true,
+  "superseded_node_id": "ID of the node that is superseded"
+}
+If it does not supersede any node, output:
+{
+  "supersedes": false,
+  "superseded_node_id": null
+}`;
+
+  const contextText = activeNodes.map(n => `Node ${n.id}: ${n.prompt_text}`).join('\n');
+  const userMessage = `Active Decisions:\n${contextText}\n\nNew Prompt:\n${promptText}`;
+
+  const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
+  let answerText = '';
+
+  if (provider === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+      })
+    });
+
+    if (response.ok) {
+      const resData = await response.json();
+      answerText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+  } else {
+    // DeepSeek API
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: 'deepseek-chat',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userMessage }
+        ],
+        temperature: 0.1
+      })
+    });
+
+    if (response.ok) {
+      const resData = await response.json();
+      answerText = resData.choices?.[0]?.message?.content || '';
+    }
+  }
+
+  if (answerText) {
+    let cleanText = answerText.trim();
+    const firstBrace = cleanText.indexOf('{');
+    const lastBrace = cleanText.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+      cleanText = cleanText.substring(firstBrace, lastBrace + 1);
+    }
+    const parsed = JSON.parse(cleanText);
+    return {
+      supersedes: Boolean(parsed.supersedes),
+      supersededNodeId: parsed.superseded_node_id ? String(parsed.superseded_node_id) : null
+    };
+  }
+
+  return { supersedes: false, supersededNodeId: null };
 }

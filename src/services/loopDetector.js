@@ -141,12 +141,40 @@ export async function getEmbedding(text, orgId, modelVersion = 'text-embedding-3
 }
 
 /**
+ * Extracts only the raw content of the latest user message from a prompt_text string or JSON array.
+ * Excludes system prompts, assistant history, and prior turn context to prevent score inflation.
+ */
+export function extractLatestUserMessage(promptText) {
+  if (!promptText) return '';
+  try {
+    const messages = typeof promptText === 'string' ? JSON.parse(promptText) : promptText;
+    if (Array.isArray(messages)) {
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') {
+          const content = messages[i].content;
+          if (typeof content === 'string') return content.trim();
+          if (Array.isArray(content)) {
+            return content.filter(c => c.type === 'text').map(c => c.text).join(' ').trim();
+          }
+        }
+      }
+    }
+  } catch (e) {
+    return promptText.trim();
+  }
+  return promptText.trim();
+}
+
+/**
  * Evaluates the similarity between a new prompt and the last prompt of a confirmed loop
  * using the exact same cascading check.
  */
 export async function evaluateContinuationAndBreakout(lastPromptText, newPromptText, orgId) {
-  const tokensA = tokenizePrompt(lastPromptText);
-  const tokensB = tokenizePrompt(newPromptText);
+  const userA = extractLatestUserMessage(lastPromptText);
+  const userB = extractLatestUserMessage(newPromptText);
+
+  const tokensA = tokenizePrompt(userA);
+  const tokensB = tokenizePrompt(userB);
   
   const jaccard = calculateJaccardSimilarity(tokensA, tokensB);
   
@@ -159,8 +187,8 @@ export async function evaluateContinuationAndBreakout(lastPromptText, newPromptT
   
   // Escalate to Cosine Embeddings for borderline cases [0.50, 0.70]
   try {
-    const vecA = await getEmbedding(lastPromptText, orgId);
-    const vecB = await getEmbedding(newPromptText, orgId);
+    const vecA = await getEmbedding(userA, orgId);
+    const vecB = await getEmbedding(userB, orgId);
     const cosine = calculateCosineSimilarity(vecA, vecB);
     
     if (cosine >= 0.95) {
@@ -192,8 +220,11 @@ export async function detectLoop(prompts, orgId) {
 
   // Step 1: Check Jaccard Similarity on consecutive pairs
   for (let k = 0; k < windowPrompts.length - 1; k++) {
-    const tokensA = tokenizePrompt(windowPrompts[k].prompt_text);
-    const tokensB = tokenizePrompt(windowPrompts[k + 1].prompt_text);
+    const userA = extractLatestUserMessage(windowPrompts[k].prompt_text);
+    const userB = extractLatestUserMessage(windowPrompts[k + 1].prompt_text);
+
+    const tokensA = tokenizePrompt(userA);
+    const tokensB = tokenizePrompt(userB);
     const score = calculateJaccardSimilarity(tokensA, tokensB);
     jaccardScores.push(score);
 
@@ -224,10 +255,10 @@ export async function detectLoop(prompts, orgId) {
   const finalScores = [...jaccardScores];
   try {
     for (const idx of borderlineIndices) {
-      const textA = windowPrompts[idx].prompt_text;
-      const textB = windowPrompts[idx + 1].prompt_text;
-      const vecA = await getEmbedding(textA, orgId);
-      const vecB = await getEmbedding(textB, orgId);
+      const userA = extractLatestUserMessage(windowPrompts[idx].prompt_text);
+      const userB = extractLatestUserMessage(windowPrompts[idx + 1].prompt_text);
+      const vecA = await getEmbedding(userA, orgId);
+      const vecB = await getEmbedding(userB, orgId);
       const cosine = calculateCosineSimilarity(vecA, vecB);
 
       if (cosine < 0.95) {

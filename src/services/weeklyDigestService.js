@@ -184,6 +184,51 @@ export function validateClaim(claimObj, evidencePacket) {
     };
   }
 
+  // PASS 3: Numeric Dollar Verification
+  const dollarRegex = /\$(\d+(?:\.\d+)?)/g;
+  let dollarMatch;
+  const claimDollarAmounts = [];
+  while ((dollarMatch = dollarRegex.exec(claimObj.claim)) !== null) {
+    claimDollarAmounts.push(parseFloat(dollarMatch[1]));
+  }
+
+  if (claimDollarAmounts.length > 0) {
+    let maxAllowedWaste = 0;
+    let categoryAllowedWaste = 0;
+    const category = (claimObj.category_enum || '').toUpperCase();
+
+    for (const s of citedSessions) {
+      maxAllowedWaste += s.waste_signals.total_waste_detected_usd;
+      if (category === 'DEBUG_LOOP') {
+        categoryAllowedWaste += s.waste_signals.loop_waste_usd;
+      } else if (category === 'CACHE_MISS') {
+        categoryAllowedWaste += s.waste_signals.missed_cache_savings_usd;
+      } else if (category === 'DISCARDED_OUTPUT') {
+        categoryAllowedWaste += s.waste_signals.discarded_output_usd;
+      } else if (category === 'OVER_PROMPTING') {
+        categoryAllowedWaste += s.waste_signals.potential_optimization_usd;
+      }
+    }
+
+    const targetWasteVal = categoryAllowedWaste > 0 ? categoryAllowedWaste : maxAllowedWaste;
+    const minAllowedWaste = targetWasteVal * 0.5 - 0.05;
+
+    for (const amount of claimDollarAmounts) {
+      if (amount > maxAllowedWaste + 0.05) {
+        return {
+          isValid: false,
+          reason: `Numeric Accuracy Fail: Claimed cost $${amount.toFixed(2)} exceeds the maximum waste in cited sessions ($${maxAllowedWaste.toFixed(2)})`
+        };
+      }
+      if (amount < minAllowedWaste) {
+        return {
+          isValid: false,
+          reason: `Numeric Accuracy Fail: Claimed cost $${amount.toFixed(2)} is drastically below the actual waste ($${targetWasteVal.toFixed(2)})`
+        };
+      }
+    }
+  }
+
   return { isValid: true, ratio, reason: 'Grounded and category-verified' };
 }
 

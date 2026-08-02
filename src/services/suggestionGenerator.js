@@ -136,7 +136,7 @@ Rules:
   let text = '';
 
   if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -171,7 +171,7 @@ Rules:
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model: 'deepseek-v4-flash',
+        model: 'deepseek-chat',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userMessage }
@@ -312,95 +312,6 @@ export async function updateSessionStateGraph(orgId, sessionId, promptText, resp
 
       if (matchesRule) {
         supersedesNodeId = activeNodes[activeNodes.length - 1].id;
-      } else {
-        // Escalate to Classifier Call using platform key
-        const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
-        if (apiKey && apiKey !== 'sk-ds-mock-platform-key') {
-          try {
-            const systemPrompt = `You are a state-graph timeline analyzer. Determine if the new prompt in a coding session supersedes and replaces the decisions or context of previous prompts (indicating a change of direction, correction of an error, or scraping of previous approaches).
-Output ONLY a JSON object:
-{
-  "supersedes": true,
-  "superseded_node_id": "ID of the node that is superseded"
-}
-If it does not supersede any node, output:
-{
-  "supersedes": false,
-  "superseded_node_id": null
-}`;
-            const contextText = activeNodes.map(n => `Node ${n.id}: ${n.prompt_text}`).join('\n');
-            const userMessage = `Active Decisions:\n${contextText}\n\nNew Prompt:\n${promptText}`;
-
-            const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
-            let answerText = '';
-
-            if (provider === 'gemini') {
-              const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
-              const response = await fetch(url, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                  contents: [
-                    { role: 'user', parts: [{ text: userMessage }] }
-                  ],
-                  systemInstruction: {
-                    parts: [{ text: systemPrompt }]
-                  },
-                  generationConfig: {
-                    temperature: 0.1,
-                    responseMimeType: 'application/json'
-                  }
-                })
-              });
-
-              if (response.ok) {
-                const resData = await response.json();
-                answerText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-              } else {
-                console.error(`Gemini Classifier returned HTTP ${response.status}: ${await response.text()}`);
-              }
-            } else {
-              // DeepSeek API
-              const response = await fetch('https://api.deepseek.com/chat/completions', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'Authorization': `Bearer ${apiKey}`
-                },
-                body: JSON.stringify({
-                  model: 'deepseek-v4-flash',
-                  messages: [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userMessage }
-                  ],
-                  temperature: 0.1
-                })
-              });
-
-              if (response.ok) {
-                const resData = await response.json();
-                answerText = resData.choices?.[0]?.message?.content || '';
-              }
-            }
-
-            if (answerText) {
-              let cleanText = answerText.trim();
-              const firstBrace = cleanText.indexOf('{');
-              const lastBrace = cleanText.lastIndexOf('}');
-              if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-                cleanText = cleanText.substring(firstBrace, lastBrace + 1);
-              }
-              const parsed = JSON.parse(cleanText);
-              if (parsed.supersedes && parsed.superseded_node_id) {
-                supersedesNodeId = String(parsed.superseded_node_id);
-              }
-            }
-          } catch (err) {
-            console.error('[State-Graph Classifier Exception] Fall-open:', err.message);
-          }
-        }
       }
 
       if (supersedesNodeId) {

@@ -450,12 +450,16 @@ async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
   for (let i = 0; i < retries; i++) {
     try {
       const res = await fetch(url, options);
+      
+      // Retry ONLY on rate limits (429) or transient provider/server errors (5xx)
       if (res.status === 429) {
         throw new Error(`Rate limit hit (429)`);
       }
       if (res.status >= 500) {
         throw new Error(`Server error (${res.status})`);
       }
+      
+      // Return immediately on non-retryable statuses (400, 401, 402, 403, 404) to fail fast
       return res;
     } catch (err) {
       if (i === retries - 1) throw err;

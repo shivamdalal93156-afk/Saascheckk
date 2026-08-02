@@ -162,7 +162,7 @@ export function validateClaim(claimObj, evidencePacket) {
   const claimTerms = (claimObj.claim || '')
     .replace(/[^\w\s]/g, '')
     .split(/\s+/)
-    .filter(w => w.length >= 4 && !stopWords.has(w.toLowerCase()));
+    .filter(w => w.length >= 4 && !/^\d+$/.test(w) && !stopWords.has(w.toLowerCase()));
 
   if (claimTerms.length === 0) {
     return { isValid: false, reason: 'No substantive terms found in claim' };

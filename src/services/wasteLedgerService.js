@@ -125,22 +125,12 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       const provider = (currLog.provider || '').toLowerCase();
       const model = currLog.model;
 
-      // Longest Common Prefix check (exact-match character level starting at index 0)
-      let lcpLen = 0;
-      const minLen = Math.min(prevPrompt.length, currPrompt.length);
-      while (lcpLen < minLen && prevPrompt[lcpLen] === currPrompt[lcpLen]) {
-        lcpLen++;
-      }
+      const prevClean = getUnescapedPromptText(prevPrompt);
+      const currClean = getUnescapedPromptText(currPrompt);
+      const overlapRatio = calculateLineBasedOverlap(prevClean, currClean);
 
-      // Ignore standard JSON boilerplate headers (<50 chars) to prevent accidental prefix matching
-      if (lcpLen < 50) {
-        lcpLen = 0;
-      }
-
-      const currPromptLen = currPrompt.length;
-      const prefixRatio = currPromptLen > 0 ? (lcpLen / currPromptLen) : 0;
       const currInputTokens = parseInt(currLog.input_tokens || 0, 10);
-      const prefixTokens = Math.round(currInputTokens * prefixRatio);
+      const prefixTokens = Math.round(currInputTokens * overlapRatio);
       claimedInputTokensMap.set(currLog.id, prefixTokens);
 
       const cacheReadTokens = parseInt(currLog.cache_read_tokens || 0, 10);
@@ -240,15 +230,17 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         continue;
       }
 
-      // High confidence only (structured tool definitions/attachments/calls)
-      const highConfFiles = filesMeta.filter(f => f.confidence === 'high');
-      if (highConfFiles.length === 0) {
+      // Include high-confidence files and actual file attachments parsed via XML/comments
+      const relevantFiles = filesMeta.filter(
+        f => f.confidence === 'high' || f.type === 'file_reference_xml' || f.type === 'file_reference_comment'
+      );
+      if (relevantFiles.length === 0) {
         continue;
       }
 
       const rates = getModelRates(currLog.model, currLog.provider);
 
-      for (const file of highConfFiles) {
+      for (const file of relevantFiles) {
         const baseName = getBaseName(file.name);
         const fileContentStr = getFileContent(currLog.prompt_text, file.name);
         const identifiers = extractFileIdentifiers(fileContentStr);
@@ -626,4 +618,44 @@ function extractFileIdentifiers(content) {
   }
   
   return Array.from(ids);
+}
+
+/**
+ * Computes the fraction of lines in currText that are identical to lines in prevText.
+ * Ignores empty/short/boilerplate lines.
+ */
+export function calculateLineBasedOverlap(prevText, currText) {
+  if (!prevText || !currText) return 0;
+  
+  const prevLines = prevText.split('\n');
+  const currLines = currText.split('\n');
+  
+  const filterLine = (line) => {
+    const trimmed = line.trim();
+    if (trimmed.length < 20) return null;
+    // Skip common boilerplate lines (e.g. only containing curly braces, brackets, or punctuation)
+    if (/^[{}()\[\]\s.,;:_+\-*\/%&|=!<>?#"`'@~^]+$/.test(trimmed)) return null;
+    return trimmed;
+  };
+
+  const prevSet = new Set();
+  for (const line of prevLines) {
+    const cl = filterLine(line);
+    if (cl) prevSet.add(cl);
+  }
+
+  let matchedChars = 0;
+  let totalChars = 0;
+
+  for (const line of currLines) {
+    const cl = filterLine(line);
+    if (cl) {
+      totalChars += cl.length;
+      if (prevSet.has(cl)) {
+        matchedChars += cl.length;
+      }
+    }
+  }
+
+  return totalChars > 0 ? (matchedChars / totalChars) : 0;
 }

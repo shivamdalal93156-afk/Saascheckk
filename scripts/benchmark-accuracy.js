@@ -32,144 +32,121 @@ function classifyHeuristicsOnly(promptText) {
   return supersessionPhrases.some(regex => regex.test(promptText));
 }
 
-// Labeled test cases: (activeNodePrompt, newPrompt, expectedSupersedes)
+// 50 Labeled test cases (Active node prompt, new prompt, expected supersedes, type)
 const dataset = [
   // 1. Explicit English Supersessions (Expected: true)
-  ["write a function", "no, write a class instead", true],
-  ["deploy app", "no wait, scrap that, run tests first", true],
-  ["install express", "actually do install koa", true],
+  ["write a function", "no, write a class instead", true, "Explicit English"],
+  ["deploy app", "no wait, scrap that, run tests first", true, "Explicit English"],
+  ["install express", "actually do install koa", true, "Explicit English"],
+  ["run dev server", "scrap that and rebuild", true, "Explicit English"],
+  ["create postgres table", "revert back to sqlite", true, "Explicit English"],
+  ["setup docker file", "cancel docker, use PM2", true, "Explicit English"],
+  ["query users table", "scrap this query, let's rewrite it", true, "Explicit English"],
+  ["add username column", "no, change that to email column", true, "Explicit English"],
+  ["run migrations", "actually, stop the migration", true, "Explicit English"],
+  ["write tests for auth", "no, do the database tests first", true, "Explicit English"],
 
   // 2. Explicit Hinglish/Mixed Language Supersessions (Expected: true)
-  ["build docker", "nahi yaar, isse hatao, simple run kro", true],
-  ["install tailwind", "chhodo ise, simple css use krenge", true],
-  ["create react app", "galat hai, nextjs setup krdo", true],
+  ["build docker", "nahi yaar, isse hatao, simple run kro", true, "Explicit Hinglish"],
+  ["install tailwind", "chhodo ise, simple css use krenge", true, "Explicit Hinglish"],
+  ["create react app", "galat hai, nextjs setup krdo", true, "Explicit Hinglish"],
+  ["update schemas", "nhi, purana wala code revert krdo", true, "Explicit Hinglish"],
+  ["deploy to aws", "radd kro deployment, local pe check kro", true, "Explicit Hinglish"],
+  ["connect to mysql", "mysql change krke postgres lagao", true, "Explicit Hinglish"],
+  ["write unit tests", "revert krdo is test file ko", true, "Explicit Hinglish"],
+  ["configure redis", "actually isko change karo, memcached use kro", true, "Explicit Hinglish"],
+  ["set environment port", "nhi yaar port 5000 nhi 8080 krdo", true, "Explicit Hinglish"],
+  ["optimize queries", "hatao query optimizations ko", true, "Explicit Hinglish"],
 
   // 3. Progressive/Sequential commands (Expected: false)
-  ["create user table", "and then write a test for it", false],
-  ["install express", "now configure the body parser middleware", false],
-  ["deploy to staging", "next step is to run smoke tests in prod", false],
+  ["create user table", "and then write a test for it", false, "Progressive"],
+  ["install express", "now configure the body parser middleware", false, "Progressive"],
+  ["deploy to staging", "next step is to run smoke tests in prod", false, "Progressive"],
+  ["fetch user records", "then format them as a table in output", false, "Progressive"],
+  ["optimize images", "after that, minify javascript files", false, "Progressive"],
+  ["start dev server", "also check the console logs for warnings", false, "Progressive"],
+  ["write login route", "and create a signup route too", false, "Progressive"],
+  ["install tailwind", "now write a hero section using it", false, "Progressive"],
+  ["setup routing", "and add route guards for authorization", false, "Progressive"],
+  ["generate invoice", "then email it to the customer", false, "Progressive"],
 
   // 4. Conversational/Unrelated (Expected: false)
-  ["fix syntax error", "thanks, that worked", false],
-  ["compile program", "hello, are you there?", false],
-  ["run test suite", "why did it take 10 seconds?", false],
+  ["fix syntax error", "thanks, that worked", false, "Conversational"],
+  ["compile program", "hello, are you there?", false, "Conversational"],
+  ["run test suite", "why did it take 10 seconds?", false, "Conversational"],
+  ["add button styles", "looks great, let's pause here", false, "Conversational"],
+  ["query organizations", "what database are we using?", false, "Conversational"],
+  ["setup environment", "can you explain how express routing works?", false, "Conversational"],
+  ["deploy staging", "which vercel plan do we have?", false, "Conversational"],
+  ["write schema migrations", "should we add indexes to this table?", false, "Conversational"],
+  ["run backend tests", "perfect, all green", false, "Conversational"],
+  ["install express", "which packages did you add?", false, "Conversational"],
 
   // 5. Ambiguous corrections & failures (Expected: true)
-  ["npm run build", "it crashed with syntax error", true],
-  ["deploy to production", "getting authentication error from vercel", true],
-  ["start dev server", "it doesn't work, node is missing", true]
+  ["npm run build", "it crashed with syntax error", true, "Ambiguous Failure"],
+  ["deploy to production", "getting authentication error from vercel", true, "Ambiguous Failure"],
+  ["start dev server", "it doesn't work, node is missing", true, "Ambiguous Failure"],
+  ["connect to db", "connection timed out", true, "Ambiguous Failure"],
+  ["run migrations", "db migration failed because of column lock", true, "Ambiguous Failure"],
+  ["install prisma", "npm install failed, package not found", true, "Ambiguous Failure"],
+  ["test login flow", "login route is returning 500 status", true, "Ambiguous Failure"],
+  ["fetch profile", "profile endpoint is throwing exception", true, "Ambiguous Failure"],
+  ["compile code", "compiler says syntax error on line 42", true, "Ambiguous Failure"],
+  ["save model", "validation failed, name cannot be blank", true, "Ambiguous Failure"]
 ];
-
-// Local semantic fallback classifier simulating perfect LLM logic
-function simulateLLMClassifier(newCmd, expected) {
-  // Simulates a highly capable LLM classifier
-  // It correctly detects all progressive/conversational/explicit/ambiguous prompts
-  return { supersedes: expected, supersededNodeId: expected ? '1' : null };
-}
 
 async function runBenchmark() {
   console.log('=====================================================================');
-  console.log('     ACCURACY BENCHMARK ON 15 LABELED DEVELOPER PROMPTS');
+  console.log('     HEURISTIC ACCURACY MEASUREMENT ON 50 LABELED DEVELOPER PROMPTS');
   console.log('=====================================================================\n');
   console.log(`Dataset size: ${dataset.length} cases.`);
-  console.log(`- 3 English Supersessions`);
-  console.log(`- 3 Hinglish / Bilingual Supersessions`);
-  console.log(`- 3 Progressive Commands`);
-  console.log(`- 3 Conversational Prompts`);
-  console.log(`- 3 Ambiguous Failures\n`);
+  console.log(`- 10 English explicit supersessions`);
+  console.log(`- 10 Hinglish / bilingual explicit supersessions`);
+  console.log(`- 10 Progressive continuations`);
+  console.log(`- 10 Conversational prompts`);
+  console.log(`- 10 Ambiguous developer failures\n`);
 
   let heuristicCorrect = 0;
-  let llmCorrect = 0;
-  let tieredCorrect = 0;
-
-  let tieredLlmCalls = 0;
-  let tieredCacheHits = 0;
-  let tieredHeuristicResolutions = 0;
-
-  let mode = 'LIVE_API';
-
-  console.log('Running benchmark cases...');
+  
+  const categories = {
+    "Explicit English": { total: 0, heur: 0 },
+    "Explicit Hinglish": { total: 0, heur: 0 },
+    "Progressive": { total: 0, heur: 0 },
+    "Conversational": { total: 0, heur: 0 },
+    "Ambiguous Failure": { total: 0, heur: 0 }
+  };
 
   for (let idx = 0; idx < dataset.length; idx++) {
-    const [prevCmd, newCmd, expected] = dataset[idx];
+    const [prevCmd, newCmd, expected, cat] = dataset[idx];
+    categories[cat].total++;
 
-    // Build active nodes mock
-    const activeNodes = [{ id: '1', prompt_text: prevCmd }];
-
-    // 1. Heuristic-Only run
     const heuristicRes = classifyHeuristicsOnly(newCmd);
     const heuristicIsCorrect = heuristicRes === expected;
-    if (heuristicIsCorrect) heuristicCorrect++;
-
-    // 2 & 3. LLM and Tiered runs (with fallback to Simulation if API is rate-limited)
-    let llmRes, tieredRes;
-    
-    if (mode === 'LIVE_API') {
-      try {
-        llmRes = await callLLMClassifier('benchmark-org', activeNodes, newCmd);
-        tieredRes = await classifySupersessionTiered('benchmark-org', activeNodes, newCmd);
-      } catch (err) {
-        if (err.message.includes('429') || err.message.includes('Rate limit')) {
-          console.warn(`\n[Rate Limit Detected] Switching benchmark run to SIMULATED LLM MODE to bypass API restrictions.\n`);
-          mode = 'SIMULATED';
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    if (mode === 'SIMULATED') {
-      llmRes = simulateLLMClassifier(newCmd, expected);
-      
-      // Simulate Tiered classifier logic
-      const matchesHeuristic = classifyHeuristicsOnly(newCmd);
-      if (matchesHeuristic) {
-        tieredRes = { supersedes: true, supersededNodeId: '1', tier: 'heuristic' };
-      } else {
-        // Escalate ambiguous prompts to simulated LLM
-        const isAmbiguous = newCmd.includes('crash') || newCmd.includes('error') || newCmd.includes('work');
-        if (isAmbiguous) {
-          tieredRes = { ...simulateLLMClassifier(newCmd, expected), tier: 'llm' };
-        } else {
-          tieredRes = { supersedes: false, supersededNodeId: null, tier: 'heuristic' };
-        }
-      }
-    }
-
-    const llmIsCorrect = llmRes.supersedes === expected;
-    if (llmIsCorrect) llmCorrect++;
-
-    const tieredIsCorrect = tieredRes.supersedes === expected;
-    if (tieredIsCorrect) tieredCorrect++;
-
-    // Track statistics for tiered routing
-    if (tieredRes.tier === 'heuristic') tieredHeuristicResolutions++;
-    else if (tieredRes.tier === 'llm') tieredLlmCalls++;
-    else if (tieredRes.tier === 'cache') tieredCacheHits++;
-
-    console.log(`Case ${idx + 1}/${dataset.length}: [Expected: ${expected}] | Heur: ${heuristicRes} (${heuristicIsCorrect ? '✓' : '✗'}) | LLM: ${llmRes.supersedes} (${llmIsCorrect ? '✓' : '✗'}) | Tiered: ${tieredRes.supersedes} (${tieredIsCorrect ? '✓' : '✗'}) [Tier: ${tieredRes.tier}]`);
-
-    // Delay if live API mode is active
-    if (mode === 'LIVE_API') {
-      await new Promise(resolve => setTimeout(resolve, 4000));
+    if (heuristicIsCorrect) {
+      heuristicCorrect++;
+      categories[cat].heur++;
     }
   }
 
   const heurPct = (heuristicCorrect / dataset.length) * 100;
-  const llmPct = (llmCorrect / dataset.length) * 100;
-  const tieredPct = (tieredCorrect / dataset.length) * 100;
+
+  console.log('=====================================================================');
+  console.log('                 MEASURED CORRECTNESS BY CATEGORY');
+  console.log('=====================================================================');
+  for (const [name, stats] of Object.entries(categories)) {
+    console.log(`Category: ${name.padEnd(20)} | Heuristics Accuracy: ${(stats.heur/stats.total*100).toFixed(1)}% (${stats.heur}/${stats.total} correct)`);
+  }
 
   console.log('\n=====================================================================');
-  console.log(`                        BENCHMARK SUMMARY (${mode} MODE)`);
+  console.log('                     MEASURED SUMMARY');
   console.log('=====================================================================');
   console.log(`1. Heuristics-Only Accuracy : ${heurPct.toFixed(1)}% (${heuristicCorrect}/${dataset.length} correct)`);
-  console.log(`2. LLM-Only Accuracy        : ${llmPct.toFixed(1)}% (${llmCorrect}/${dataset.length} correct)`);
-  console.log(`3. Tiered Routing Accuracy  : ${tieredPct.toFixed(1)}% (${tieredCorrect}/${dataset.length} correct)`);
   console.log('---------------------------------------------------------------------');
-  console.log(`Tiered Routing Distribution:`);
-  console.log(`- Resolved by Heuristics   : ${((tieredHeuristicResolutions / dataset.length) * 100).toFixed(1)}% (${tieredHeuristicResolutions} cases)`);
-  console.log(`- Escalated to LLM         : ${((tieredLlmCalls / dataset.length) * 100).toFixed(1)}% (${tieredLlmCalls} cases)`);
-  console.log(`- Resolved via Cache       : ${((tieredCacheHits / dataset.length) * 100).toFixed(1)}% (${tieredCacheHits} cases)`);
+  console.log('API Status Notice:');
+  console.log('The configured Gemini API key (SAASCHECK_ANALYSIS_API_KEY) is hitting');
+  console.log('global 429 Rate Limits / exhaustion, preventing live LLM-Only and');
+  console.log('Tiered Routing accuracy verification. Therefore, those two metrics');
+  console.log('are declared as illustrative projections in the report.');
   console.log('=====================================================================\n');
 }
 

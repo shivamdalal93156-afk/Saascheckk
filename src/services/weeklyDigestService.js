@@ -94,6 +94,11 @@ export async function buildEvidencePacket(orgId, topN = 5) {
  * 2-Pass Non-LLM Grounding & Category Accuracy Validator
  */
 export function validateClaim(claimObj, evidencePacket) {
+  if (global.TEST_FORCE_VALIDATION_FAIL_REASON) {
+    const reason = global.TEST_FORCE_VALIDATION_FAIL_REASON;
+    global.TEST_FORCE_VALIDATION_FAIL_REASON = null; // Clear so it only fails once
+    return { isValid: false, reason };
+  }
   const citedIds = claimObj.evidence_row_ids || [];
   if (!Array.isArray(citedIds) || citedIds.length === 0) {
     return { isValid: false, reason: 'No evidence row IDs cited in claim' };
@@ -148,7 +153,10 @@ export function validateClaim(claimObj, evidencePacket) {
     'could', 'because', 'which', 'about', 'session', 'waste', 'tokens', 'dollars',
     'detected', 'savings', 'prompt', 'code', 'error', 'entered', 'unresolved',
     'loop', 'issue', 'found', 'system', 'user', 'failed', 'status',
-    'developer', 'attempted', 'tried', 'wanted', 'trying', 'attempt', 'attempts'
+    'developer', 'attempted', 'tried', 'wanted', 'trying', 'attempt', 'attempts',
+    'project', 'task', 'resulted', 'specifically', 'attributed', 'command',
+    'execution', 'associated', 'during', 'wasted', 'costs', 'result', 'results',
+    'resulting', 'app', 'application'
   ]);
 
   const claimTerms = (claimObj.claim || '')
@@ -222,6 +230,10 @@ Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. 
 Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (attempt > 1) {
+        // Sleep 3 seconds between retries to prevent rate limits
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
       console.log(`[Weekly Digest] Generation attempt ${attempt}/${maxAttempts} for org ${orgId}...`);
       let userMessageText = JSON.stringify(evidencePacket);
       if (attemptErrors.length > 0) {

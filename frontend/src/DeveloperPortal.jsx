@@ -215,7 +215,7 @@ export default function DeveloperPortal({ token, onLogout }) {
             <img 
               src="/logo.png?v=2" 
               alt="SaaSCheck Logo" 
-              className="w-full h-full object-cover object-top scale-[1.8] origin-top" 
+              className="w-full h-full object-contain" 
             />
           </div>
           <div>

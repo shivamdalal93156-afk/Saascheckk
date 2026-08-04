@@ -509,6 +509,8 @@ export async function processMessage(messageText, messageId, speaker = 'user') {
         for (const fact of facts.filter(f => f.status === 'explicit')) {
           const factEmbedding = await getEmbedding(`${fact.entity} - ${fact.attribute}: ${fact.value}`);
           const similarity = cosineSimilarity(newEmbedding, factEmbedding);
+          // TODO: The 0.80 similarity threshold was derived from initial live validations (0.56 unrelated vs 0.86 related).
+          // In the future, collect 50-100 real conflict examples, run ROC analysis, and tune this threshold to optimize TPR/FPR.
           if (similarity > highestSim && similarity > 0.80) {
             highestSim = similarity;
             conflictFact = fact;

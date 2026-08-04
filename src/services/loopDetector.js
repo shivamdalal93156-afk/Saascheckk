@@ -203,79 +203,90 @@ export async function evaluateContinuationAndBreakout(lastPromptText, newPromptT
 }
 
 /**
- * Inspects a sequence of session prompt logs for a stuck loop pattern
- * evaluating the last 5 consecutive prompts in the active session.
+ * Inspects a sequence of session prompt logs for stuck loop patterns by evaluating
+ * consecutive pairs across the session history and finding contiguous sub-sequences.
+ * 
+ * THRESHOLD DESIGN: A loop is flagged if there exists a sub-sequence of >= 2 consecutive
+ * high-similarity pairs (connecting >= 3 repeated prompts). Requiring >= 2 pairs (>= 3 prompts)
+ * is a deliberately conservative production threshold to prevent false positives on routine 1-off
+ * developer retries while catching genuine stuck developer loops.
  */
 export async function detectLoop(prompts, orgId) {
   if (!prompts || prompts.length < 3) {
     return { isLoop: false, loopPrompts: [], jaccardScores: [], methodUsed: 'none' };
   }
 
-  // Evaluate the last 5 prompts of the active session
-  const windowPrompts = prompts.slice(-5);
+  // 1. Calculate pairwise similarity for all consecutive pairs in prompt history
+  const pairResults = [];
+  let usedMethod = 'jaccard';
 
-  let isLoopSeq = true;
-  const jaccardScores = [];
-  const borderlineIndices = [];
-
-  // Step 1: Check Jaccard Similarity on consecutive pairs
-  for (let k = 0; k < windowPrompts.length - 1; k++) {
-    const userA = extractLatestUserMessage(windowPrompts[k].prompt_text);
-    const userB = extractLatestUserMessage(windowPrompts[k + 1].prompt_text);
+  for (let k = 0; k < prompts.length - 1; k++) {
+    const userA = extractLatestUserMessage(prompts[k].prompt_text);
+    const userB = extractLatestUserMessage(prompts[k + 1].prompt_text);
 
     const tokensA = tokenizePrompt(userA);
     const tokensB = tokenizePrompt(userB);
-    const score = calculateJaccardSimilarity(tokensA, tokensB);
-    jaccardScores.push(score);
+    const jaccard = calculateJaccardSimilarity(tokensA, tokensB);
 
-    if (score < 0.50) {
-      isLoopSeq = false;
-      break;
-    } else if (score < 0.70) {
-      borderlineIndices.push(k);
-    }
-  }
+    if (jaccard >= 0.70) {
+      pairResults.push({ index: k, isHigh: true, score: jaccard, method: 'jaccard' });
+    } else if (jaccard >= 0.50) {
+      // Escalate borderline Jaccard [0.50, 0.70] to Cosine embeddings
+      try {
+        const vecA = await getEmbedding(userA, orgId);
+        const vecB = await getEmbedding(userB, orgId);
+        const cosine = calculateCosineSimilarity(vecA, vecB);
+        usedMethod = 'cosine';
 
-  // If any pair Jaccard was < 0.50, it is not a loop
-  if (!isLoopSeq) {
-    return { isLoop: false, loopPrompts: [], jaccardScores: [], methodUsed: 'jaccard' };
-  }
-
-  // If all Jaccard scores are >= 0.70, the loop is confirmed immediately
-  if (borderlineIndices.length === 0) {
-    return {
-      isLoop: true,
-      loopPrompts: windowPrompts,
-      jaccardScores,
-      methodUsed: 'jaccard'
-    };
-  }
-
-  // Step 2: Escalate borderline cases to Cosine Similarity on Embeddings
-  const finalScores = [...jaccardScores];
-  try {
-    for (const idx of borderlineIndices) {
-      const userA = extractLatestUserMessage(windowPrompts[idx].prompt_text);
-      const userB = extractLatestUserMessage(windowPrompts[idx + 1].prompt_text);
-      const vecA = await getEmbedding(userA, orgId);
-      const vecB = await getEmbedding(userB, orgId);
-      const cosine = calculateCosineSimilarity(vecA, vecB);
-
-      if (cosine < 0.95) {
-        // Did not cross the embedding threshold
-        return { isLoop: false, loopPrompts: [], jaccardScores: [], methodUsed: 'cosine' };
+        if (cosine >= 0.95) {
+          pairResults.push({ index: k, isHigh: true, score: cosine, method: 'cosine' });
+        } else {
+          pairResults.push({ index: k, isHigh: false, score: cosine, method: 'cosine' });
+        }
+      } catch (err) {
+        console.warn(`[Loop Detection] Cosine escalation failed for pair ${k}:`, err.message);
+        pairResults.push({ index: k, isHigh: false, score: jaccard, method: 'jaccard' });
       }
-      finalScores[idx] = cosine;
+    } else {
+      pairResults.push({ index: k, isHigh: false, score: jaccard, method: 'jaccard' });
     }
+  }
+
+  // 2. Find all contiguous sub-sequences of high-similarity pairs
+  const runs = [];
+  let currentRun = [];
+
+  for (const pair of pairResults) {
+    if (pair.isHigh) {
+      currentRun.push(pair);
+    } else {
+      if (currentRun.length >= 2) {
+        runs.push([...currentRun]);
+      }
+      currentRun = [];
+    }
+  }
+  if (currentRun.length >= 2) {
+    runs.push([...currentRun]);
+  }
+
+  // If any high-similarity runs exist, return the latest run (most recent loop in session history)
+  if (runs.length > 0) {
+    const latestRun = runs[runs.length - 1];
+    const startIndex = latestRun[0].index;
+    const endIndex = latestRun[latestRun.length - 1].index + 1; // inclusive of last prompt in loop
+
+    const matchedPrompts = prompts.slice(startIndex, endIndex + 1);
+    const matchedScores = latestRun.map(p => p.score);
+    const hasCosine = latestRun.some(p => p.method === 'cosine');
 
     return {
       isLoop: true,
-      loopPrompts: windowPrompts,
-      jaccardScores: finalScores,
-      methodUsed: 'cosine'
+      loopPrompts: matchedPrompts,
+      jaccardScores: matchedScores,
+      methodUsed: hasCosine ? 'cosine' : 'jaccard'
     };
-  } catch (err) {
-    console.error('[Loop Detection] Cosine escalation failed:', err.message);
-    return { isLoop: false, loopPrompts: [], jaccardScores: [], methodUsed: 'error', error: err.message };
   }
+
+  return { isLoop: false, loopPrompts: [], jaccardScores: pairResults.map(p => p.score), methodUsed: usedMethod };
 }

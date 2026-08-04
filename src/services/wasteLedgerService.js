@@ -407,7 +407,18 @@ function getModelRates(model, provider) {
   let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
   let cacheCreateRate = inputRate * 1.25; // Anthropic prompt cache creation rate (125%)
 
-  if (m.includes('haiku')) {
+  if (m.includes('gemini')) {
+    inputRate = 0.075 / 1000000;      // Gemini 1.5/2.5 Flash $0.075 per MTok
+    outputRate = 0.30 / 1000000;      // Gemini 1.5/2.5 Flash $0.30 per MTok
+    cacheReadRate = 0.01875 / 1000000; // Gemini 75% cache discount
+    cacheCreateRate = inputRate;
+  } else if (m.includes('glm') || m.includes('z-ai')) {
+    // TODO: Free tier testing rate ($0.00) — update with production paid tier pricing before launch.
+    inputRate = 0.0 / 1000000;
+    outputRate = 0.0 / 1000000;
+    cacheReadRate = 0.0;
+    cacheCreateRate = 0.0;
+  } else if (m.includes('haiku')) {
     inputRate = 1 / 1000000;
     outputRate = 5 / 1000000;
     cacheReadRate = 0.10 / 1000000;   // Anthropic Haiku 10% cache read ($0.10/MTok)

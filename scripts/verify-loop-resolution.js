@@ -13,14 +13,15 @@ let mockChatResponseText = '';
 
 globalThis.fetch = async (url, options) => {
   const urlStr = String(url);
-  if (urlStr.includes('api.openai.com/v1/embeddings')) {
+  if (urlStr.includes('api.openai.com/v1/embeddings') || urlStr.includes('embedContent')) {
     const body = JSON.parse(options.body);
-    lastMockEmbeddingText = body.input;
+    lastMockEmbeddingText = body.input || body.content?.parts?.[0]?.text;
     return {
       ok: true,
       status: 200,
       json: async () => ({
-        data: [{ embedding: mockEmbeddingVector }]
+        data: [{ embedding: mockEmbeddingVector }],
+        embedding: { values: mockEmbeddingVector }
       })
     };
   }

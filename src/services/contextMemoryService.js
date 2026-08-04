@@ -66,7 +66,13 @@ const MOCK_EXTRACTIONS = {
     { entity: "caching", attribute: "provider", value: "Redis", confidence: 0.95, char_start: 12, char_end: 17 },
     { entity: "storage", attribute: "provider", value: "Postgres", confidence: 0.95, char_start: 34, char_end: 42 }
   ],
-  "Actually, let's not": []
+  "Actually, let's not": [],
+  "we decided to use Postgres for database_primary": [
+    { entity: "database_primary", attribute: "provider", value: "Postgres", confidence: 0.95, char_start: 22, char_end: 30 }
+  ],
+  "going with MySQL for database instead": [
+    { entity: "database", attribute: "provider", value: "MySQL", confidence: 0.95, char_start: 11, char_end: 16 }
+  ]
 };
 
 // Local mock embeddings dictionary to bypass remote calls when keys are absent
@@ -74,7 +80,9 @@ const MOCK_EMBEDDINGS = {
   "database - provider: postgresql": [1.0, 0.0, 0.0, 0.0, 0.0],
   "database_primary - provider: postgresql": [0.95, 0.31, 0.0, 0.0, 0.0],
   "caching - provider: redis": [0.0, 0.0, 1.0, 0.0, 0.0],
-  "storage - provider: postgres": [0.0, 0.0, 0.0, 1.0, 0.0]
+  "storage - provider: postgres": [0.0, 0.0, 0.0, 1.0, 0.0],
+  "database_primary - provider: postgres": [0.95, 0.31, 0.0, 0.0, 0.0],
+  "database - provider: mysql": [1.0, 0.0, 0.0, 0.0, 0.0]
 };
 
 export function loadFacts() {
@@ -214,19 +222,21 @@ export async function getEmbedding(text) {
 
   const provider = (process.env.ANALYSIS_PROVIDER || 'openai').toLowerCase();
   if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${apiKey}`;
     try {
       const response = await fetchWithRetry(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'models/text-embedding-004',
+          model: 'models/gemini-embedding-001',
           content: { parts: [{ text }] }
         })
       });
       if (response.ok) {
         const data = await response.json();
         return data.embedding?.values || [];
+      } else {
+        console.warn(`[Embedding Service Warning] Gemini API responded with status ${response.status}: ${await response.text()}`);
       }
     } catch (err) {
       console.warn('[Embedding Service Warning]: Failed to fetch Gemini embedding', err.message);

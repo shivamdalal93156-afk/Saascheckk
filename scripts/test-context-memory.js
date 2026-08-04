@@ -18,7 +18,7 @@ async function runTests() {
   console.log('=====================================================================');
 
   let passedTestsCount = 0;
-  let totalTestsCount = 6;
+  let totalTestsCount = 7;
 
   // --------------------------------------------------------------------------------
   // Scenario A: Signal Priority Collision
@@ -185,6 +185,39 @@ async function runTests() {
   console.log(`Actual:   Postgres = "${pgFactF?.status}", Redis = "${redisFactF?.status}"`);
 
   if (scenarioFPass) {
+    console.log('Result: PASS');
+    passedTestsCount++;
+  } else {
+    console.log('Result: FAIL');
+  }
+
+  // --------------------------------------------------------------------------------
+  // Scenario G: Semantic Collision Check (Different Canonical Keys)
+  // --------------------------------------------------------------------------------
+  console.log('\n--- Test Scenario (g): Semantic Collision Check ---');
+  resetFactStore();
+
+  const msgG1 = "we decided to use Postgres for database_primary";
+  const msgG2 = "going with MySQL for database instead";
+
+  console.log(`Input Message 1: "${msgG1}"`);
+  await processMessage(msgG1, "msg_g_001", "user");
+
+  console.log(`Input Message 2: "${msgG2}"`);
+  await processMessage(msgG2, "msg_g_002", "user");
+
+  const factsG = loadFacts();
+  const postgresFactG = factsG.find(f => f.value === 'Postgres');
+  const mysqlFactG = factsG.find(f => f.value === 'MySQL');
+
+  // postgresFactG should be superseded (historical) since we escalated and resolveToNew = true
+  const scenarioGPass = postgresFactG && postgresFactG.status === 'historical' && postgresFactG.valid_until !== null &&
+                        mysqlFactG && mysqlFactG.status === 'explicit';
+
+  console.log(`Expected: semantic clash resolved. Postgres set to "historical", MySQL is "explicit"`);
+  console.log(`Actual:   Postgres = "${postgresFactG?.status}", MySQL = "${mysqlFactG?.status}"`);
+
+  if (scenarioGPass) {
     console.log('Result: PASS');
     passedTestsCount++;
   } else {

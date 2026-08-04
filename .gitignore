@@ -45,3 +45,6 @@ Thumbs.db
 # Validation test scripts
 scripts/test-ambiguous-real.js
 scripts/test-refinement-real.js
+
+# Local fact databases
+database/fact_store.json

@@ -1,0 +1,28 @@
+[
+  {
+    "entity": "caching",
+    "attribute": "provider",
+    "value": "Redis",
+    "status": "explicit",
+    "confidence": 0.95,
+    "message_id": "msg_f_001",
+    "char_start": 12,
+    "char_end": 17,
+    "speaker": "user",
+    "valid_from": "2026-08-04T03:29:54.075Z",
+    "valid_until": null
+  },
+  {
+    "entity": "storage",
+    "attribute": "provider",
+    "value": "Postgres",
+    "status": "retracted",
+    "confidence": 0.95,
+    "message_id": "msg_f_001",
+    "char_start": 34,
+    "char_end": 42,
+    "speaker": "user",
+    "valid_from": "2026-08-04T03:29:54.075Z",
+    "valid_until": "2026-08-04T03:29:54.077Z"
+  }
+]

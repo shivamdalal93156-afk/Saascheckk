@@ -233,6 +233,78 @@ export function validateClaim(claimObj, evidencePacket) {
 }
 
 /**
+ * Deterministically composes a founder-friendly narrative summary paragraph strictly from
+ * validated grounded claims and session evidence totals. Zero extra LLM calls, zero hallucination risk.
+ */
+export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, sessionCount = 0) {
+  const claims = Array.isArray(groundedClaims) ? groundedClaims : (groundedClaims?.claims || []);
+  const totalWaste = typeof totalWasteAnalyzed === 'number' ? totalWasteAnalyzed : parseFloat(totalWasteAnalyzed || 0);
+
+  if (!claims || claims.length === 0) {
+    const sLabel = sessionCount === 1 ? '1 active development session' : `${sessionCount || 'all'} active development sessions`;
+    return `This week your organization logged $${totalWaste.toFixed(4)} across ${sLabel} with zero flagged AI waste patterns. All prompt interactions met efficiency standards.`;
+  }
+
+  // Aggregate stats by category
+  const categories = {
+    DEBUG_LOOP: { count: 0, label: 'prompt retry loops' },
+    CACHE_MISS: { count: 0, label: 'missed prompt caching opportunities' },
+    DISCARDED_OUTPUT: { count: 0, label: 'discarded AI completion outputs' },
+    OVER_PROMPTING: { count: 0, label: 'over-prompting overhead' },
+    IRRELEVANT_FILE_INCLUSION: { count: 0, label: 'unused file bloat' }
+  };
+
+  const citedSessionIds = new Set();
+
+  for (const claim of claims) {
+    const cat = (claim.category_enum || '').toUpperCase();
+    if (categories[cat]) {
+      categories[cat].count++;
+    }
+    if (Array.isArray(claim.evidence_row_ids)) {
+      claim.evidence_row_ids.forEach(id => citedSessionIds.add(id));
+    }
+  }
+
+  const activeSessionsCount = sessionCount > 0 ? sessionCount : (citedSessionIds.size > 0 ? citedSessionIds.size : 1);
+  const sessionText = activeSessionsCount === 1 ? '1 session' : `${activeSessionsCount} sessions`;
+
+  // Build category sentences
+  const catSummaries = [];
+  if (categories.DEBUG_LOOP.count > 0) {
+    const verb = categories.DEBUG_LOOP.count === 1 ? 'was' : 'were';
+    const pLabel = categories.DEBUG_LOOP.count === 1 ? '1 prompt loop pattern' : `${categories.DEBUG_LOOP.count} prompt loop patterns`;
+    catSummaries.push(`${pLabel} ${verb} flagged`);
+  }
+  if (categories.CACHE_MISS.count > 0) {
+    const verb = categories.CACHE_MISS.count === 1 ? 'was' : 'were';
+    const pLabel = categories.CACHE_MISS.count === 1 ? '1 cache miss opportunity' : `${categories.CACHE_MISS.count} cache miss opportunities`;
+    catSummaries.push(`${pLabel} ${verb} identified`);
+  }
+  if (categories.DISCARDED_OUTPUT.count > 0) {
+    const verb = categories.DISCARDED_OUTPUT.count === 1 ? 'was' : 'were';
+    const pLabel = categories.DISCARDED_OUTPUT.count === 1 ? '1 discarded output turn' : `${categories.DISCARDED_OUTPUT.count} discarded output turns`;
+    catSummaries.push(`${pLabel} ${verb} recorded`);
+  }
+  if (categories.OVER_PROMPTING.count > 0) {
+    const verb = categories.OVER_PROMPTING.count === 1 ? 'was' : 'were';
+    const pLabel = categories.OVER_PROMPTING.count === 1 ? '1 over-prompting instance' : `${categories.OVER_PROMPTING.count} over-prompting instances`;
+    catSummaries.push(`${pLabel} ${verb} detected`);
+  }
+
+  let patternText = '';
+  if (catSummaries.length === 1) {
+    patternText = ` ${catSummaries[0]}.`;
+  } else if (catSummaries.length > 1) {
+    patternText = ` Specifically, ${catSummaries.slice(0, -1).join(', ')}, and ${catSummaries[catSummaries.length - 1]}.`;
+  }
+
+  const claimCountText = claims.length === 1 ? '1 validated waste claim' : `${claims.length} validated waste claims`;
+
+  return `This week your team logged $${totalWaste.toFixed(4)} in analyzed AI spend across ${sessionText}, yielding ${claimCountText}.${patternText}`;
+}
+
+/**
  * Generates schema-grounded AI weekly digest for an organization.
  */
 export async function generateWeeklyDigestForOrg(orgId) {
@@ -424,8 +496,16 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
   const diff = now.getDate() - day + (day === 0 ? -6 : 1);
   const monday = new Date(now.setDate(diff)).toISOString().split('T')[0];
 
+  // Compose narrative summary deterministically from validated claims
+  const claimsList = Array.isArray(finalClaimsToSave) ? finalClaimsToSave : (finalClaimsToSave?.claims || []);
+  const narrativeSummary = composeNarrativeSummary(claimsList, totalWasteAnalyzed, evidencePacket.sessions.length);
+
+  const payloadToStore = Array.isArray(finalClaimsToSave)
+    ? { narrative_summary: narrativeSummary, claims: finalClaimsToSave }
+    : { narrative_summary: narrativeSummary, ...finalClaimsToSave };
+
   // Upsert into weekly_digests
-  const dbRes = await query(
+  await query(
     `INSERT INTO public.weekly_digests (
        org_id, week_start_date, grounded_claims_json, total_waste_analyzed_usd, email_sent
      ) VALUES ($1, $2, $3, $4, false)
@@ -433,12 +513,11 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
      DO UPDATE SET 
        grounded_claims_json = EXCLUDED.grounded_claims_json,
        total_waste_analyzed_usd = EXCLUDED.total_waste_analyzed_usd,
-       created_at = NOW()
-     RETURNING *`,
-    [orgId, monday, JSON.stringify(finalClaimsToSave), totalWasteAnalyzed]
+       created_at = NOW()`,
+    [orgId, monday, JSON.stringify(payloadToStore), totalWasteAnalyzed]
   );
 
-  return dbRes.rows[0];
+  return getLatestWeeklyInsights(orgId);
 }
 
 /**
@@ -453,5 +532,29 @@ export async function getLatestWeeklyInsights(orgId) {
      LIMIT 1`,
     [orgId]
   );
-  return dbRes.rows[0] || null;
+  if (!dbRes.rows[0]) return null;
+
+  const row = dbRes.rows[0];
+  let claimsData = row.grounded_claims_json;
+  let claimsList = [];
+  let narrative = '';
+
+  if (Array.isArray(claimsData)) {
+    // Legacy array format
+    claimsList = claimsData;
+    narrative = composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0));
+  } else if (claimsData && typeof claimsData === 'object') {
+    claimsList = claimsData.claims || claimsData.grounded_claims || [];
+    narrative = claimsData.narrative_summary || composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0));
+  }
+
+  return {
+    id: row.id,
+    org_id: row.org_id,
+    week_start_date: row.week_start_date,
+    narrative_summary: narrative,
+    grounded_claims_json: claimsList,
+    total_waste_analyzed_usd: parseFloat(row.total_waste_analyzed_usd || 0),
+    created_at: row.created_at
+  };
 }

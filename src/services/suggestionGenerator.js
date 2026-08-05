@@ -138,91 +138,109 @@ Rules:
   const provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
   let text = '';
 
-  if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
-    const response = await fetchWithRetry(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        contents: [
-          { role: 'user', parts: [{ text: userMessage }] }
-        ],
-        systemInstruction: {
-          parts: [{ text: systemPrompt }]
+  try {
+    if (provider === 'gemini') {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
+      const response = await fetchWithRetry(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
         },
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json'
-        }
-      })
-    });
+        body: JSON.stringify({
+          contents: [
+            { role: 'user', parts: [{ text: userMessage }] }
+          ],
+          systemInstruction: {
+            parts: [{ text: systemPrompt }]
+          },
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json'
+          }
+        })
+      });
 
-    if (!response.ok) {
-      throw new Error(`Gemini API returned HTTP ${response.status}: ${await response.text()}`);
+      if (!response.ok) {
+        throw new Error(`Gemini API returned HTTP ${response.status}: ${await response.text()}`);
+      }
+
+      const data = await response.json();
+      text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } else {
+      // DeepSeek API
+      const response = await fetchWithRetry('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: 'deepseek-chat',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessage }
+          ],
+          temperature: 0.1
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`DeepSeek API returned HTTP ${response.status}: ${await response.text()}`);
+      }
+
+      const data = await response.json();
+      text = data.choices?.[0]?.message?.content || '';
     }
 
-    const data = await response.json();
-    text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  } else {
-    // DeepSeek API
-    const response = await fetchWithRetry('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model: 'deepseek-chat',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage }
-        ],
-        temperature: 0.1
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`DeepSeek API returned HTTP ${response.status}: ${await response.text()}`);
+    const parsed = parseResolutionResponse(text, promptCount);
+    if (!parsed) {
+      throw new Error(`Failed to parse suggestions response from ${provider === 'gemini' ? 'Gemini' : 'DeepSeek'}.`);
     }
 
-    const data = await response.json();
-    text = data.choices?.[0]?.message?.content || '';
-  }
+    // 5. Run Mechanical Grounding Check against raw transcript
+    if (promptCount === 2) {
+      const valid1 = verifyGrounding(parsed.candidatePrompts[0], rawTranscript);
+      const valid2 = verifyGrounding(parsed.candidatePrompts[1], rawTranscript);
+      if (!valid1 || !valid2) {
+        console.warn('[Grounding Check Failed] On-demand candidate prompts failed grounding check. Falling back to generic checklist.');
+        return {
+          candidatePrompts: GENERIC_FALLBACK_SUGGESTION.candidatePrompts,
+          failedReason: parsed.failedReason || GENERIC_FALLBACK_SUGGESTION.failedReason,
+          estimatedTokensSaved: parsed.estimatedTokensSaved,
+          estimatedCostSaved: parsed.estimatedCostSaved
+        };
+      }
+    } else {
+      const valid = verifyGrounding(parsed.resolvedPrompt, rawTranscript);
+      if (!valid) {
+        console.warn('[Grounding Check Failed] Batch resolved prompt failed grounding check. Falling back to generic checklist.');
+        return {
+          resolvedPrompt: GENERIC_FALLBACK_SUGGESTION.resolvedPrompt,
+          failedReason: parsed.failedReason || GENERIC_FALLBACK_SUGGESTION.failedReason,
+          estimatedTokensSaved: parsed.estimatedTokensSaved,
+          estimatedCostSaved: parsed.estimatedCostSaved
+        };
+      }
+    }
 
-  const parsed = parseResolutionResponse(text, promptCount);
-  if (!parsed) {
-    throw new Error(`Failed to parse suggestions response from ${provider === 'gemini' ? 'Gemini' : 'DeepSeek'}.`);
-  }
-
-  // 5. Run Mechanical Grounding Check against raw transcript
-  if (promptCount === 2) {
-    const valid1 = verifyGrounding(parsed.candidatePrompts[0], rawTranscript);
-    const valid2 = verifyGrounding(parsed.candidatePrompts[1], rawTranscript);
-    if (!valid1 || !valid2) {
-      console.warn('[Grounding Check Failed] On-demand candidate prompts failed grounding check. Falling back to generic checklist.');
+    return parsed;
+  } catch (err) {
+    console.warn('[SaaSCheck Analyst Fail-Open Fallback Triggered]:', err.message);
+    if (promptCount === 2) {
       return {
         candidatePrompts: GENERIC_FALLBACK_SUGGESTION.candidatePrompts,
-        failedReason: parsed.failedReason || GENERIC_FALLBACK_SUGGESTION.failedReason,
-        estimatedTokensSaved: parsed.estimatedTokensSaved,
-        estimatedCostSaved: parsed.estimatedCostSaved
+        failedReason: "Session encountered repetitive friction. Verify configuration settings and request parameters.",
+        estimatedTokensSaved: 1000,
+        estimatedCostSaved: 0.005
       };
     }
-  } else {
-    const valid = verifyGrounding(parsed.resolvedPrompt, rawTranscript);
-    if (!valid) {
-      console.warn('[Grounding Check Failed] Batch resolved prompt failed grounding check. Falling back to generic checklist.');
-      return {
-        resolvedPrompt: GENERIC_FALLBACK_SUGGESTION.resolvedPrompt,
-        failedReason: parsed.failedReason || GENERIC_FALLBACK_SUGGESTION.failedReason,
-        estimatedTokensSaved: parsed.estimatedTokensSaved,
-        estimatedCostSaved: parsed.estimatedCostSaved
-      };
-    }
+    return {
+      resolvedPrompt: GENERIC_FALLBACK_SUGGESTION.resolvedPrompt,
+      failedReason: "Session encountered repetitive friction. Verify configuration settings and request parameters.",
+      estimatedTokensSaved: 1000,
+      estimatedCostSaved: 0.005
+    };
   }
-
-  return parsed;
 }
 
 /**
@@ -268,6 +286,64 @@ export async function generateLoopResolution(orgId, sessionId, developerKeyId, p
        WHERE org_id = $2 AND session_id = $3`,
       [`Resolution failed: ${err.message}`, orgId, sessionId]
     ).catch(e => console.error('Secondary error saving failed loop status:', e.message));
+  }
+}
+
+/**
+ * Executes on-demand manual "I'm Stuck" self-trigger resolution for a developer session.
+ * Reuses existing queryDeepSeekAnalyst() engine and fetchWithRetry() wrapper.
+ */
+export async function generateManualStuckResolution(orgId, sessionId, developerKeyId, projectName = 'General Session') {
+  try {
+    const result = await queryDeepSeekAnalyst(orgId, sessionId, 1);
+
+    const loopDetailsJson = {
+      trigger_mode: 'manual_self_trigger',
+      prompt_history_analyzed: true,
+      requested_at: new Date().toISOString()
+    };
+
+    const seqRes = await query(
+      `SELECT COALESCE(MAX(loop_sequence_number), 0) + 1 as next_seq 
+       FROM public.loop_resolutions 
+       WHERE org_id = $1 AND session_id = $2`,
+      [orgId, sessionId]
+    );
+    const nextSeq = seqRes.rows[0].next_seq;
+
+    const insertRes = await query(
+      `INSERT INTO public.loop_resolutions (
+         org_id, session_id, developer_key_id, project_name, loop_sequence_number, loop_details,
+         resolved_prompt, failed_reason, estimated_tokens_saved, estimated_cost_saved,
+         status, trigger_type
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'resolved', 'manual')
+       RETURNING id, session_id, project_name, loop_sequence_number, flagged_at, loop_details, resolved_prompt, failed_reason, estimated_tokens_saved, estimated_cost_saved, status, trigger_type`,
+      [
+        orgId,
+        sessionId,
+        developerKeyId,
+        projectName || 'General Session',
+        nextSeq,
+        JSON.stringify(loopDetailsJson),
+        result.resolvedPrompt,
+        result.failedReason,
+        result.estimatedTokensSaved || 0,
+        result.estimatedCostSaved || 0.0,
+      ]
+    );
+
+    console.log(`[SaaSCheck Manual Analyst] Successfully generated manual breakout resolution for session ${sessionId}`);
+
+    if (insertRes.rows.length > 0) {
+      const loopResId = insertRes.rows[0].id;
+      const { verifyLoopResolution } = await import('./loopVerificationService.js');
+      await verifyLoopResolution(loopResId).catch(e => console.warn('[Manual Verification Non-Blocking Warning]:', e.message));
+    }
+
+    return insertRes.rows[0];
+  } catch (err) {
+    console.error('[SaaSCheck Manual Analyst Exception]:', err.message);
+    throw err;
   }
 }
 

@@ -4,6 +4,7 @@ import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
 import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
+import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 
 const router = express.Router();
 
@@ -1496,6 +1497,136 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
     return res.json(suggestionsRes.rows);
   } catch (err) {
     console.error('Error fetching developer suggestions:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/developer/stuck-status - Fetch daily remaining assists for developer
+router.get('/developer/stuck-status', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+
+  try {
+    const keyCheck = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 LIMIT 1`,
+      [userId, orgId]
+    );
+    if (keyCheck.rows.length === 0) {
+      return res.json({ remaining_assists: 5, daily_limit: 5, used_today: 0 });
+    }
+
+    const devCountRes = await query(
+      `SELECT COUNT(*)::integer as dev_count 
+       FROM public.loop_resolutions 
+       WHERE developer_key_id = $1 AND trigger_type = 'manual' AND flagged_at >= CURRENT_DATE`,
+      [keyCheck.rows[0].id]
+    );
+    const devCount = devCountRes.rows[0].dev_count;
+    const remainingAssists = Math.max(0, 5 - devCount);
+
+    return res.json({
+      remaining_assists: remainingAssists,
+      daily_limit: 5,
+      used_today: devCount
+    });
+  } catch (err) {
+    console.error('Error fetching stuck status:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/developer/stuck - Manual "I'm Stuck" self-trigger breakout request
+router.post('/developer/stuck', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+
+  try {
+    // 1. Get developer key
+    const keyCheck = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 LIMIT 1`,
+      [userId, orgId]
+    );
+    if (keyCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'No developer key found for this user.' });
+    }
+    const developerKeyId = keyCheck.rows[0].id;
+
+    // 2. Check per-developer daily rate limit (max 5 / day)
+    const devCountRes = await query(
+      `SELECT COUNT(*)::integer as dev_count 
+       FROM public.loop_resolutions 
+       WHERE developer_key_id = $1 AND trigger_type = 'manual' AND flagged_at >= CURRENT_DATE`,
+      [developerKeyId]
+    );
+    const devCount = devCountRes.rows[0].dev_count;
+    if (devCount >= 5) {
+      return res.status(429).json({
+        error: "You have reached your limit of 5 manual 'I'm Stuck' assists for today.",
+        remaining_assists: 0,
+        daily_limit: 5
+      });
+    }
+
+    // 3. Check org-level daily rate limit (max 50 / day)
+    const orgCountRes = await query(
+      `SELECT COUNT(*)::integer as org_count 
+       FROM public.loop_resolutions 
+       WHERE org_id = $1 AND trigger_type = 'manual' AND flagged_at >= CURRENT_DATE`,
+      [orgId]
+    );
+    const orgCount = orgCountRes.rows[0].org_count;
+    if (orgCount >= 50) {
+      return res.status(429).json({
+        error: "Your organization has reached its daily limit of 50 manual 'I'm Stuck' assists for today.",
+        remaining_assists: 0,
+        daily_limit: 5
+      });
+    }
+
+    // 4. Resolve session_id and project_name
+    let sessionId = req.body.session_id;
+    let projectName = req.body.project_name;
+
+    if (!sessionId) {
+      const lastSessionRes = await query(
+        `SELECT session_id, project_name FROM prompt_logs WHERE developer_key_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [developerKeyId]
+      );
+      if (lastSessionRes.rows.length === 0) {
+        return res.status(400).json({ error: 'No active prompt session found for this developer.' });
+      }
+      sessionId = lastSessionRes.rows[0].session_id;
+      projectName = lastSessionRes.rows[0].project_name || 'General Session';
+    }
+
+    // 5. Enforce 30-second timeout safety
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('TIMEOUT_30S')), 30000)
+    );
+
+    try {
+      const suggestion = await Promise.race([
+        generateManualStuckResolution(orgId, sessionId, developerKeyId, projectName),
+        timeoutPromise
+      ]);
+
+      const remainingAssists = Math.max(0, 5 - (devCount + 1));
+
+      return res.json({
+        success: true,
+        suggestion,
+        remaining_assists: remainingAssists,
+        daily_limit: 5
+      });
+    } catch (err) {
+      if (err.message === 'TIMEOUT_30S') {
+        return res.status(504).json({ error: 'Breakout analysis timed out after 30 seconds. Please try again.' });
+      }
+      console.error('Error generating manual stuck breakout:', err.message);
+      return res.status(500).json({ error: `Manual trigger failed: ${err.message}` });
+    }
+  } catch (err) {
+    console.error('Error handling manual stuck trigger:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

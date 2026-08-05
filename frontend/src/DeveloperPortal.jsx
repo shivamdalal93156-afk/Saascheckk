@@ -11,7 +11,10 @@ import {
   BookOpen,
   Sliders,
   ChevronDown,
-  User
+  User,
+  Zap,
+  X,
+  Loader2
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 export default function DeveloperPortal({ token, onLogout }) {
@@ -41,6 +44,14 @@ export default function DeveloperPortal({ token, onLogout }) {
   // Suggestions State
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(true);
+
+  // Manual "I'm Stuck" Trigger States
+  const [stuckStatus, setStuckStatus] = useState({ remaining_assists: 5, daily_limit: 5, used_today: 0 });
+  const [stuckLoading, setStuckLoading] = useState(false);
+  const [stuckError, setStuckError] = useState('');
+  const [stuckModalOpen, setStuckModalOpen] = useState(false);
+  const [currentStuckSuggestion, setCurrentStuckSuggestion] = useState(null);
+  const [copiedStuckPrompt, setCopiedStuckPrompt] = useState(false);
 
   // Fetch User Profile
   const fetchUserProfile = async () => {
@@ -134,6 +145,53 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
+  const fetchStuckStatus = async () => {
+    try {
+      const res = await fetch('/api/developer/stuck-status', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setStuckStatus(data);
+      }
+    } catch (err) {
+      console.error('Error fetching stuck status:', err);
+    }
+  };
+
+  const handleTriggerStuck = async () => {
+    setStuckLoading(true);
+    setStuckError('');
+    try {
+      const res = await fetch('/api/developer/stuck', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStuckError(data.error || 'Manual trigger failed.');
+        if (data.remaining_assists !== undefined) {
+          setStuckStatus(prev => ({ ...prev, remaining_assists: data.remaining_assists }));
+        }
+      } else {
+        setCurrentStuckSuggestion(data.suggestion);
+        setStuckModalOpen(true);
+        if (data.remaining_assists !== undefined) {
+          setStuckStatus(prev => ({ ...prev, remaining_assists: data.remaining_assists }));
+        }
+        fetchSuggestions(selectedKeyId);
+      }
+    } catch (err) {
+      setStuckError(`Manual assist failed: ${err.message}`);
+    } finally {
+      setStuckLoading(false);
+    }
+  };
+
   const handleRotateKey = async () => {
     if (!selectedKeyId) return;
     if (!window.confirm('Are you sure you want to rotate this virtual developer API key? Upstream services using your old key will be invalidated immediately.')) {
@@ -157,7 +215,7 @@ export default function DeveloperPortal({ token, onLogout }) {
       await fetchKeyDetails();
       alert('Virtual API Key rotated successfully!');
     } catch (err) {
-      alert(`Rotation failed: ${err.message}`);
+      alert(`Key rotation error: ${err.message}`);
     } finally {
       setRotating(false);
     }
@@ -351,6 +409,24 @@ export default function DeveloperPortal({ token, onLogout }) {
             <BookOpen className="w-4 h-4" />
             <span>Prompt Library</span>
             <span className="text-[9px] px-1.5 py-0.2 rounded bg-secondary text-muted-foreground uppercase font-bold">Soon</span>
+          </button>
+
+          {/* MANUAL I'M STUCK ACTION BUTTON */}
+          <button
+            onClick={handleTriggerStuck}
+            disabled={stuckLoading || stuckStatus?.remaining_assists === 0}
+            className="ml-auto flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            title="Request an instant breakout prompt suggestion for your active session"
+          >
+            {stuckLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Zap className="w-3.5 h-3.5 fill-current" />
+            )}
+            <span>{stuckLoading ? 'Analyzing Context...' : "⚡ I'm Stuck"}</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/20 text-slate-950 font-mono font-extrabold">
+              {stuckStatus?.remaining_assists ?? 5}/5 Left
+            </span>
           </button>
         </div>
 
@@ -582,6 +658,65 @@ export default function DeveloperPortal({ token, onLogout }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MANUAL STUCK ASSIST ERROR TOAST */}
+      {stuckError && (
+        <div className="fixed bottom-6 right-6 z-50 p-4 bg-destructive text-destructive-foreground rounded-xl shadow-2xl flex items-center gap-3 text-xs max-w-md animate-slide-up">
+          <AlertCircle className="w-5 h-5 flex-shrink-0" />
+          <div className="flex-1 font-medium">{stuckError}</div>
+          <button onClick={() => setStuckError('')} className="text-white/80 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* BREAKOUT PROMPT SUGGESTION MODAL */}
+      {stuckModalOpen && currentStuckSuggestion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
+          <div className="bg-card border border-border rounded-xl max-w-xl w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Zap className="w-5 h-5 text-amber-400" />
+                <h3 className="text-base font-bold text-foreground">Manual Breakout Suggestion</h3>
+              </div>
+              <button onClick={() => setStuckModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {currentStuckSuggestion.failed_reason && (
+              <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg space-y-1">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 font-mono">Friction Diagnostic</div>
+                <p className="text-xs text-foreground leading-relaxed">{currentStuckSuggestion.failed_reason}</p>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-500 font-mono">Recommended Breakout Prompt</div>
+              <div className="p-3.5 bg-secondary/60 border border-border rounded-lg font-mono text-xs text-foreground leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto">
+                {currentStuckSuggestion.resolved_prompt}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-[11px] text-muted-foreground font-mono">
+                Assists remaining today: <strong className="text-emerald-400">{stuckStatus?.remaining_assists ?? 'N/A'} / 5</strong>
+              </span>
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(currentStuckSuggestion.resolved_prompt);
+                  setCopiedStuckPrompt(true);
+                  setTimeout(() => setCopiedStuckPrompt(false), 2000);
+                }}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+              >
+                {copiedStuckPrompt ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedStuckPrompt ? 'Copied Prompt!' : 'Copy Breakout Prompt'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -30,14 +30,4 @@ pool.on('error', (err) => {
   console.error('[DB Pool Idle Connection Error]:', err.message);
 });
 
-export const query = async (text, params) => {
-  try {
-    return await pool.query(text, params);
-  } catch (err) {
-    if (err.message && (err.message.includes('Connection terminated') || err.message.includes('closed') || err.message.includes('timeout'))) {
-      console.warn('[DB Query Retry] Connection reset encountered, retrying query once:', err.message);
-      return await pool.query(text, params);
-    }
-    throw err;
-  }
-};
+export const query = (text, params) => pool.query(text, params);

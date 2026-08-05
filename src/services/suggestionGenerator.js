@@ -521,25 +521,176 @@ function triggerSamplingValidation(orgId, activeNodes, promptText, heuristicDeci
     }
   });
 }
-export async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
-  for (let i = 0; i < retries; i++) {
-    try {
-      const res = await fetch(url, options);
-      
-      // Retry ONLY on rate limits (429) or transient provider/server errors (5xx)
-      if (res.status === 429) {
-        throw new Error(`Rate limit hit (429)`);
+// --------------------------------------------------------------------------------
+// Key Pool Rotation & Cooldown State Management
+// --------------------------------------------------------------------------------
+let keyPoolState = [];
+
+export function initKeyPoolState(overridePoolString = null) {
+  const poolStr = overridePoolString !== null 
+    ? overridePoolString 
+    : (process.env.SAASCHECK_ANALYSIS_API_KEY_POOL || process.env.SAASCHECK_ANALYSIS_API_KEY || '');
+    
+  const rawKeys = poolStr
+    .split(',')
+    .map(k => k.trim())
+    .filter(k => k && k !== 'sk-ds-mock-platform-key');
+
+  keyPoolState = rawKeys.map(key => {
+    const existing = keyPoolState.find(item => item.key === key);
+    if (existing) return existing;
+    return {
+      key,
+      status: 'active',
+      cooldownUntil: null
+    };
+  });
+
+  return keyPoolState;
+}
+
+export function getKeyPoolState() {
+  if (keyPoolState.length === 0) {
+    initKeyPoolState();
+  }
+  
+  const now = Date.now();
+  for (const item of keyPoolState) {
+    if (item.status === 'cooling_down' && item.cooldownUntil && now >= item.cooldownUntil) {
+      console.log(`[Key Pool Reactivation] Cooldown period expired for key ...${item.key.slice(-4)}. Reactivating key.`);
+      item.status = 'active';
+      item.cooldownUntil = null;
+    }
+  }
+  
+  return keyPoolState;
+}
+
+export function getNextActiveKey() {
+  const pool = getKeyPoolState();
+  if (pool.length === 0) return null;
+
+  const activeItem = pool.find(item => item.status === 'active');
+  return activeItem ? activeItem.key : null;
+}
+
+export function markKeyCoolingDown(key, retryAfterSeconds = 60) {
+  const pool = getKeyPoolState();
+  const target = pool.find(item => item.key === key);
+  if (target) {
+    const cooldownMs = (retryAfterSeconds && retryAfterSeconds > 0 ? retryAfterSeconds : 60) * 1000;
+    target.status = 'cooling_down';
+    target.cooldownUntil = Date.now() + cooldownMs;
+    console.warn(`[Key Pool Cooldown] Key ...${key.slice(-4)} marked cooling_down until ${new Date(target.cooldownUntil).toISOString()} (${cooldownMs / 1000}s cooldown).`);
+  }
+}
+
+function substituteApiKey(url, options, activeKey) {
+  let targetUrl = url;
+  if (targetUrl.includes('key=')) {
+    targetUrl = targetUrl.replace(/key=[^&]+/, `key=${activeKey}`);
+  }
+
+  const targetOptions = { ...options };
+  if (targetOptions.headers) {
+    const newHeaders = { ...targetOptions.headers };
+    if (newHeaders.authorization || newHeaders.Authorization) {
+      const authKey = newHeaders.authorization ? 'authorization' : 'Authorization';
+      if (typeof newHeaders[authKey] === 'string' && newHeaders[authKey].startsWith('Bearer ')) {
+        newHeaders[authKey] = `Bearer ${activeKey}`;
       }
+    }
+    if (newHeaders['x-api-key'] || newHeaders['X-Api-Key']) {
+      const xKey = newHeaders['x-api-key'] ? 'x-api-key' : 'X-Api-Key';
+      newHeaders[xKey] = activeKey;
+    }
+    targetOptions.headers = newHeaders;
+  }
+
+  return { url: targetUrl, options: targetOptions };
+}
+
+function parseRetryAfterHeader(res) {
+  try {
+    const headerVal = res.headers ? (res.headers.get('retry-after') || res.headers.get('Retry-After')) : null;
+    if (!headerVal) return 60;
+    
+    const parsedSec = parseInt(headerVal, 10);
+    if (!isNaN(parsedSec) && parsedSec > 0) {
+      return parsedSec;
+    }
+
+    const parsedDate = Date.parse(headerVal);
+    if (!isNaN(parsedDate) && parsedDate > Date.now()) {
+      return Math.ceil((parsedDate - Date.now()) / 1000);
+    }
+  } catch (e) {}
+
+  return 60;
+}
+
+export async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
+  const initialPool = getKeyPoolState();
+
+  if (initialPool.length === 0) {
+    throw new Error('Platform analysis key (SAASCHECK_ANALYSIS_API_KEY or SAASCHECK_ANALYSIS_API_KEY_POOL) is not configured.');
+  }
+
+  let attempt = 0;
+  while (attempt < retries) {
+    const activeKey = getNextActiveKey();
+
+    if (!activeKey) {
+      const activePool = getKeyPoolState();
+      const cooldownList = activePool
+        .map(k => `...${k.key.slice(-4)} (cooldown until ${new Date(k.cooldownUntil).toISOString()})`)
+        .join(', ');
+      
+      const poolExhaustedMsg = `[Key Pool Exhausted] All ${activePool.length} analysis API key(s) in the pool are cooling down due to rate limits / quota exhaustion: [${cooldownList}]`;
+      console.error(poolExhaustedMsg);
+      throw new Error(poolExhaustedMsg);
+    }
+
+    const { url: currentUrl, options: currentOptions } = substituteApiKey(url, options, activeKey);
+
+    try {
+      const res = await fetch(currentUrl, currentOptions);
+
+      // 429 Rate Limit / Quota Exceeded
+      if (res.status === 429) {
+        const retryAfterSec = parseRetryAfterHeader(res);
+        const clonedRes = res.clone();
+        let errorDetails = '';
+        try {
+          errorDetails = await clonedRes.text();
+        } catch (e) {}
+
+        const maskedKey = `...${activeKey.slice(-4)}`;
+        markKeyCoolingDown(activeKey, retryAfterSec);
+
+        const nextKey = getNextActiveKey();
+        const nextMasked = nextKey ? `...${nextKey.slice(-4)}` : 'NONE (Pool Exhausted)';
+        console.warn(`[Key Pool Rotation] Key ${maskedKey} hit HTTP 429 / Quota Exhaustion. Marking cooling_down for ${retryAfterSec}s. Switching to next key ${nextMasked}. Error: ${errorDetails.slice(0, 150)}`);
+
+        attempt++;
+        continue; // Immediate retry with next key in pool
+      }
+
       if (res.status >= 500) {
         throw new Error(`Server error (${res.status})`);
       }
-      
-      // Return immediately on non-retryable statuses (400, 401, 402, 403, 404) to fail fast
+
       return res;
+
     } catch (err) {
-      if (i === retries - 1) throw err;
-      const backoff = delay * (i + 1);
-      console.warn(`[Fetch Retry] Attempt ${i + 1} failed: ${err.message}. Retrying in ${backoff}ms...`);
+      if (err.message && err.message.includes('[Key Pool Exhausted]')) {
+        throw err;
+      }
+
+      attempt++;
+      if (attempt >= retries) throw err;
+      const backoff = delay * attempt;
+      console.warn(`[Fetch Retry] Attempt ${attempt} failed: ${err.message}. Retrying in ${backoff}ms...`);
       await new Promise(resolve => setTimeout(resolve, backoff));
     }
   }

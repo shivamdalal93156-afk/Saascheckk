@@ -75,6 +75,8 @@ export default function Dashboard({ token }) {
     return () => {
       cancelled = true;
     };
+  }, [token]);
+
   // PDF Generation Handler
   const handleDownloadPDF = () => {
     if (!weeklyInsights) return;

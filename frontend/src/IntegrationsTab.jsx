@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   HardDrive,
   Key,
@@ -15,7 +15,8 @@ import {
   Users,
   User,
   ArrowRight,
-  Search
+  Search,
+  ChevronDown
 } from 'lucide-react';
 
 const MODEL_GROUPS = [
@@ -71,10 +72,144 @@ const MODEL_GROUPS = [
   }
 ];
 
+function SearchableModelCombobox({ modelCatalog, selectedModel, onSelectModel }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const comboboxRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  // Find currently selected model object & provider
+  const allModels = modelCatalog.flatMap(g => g.models.map(m => ({ ...m, provider: g.provider })));
+  const selectedObj = allModels.find(m => m.id === selectedModel) || { id: selectedModel, label: selectedModel, provider: 'AI' };
+
+  // Handle click-outside to close panel
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (comboboxRef.current && !comboboxRef.current.contains(event.target)) {
+        setIsOpen(false);
+        setSearchQuery('');
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Handle Escape key to close
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key === 'Escape' && isOpen) {
+        setIsOpen(false);
+        setSearchQuery('');
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  // Auto-focus search input when panel opens
+  useEffect(() => {
+    if (isOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [isOpen]);
+
+  // Filter catalog by searchQuery
+  const filteredGroups = modelCatalog.map(group => {
+    if (!searchQuery.trim()) return group;
+    const q = searchQuery.toLowerCase().trim();
+    const matching = group.models.filter(m =>
+      m.id.toLowerCase().includes(q) ||
+      (m.label || '').toLowerCase().includes(q) ||
+      group.provider.toLowerCase().includes(q)
+    );
+    return { ...group, models: matching };
+  }).filter(group => group.models.length > 0);
+
+  return (
+    <div className="relative w-full" ref={comboboxRef}>
+      {/* Closed State Button (looks like a standard dropdown) */}
+      <button
+        type="button"
+        onClick={() => {
+          setIsOpen(!isOpen);
+          if (!isOpen) setSearchQuery('');
+        }}
+        className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold flex items-center justify-between focus:outline-none focus:border-primary shadow-sm hover:bg-accent/40 transition-colors"
+      >
+        <span className="truncate pr-2">
+          <span className="text-muted-foreground mr-1.5 font-normal">[{selectedObj.provider}]</span>
+          {selectedObj.label}
+        </span>
+        <ChevronDown className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+
+      {/* Opened Dropdown Panel */}
+      {isOpen && (
+        <div className="absolute z-50 left-0 right-0 mt-1 rounded-xl bg-card border border-border shadow-xl overflow-hidden max-h-80 flex flex-col animate-in fade-in-50 zoom-in-95">
+          {/* Search Input (First item inside opened panel) */}
+          <div className="p-2 border-b border-border/80 bg-background/90 backdrop-blur-sm sticky top-0 z-10">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Type to filter models in real time..."
+                className="w-full h-8 pl-8 pr-3 rounded-md bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+          </div>
+
+          {/* Grouped Options List */}
+          <div className="overflow-y-auto p-1.5 space-y-2 text-xs">
+            {filteredGroups.length === 0 ? (
+              <div className="p-4 text-center text-muted-foreground text-xs font-normal">
+                No matching models found for "{searchQuery}".
+              </div>
+            ) : (
+              filteredGroups.map(group => (
+                <div key={group.provider} className="space-y-1">
+                  <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider bg-accent/30 rounded">
+                    {group.provider}
+                  </div>
+                  <div className="space-y-0.5">
+                    {group.models.map(m => {
+                      const isSelected = m.id === selectedModel;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectModel(m.id, group.provider);
+                            setIsOpen(false);
+                            setSearchQuery('');
+                          }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${
+                            isSelected
+                              ? 'bg-primary/15 text-primary font-bold'
+                              : 'hover:bg-accent/60 text-foreground font-medium'
+                          }`}
+                        >
+                          <span className="truncate pr-2">{m.label}</span>
+                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function IntegrationsTab({ token }) {
   // Form State & Live Model Catalog State
   const [modelCatalog, setModelCatalog] = useState(MODEL_GROUPS);
-  const [modelSearchQuery, setModelSearchQuery] = useState('');
   const [selectedProvider, setSelectedProvider] = useState('OpenAI');
   const [selectedModel, setSelectedModel] = useState('gpt-4o');
   const [providerApiKey, setProviderApiKey] = useState('');
@@ -144,18 +279,6 @@ export default function IntegrationsTab({ token }) {
       setSelectedModel(group.models[0].id);
     }
   };
-
-  // Compute filtered model groups based on user search input across provider names, model labels, and model IDs
-  const filteredCatalog = modelCatalog.map(group => {
-    if (!modelSearchQuery.trim()) return group;
-    const q = modelSearchQuery.toLowerCase().trim();
-    const matchingModels = group.models.filter(m => 
-      m.id.toLowerCase().includes(q) || 
-      (m.label || '').toLowerCase().includes(q) ||
-      group.provider.toLowerCase().includes(q)
-    );
-    return { ...group, models: matchingModels };
-  }).filter(group => group.models.length > 0);
 
   // Handle changes to integer N numKeys
   const handleNumKeysChange = (count) => {
@@ -294,42 +417,20 @@ export default function IntegrationsTab({ token }) {
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
-              {/* Model Selector grouped by provider with real-time search */}
+              {/* Model Selector searchable combobox */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center justify-between">
                   <span>1. Select AI Model</span>
                   <span className="text-[10px] text-muted-foreground font-normal lowercase">Live Catalog</span>
                 </label>
-                <div className="relative mb-1.5">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-3 text-muted-foreground" />
-                  <input
-                    type="text"
-                    value={modelSearchQuery}
-                    onChange={(e) => setModelSearchQuery(e.target.value)}
-                    placeholder="Search model (e.g. gpt-4o, claude, r1, kimi, bedrock)..."
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <select
-                  value={selectedModel}
-                  onChange={(e) => {
-                    const mId = e.target.value;
+                <SearchableModelCombobox
+                  modelCatalog={modelCatalog}
+                  selectedModel={selectedModel}
+                  onSelectModel={(mId, prov) => {
                     setSelectedModel(mId);
-                    const group = modelCatalog.find(g => g.models.some(m => m.id === mId));
-                    if (group) setSelectedProvider(group.provider);
+                    setSelectedProvider(prov);
                   }}
-                  className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary"
-                >
-                  {filteredCatalog.map((group) => (
-                    <optgroup key={group.provider} label={group.provider}>
-                      {group.models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                />
               </div>
 
               {/* Real Provider API Key (only shown for non-Bedrock) */}

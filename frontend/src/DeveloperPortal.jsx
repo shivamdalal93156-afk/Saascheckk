@@ -490,7 +490,13 @@ export default function DeveloperPortal({ token, onLogout }) {
                   {(() => {
                     const rawUrl = activeKeyObject.custom_domain || activeKeyObject.proxy_base_url || '';
                     const mode = activeKeyObject.compatibility_mode || 'openai-compatible';
-                    const displayUrl = (mode === 'openai-compatible' && !rawUrl.endsWith('/v1')) ? `${rawUrl}/v1` : rawUrl;
+                    let displayUrl = rawUrl;
+                    if (displayUrl.startsWith('http://') && (displayUrl.includes('saascheck.software') || displayUrl.includes('vercel.app'))) {
+                      displayUrl = displayUrl.replace('http://', 'https://');
+                    }
+                    if (mode === 'openai-compatible' && !displayUrl.endsWith('/v1')) {
+                      displayUrl = displayUrl + '/v1';
+                    }
                     return (
                       <div className="flex items-center gap-2">
                         <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-primary font-bold tracking-wider overflow-x-auto">

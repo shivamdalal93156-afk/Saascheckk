@@ -103,6 +103,7 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [showSubModal, setShowSubModal] = useState(false);
+  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
 
   // Global Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -617,9 +618,13 @@ export default function App() {
       throw new Error(data.error || `HTTP ${res.status} error`);
     }
 
-    // Refresh manual spend logs list
+    // Refresh manual spend logs list and trigger live Dashboard cards re-fetch
     invalidateClientCache();
-    fetchManualData();
+    await Promise.all([
+      fetchManualData(),
+      fetchIntegrations()
+    ]);
+    setDashboardRefreshKey(prev => prev + 1);
   };
 
   // API Call: Trigger Integration Poll
@@ -1302,7 +1307,7 @@ export default function App() {
         <main className="flex-grow p-4 md:p-6 space-y-6">
 
           {/* Overview Dashboard Widgets */}
-          {activeTab === 'overview' && <Dashboard token={token} />}
+          {activeTab === 'overview' && <Dashboard token={token} refreshKey={dashboardRefreshKey} />}
 
           {/* Services Tab: Section A (API Key Services) & Section B (SaaS Subscriptions) */}
           {activeTab === 'services' && (
@@ -1310,6 +1315,7 @@ export default function App() {
               token={token}
               onOpenLogSubModal={() => setShowSubModal(true)}
               onOpenConnectModal={() => setShowConnectModal(true)}
+              onRefreshDashboard={() => setDashboardRefreshKey(prev => prev + 1)}
             />
           )}
 

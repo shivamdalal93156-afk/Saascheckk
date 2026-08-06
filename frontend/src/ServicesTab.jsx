@@ -19,7 +19,7 @@ function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
 }
 
-export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectModal }) {
+export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectModal, onRefreshDashboard }) {
   const [loading, setLoading] = useState(true);
   const [servicesData, setServicesData] = useState({ api_services: [], saas_subscriptions: [] });
   const [error, setError] = useState(null);
@@ -57,7 +57,8 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
       });
       if (!res.ok) throw new Error('Failed to delete subscription');
       invalidateClientCache();
-      fetchServices();
+      await fetchServices();
+      if (onRefreshDashboard) onRefreshDashboard();
     } catch (err) {
       alert(err.message);
     }
@@ -72,7 +73,8 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
       });
       if (!res.ok) throw new Error('Failed to disconnect integration');
       invalidateClientCache();
-      fetchServices();
+      await fetchServices();
+      if (onRefreshDashboard) onRefreshDashboard();
     } catch (err) {
       alert(err.message);
     }

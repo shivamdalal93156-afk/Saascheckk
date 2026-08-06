@@ -21,13 +21,13 @@ import {
   BookOpen,
   Download
 } from 'lucide-react';
-import { cachedFetch } from './utils/cache.js';
+import { cachedFetch, invalidateClientCache } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 }
 
-export default function Dashboard({ token }) {
+export default function Dashboard({ token, refreshKey }) {
   const [loading, setLoading] = useState(true);
   const [rollup, setRollup] = useState(null);
   const [teamsSpend, setTeamsSpend] = useState([]);
@@ -49,14 +49,19 @@ export default function Dashboard({ token }) {
     let cancelled = false;
 
     async function load() {
+      // Invalidate client cache on explicit refresh trigger to ensure fresh data
+      if (refreshKey) {
+        invalidateClientCache();
+      }
+
       setLoading(true);
       setError(null);
       try {
         const [rollupData, teamsData, wasteData, insightsData] = await Promise.all([
-          cachedFetch('/api/dashboard/rollup', token, 60000, (data) => { if (!cancelled) setRollup(data); }),
-          cachedFetch('/api/teams/spend-summary', token, 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
-          cachedFetch('/api/organization/waste-summary', token, 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
-          cachedFetch('/api/organization/weekly-insights', token, 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })
+          cachedFetch('/api/dashboard/rollup', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setRollup(data); }),
+          cachedFetch('/api/teams/spend-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
+          cachedFetch('/api/organization/waste-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
+          cachedFetch('/api/organization/weekly-insights', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })
         ]);
 
         if (!cancelled) {
@@ -76,7 +81,7 @@ export default function Dashboard({ token }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, refreshKey]);
 
   // PDF Generation Handler
   const handleDownloadPDF = () => {

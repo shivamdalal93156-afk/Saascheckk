@@ -610,22 +610,58 @@ function substituteApiKey(url, options, activeKey) {
   return { url: targetUrl, options: targetOptions };
 }
 
-function parseRetryAfterHeader(res) {
+export function parseCooldownSeconds(res, responseText = '') {
+  // 1. Check standard HTTP Retry-After header
   try {
     const headerVal = res.headers ? (res.headers.get('retry-after') || res.headers.get('Retry-After')) : null;
-    if (!headerVal) return 60;
-    
-    const parsedSec = parseInt(headerVal, 10);
-    if (!isNaN(parsedSec) && parsedSec > 0) {
-      return parsedSec;
-    }
-
-    const parsedDate = Date.parse(headerVal);
-    if (!isNaN(parsedDate) && parsedDate > Date.now()) {
-      return Math.ceil((parsedDate - Date.now()) / 1000);
+    if (headerVal) {
+      const parsedSec = parseFloat(headerVal);
+      if (!isNaN(parsedSec) && parsedSec > 0) {
+        return Math.ceil(parsedSec);
+      }
+      const parsedDate = Date.parse(headerVal);
+      if (!isNaN(parsedDate) && parsedDate > Date.now()) {
+        return Math.ceil((parsedDate - Date.now()) / 1000);
+      }
     }
   } catch (e) {}
 
+  // 2. Parse provider response body (Gemini / Google RPC format)
+  if (responseText) {
+    try {
+      const json = typeof responseText === 'string' ? JSON.parse(responseText) : responseText;
+      const details = json.error?.details || json.details;
+      if (Array.isArray(details)) {
+        const retryInfo = details.find(d => 
+          (d['@type'] && d['@type'].includes('RetryInfo')) || d.retryDelay !== undefined
+        );
+        if (retryInfo && retryInfo.retryDelay) {
+          const delayStr = String(retryInfo.retryDelay);
+          const match = delayStr.match(/([0-9.]+)/);
+          if (match) {
+            const sec = parseFloat(match[1]);
+            if (!isNaN(sec) && sec > 0) {
+              console.log(`[Cooldown Parser] Extracted retryDelay "${retryInfo.retryDelay}" (${sec}s) from Google RPC RetryInfo.`);
+              return Math.ceil(sec);
+            }
+          }
+        }
+      }
+
+      // Fallback regex scan on error.message (e.g. "Please retry in 56.578s")
+      const msg = json.error?.message || (typeof responseText === 'string' ? responseText : '');
+      const msgMatch = msg.match(/retry in ([0-9.]+)s/i) || msg.match(/retry after ([0-9.]+)s/i);
+      if (msgMatch) {
+        const sec = parseFloat(msgMatch[1]);
+        if (!isNaN(sec) && sec > 0) {
+          console.log(`[Cooldown Parser] Extracted retryDelay (${sec}s) from error message.`);
+          return Math.ceil(sec);
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 3. Fallback to default 60s
   return 60;
 }
 
@@ -658,12 +694,13 @@ export async function fetchWithRetry(url, options, retries = 5, delay = 4000) {
 
       // 429 Rate Limit / Quota Exceeded
       if (res.status === 429) {
-        const retryAfterSec = parseRetryAfterHeader(res);
         const clonedRes = res.clone();
         let errorDetails = '';
         try {
           errorDetails = await clonedRes.text();
         } catch (e) {}
+
+        const retryAfterSec = parseCooldownSeconds(res, errorDetails);
 
         const maskedKey = `...${activeKey.slice(-4)}`;
         markKeyCoolingDown(activeKey, retryAfterSec);

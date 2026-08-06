@@ -1997,10 +1997,16 @@ export function getSanitizedStreamHeaders(upstreamResponse) {
 // 1. OpenAI-Compatible Proxy Endpoint
 router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) => {
   const authHeader = req.headers.authorization || '';
+  const xApiKey = req.headers['x-api-key'] || req.headers['api-key'] || '';
   let virtualKey = '';
   if (authHeader.startsWith('Bearer ')) {
     virtualKey = authHeader.slice(7).trim();
+  } else if (authHeader) {
+    virtualKey = authHeader.trim();
+  } else if (xApiKey) {
+    virtualKey = xApiKey.trim();
   }
+
   if (!virtualKey) {
     return res.status(401).json({ error: 'Unauthorized: Missing or invalid Authorization header' });
   }
@@ -2038,10 +2044,20 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     const attachedFilesMeta = extractFileReferences(req.body);
 
     const trailingPath = req.params[0] || '';
-    const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';
-    const cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
+    let cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
+
+    // Normalize base URL (strip trailing /)
+    let cleanBase = upstreamBaseUrl.replace(/\/+$/, '');
+
+    // Deduplicate /v1 if present in both cleanBase and cleanPath, or add v1/ if missing from both
+    if (cleanBase.endsWith('/v1') && cleanPath.startsWith('v1/')) {
+      cleanBase = cleanBase.slice(0, -3);
+    } else if (!cleanBase.endsWith('/v1') && cleanPath.startsWith('chat/completions')) {
+      cleanPath = 'v1/' + cleanPath;
+    }
+
     const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-    const upstreamUrl = `${base}${cleanPath}${queryString}`;
+    const upstreamUrl = `${cleanBase}/${cleanPath}${queryString}`;
 
     // Forward all incoming client headers as-is, swapping only key and removing conflicting/sensitive headers
     const headers = { ...req.headers };

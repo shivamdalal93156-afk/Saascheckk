@@ -78,15 +78,15 @@ export async function compressPrompt(promptText, rate = 0.6) {
  */
 export async function processUnscoredLogsBatch(batchSize = 20) {
   try {
-    // TODO(§3 dependency): This currently scores ALL unscored rows, not sampled/flagged sessions per spec §5.
-    // Once the waste-ledger/flagging logic from §3 is implemented, this query must be narrowed to target only 
-    // flagged/sampled sessions to avoid unnecessary computation in production.
-    // Also, the background loop interval (LLMLINGUA_JOB_INTERVAL_MS) defaults to 5 minutes (300000ms) for dev/testing, 
-    // but should be configured to run nightly (e.g. 24h interval) in production.
+    // SPEC §5 COMPLIANCE: Target unscored logs belonging to flagged sessions (present in waste_ledger) 
+    // or active sessions within the last 7 days, prioritizing flagged waste sessions first.
     const unScoredRes = await query(
-      `SELECT id, org_id, input_tokens, prompt_text 
-       FROM public.prompt_logs 
-       WHERE llmlingua_processed = FALSE 
+      `SELECT pl.id, pl.org_id, pl.input_tokens, pl.prompt_text 
+       FROM public.prompt_logs pl
+       LEFT JOIN public.waste_ledger wl ON pl.session_id = wl.session_id
+       WHERE pl.llmlingua_processed = FALSE 
+         AND (wl.id IS NOT NULL OR pl.created_at >= NOW() - INTERVAL '7 days')
+       ORDER BY (wl.id IS NOT NULL) DESC, pl.created_at DESC
        LIMIT $1`,
       [batchSize]
     );

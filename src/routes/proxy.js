@@ -961,6 +961,9 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     } else if (pLower.includes('openrouter')) {
       compatibilityMode = 'openai-compatible';
       baseUrl = 'https://openrouter.ai/api/v1';
+    } else if (pLower.includes('modal')) {
+      compatibilityMode = 'openai-compatible';
+      baseUrl = req.body.upstream_base_url || process.env.MODAL_KIMI_BASE_URL || 'https://shivamnoob66--ep-kimi-k3-server.us-west.modal.direct';
     } else if (isBedrock) {
       compatibilityMode = 'bedrock-compatible';
       baseUrl = 'bedrock://aws';
@@ -2017,32 +2020,13 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
   }
 
   try {
-    let devKeyRes = await query(
+    const devKeyRes = await query(
       `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
        FROM developer_keys dk 
        JOIN proxy_routes r ON dk.proxy_route_id = r.id 
        WHERE dk.api_key = $1`,
       [virtualKey]
     );
-
-    if (devKeyRes.rows.length === 0) {
-      // Fallback: If client passed raw upstream API key instead of virtual key, match against proxy routes
-      const allRoutesRes = await query(
-        `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
-         FROM developer_keys dk
-         JOIN proxy_routes r ON dk.proxy_route_id = r.id`
-      );
-      for (const row of allRoutesRes.rows) {
-        try {
-          if (row.encrypted_upstream_api_key && decrypt(row.encrypted_upstream_api_key) === virtualKey) {
-            devKeyRes = { rows: [row] };
-            break;
-          }
-        } catch (e) {
-          // ignore decrypt errors
-        }
-      }
-    }
 
     if (devKeyRes.rows.length === 0) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });

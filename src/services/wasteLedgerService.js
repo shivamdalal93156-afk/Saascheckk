@@ -167,6 +167,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
     // 3. SIGNAL 3: Discarded Output Waste
     const { getEmbedding, calculateCosineSimilarity } = await import('./loopDetector.js');
+    const DISCARD_INTENT_REGEX = /(forget (that|all that|the code|the script)|scrap (that|the code|the script|all that)|discard (that|the output|the code)|throw away (that|the code)|start over from scratch)/i;
 
     for (let i = 1; i < logs.length; i++) {
       const priorLog = logs[i - 1];
@@ -180,14 +181,22 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       const textA = extractLatestUserMessage(priorLog.prompt_text);
       const textB = extractLatestUserMessage(currLog.prompt_text);
 
-      // Floor rule: Only evaluate substantive user prompts (>50 chars), ignoring short control words like "ok" / "yes"
-      if (textA.length > 50 && textB.length > 50) {
-        try {
-          const vecA = await getEmbedding(textA, orgId);
-          const vecB = await getEmbedding(textB, orgId);
-          const cosine = calculateCosineSimilarity(vecA, vecB);
+      const isExplicitDiscard = DISCARD_INTENT_REGEX.test(textB);
 
-          if (cosine > 0.90) {
+      // Floor rule: Only evaluate substantive user prompts (>50 chars), or explicit discard phrasing
+      if ((textA.length > 30 && textB.length > 30) || isExplicitDiscard) {
+        try {
+          let isDiscarded = isExplicitDiscard;
+          if (!isDiscarded && textA.length > 50 && textB.length > 50) {
+            const vecA = await getEmbedding(textA, orgId);
+            const vecB = await getEmbedding(textB, orgId);
+            const cosine = calculateCosineSimilarity(vecA, vecB);
+            if (cosine > 0.90) {
+              isDiscarded = true;
+            }
+          }
+
+          if (isDiscarded) {
             const rates = getModelRates(priorLog.model, priorLog.provider);
             const priorOutput = parseInt(priorLog.output_tokens || 0, 10);
             
@@ -195,7 +204,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
             turnDiscardedUsd.set(priorLog.id, priorOutput * rates.outputRate);
           }
         } catch (err) {
-          console.warn(`[Waste Ledger Signal 3 Error] Cosine embeddings check failed:`, err.message);
+          console.warn(`[Waste Ledger Signal 3 Error] Discarded output check failed:`, err.message);
         }
       }
     }

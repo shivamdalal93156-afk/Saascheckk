@@ -987,7 +987,8 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
         [routeId, encryptedToken, req.body.bedrock_region.trim()]
       );
     }
-    const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${compatibilityMode}`;
+    const baseMode = compatibilityMode || 'openai-compatible';
+    const proxyBaseUrl = `${req.protocol}://${req.get('host')}/api/proxy/${baseMode}${baseMode === 'openai-compatible' ? '/v1' : ''}`;
 
     const generatedKeys = [];
 
@@ -1326,7 +1327,11 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
     }
 
     const keys = keyRes.rows.map(row => {
-      const proxyBaseUrl = row.custom_domain || `${req.protocol}://${req.get('host')}/api/proxy/${row.compatibility_mode || 'openai-compatible'}`;
+      const mode = row.compatibility_mode || 'openai-compatible';
+      let proxyBaseUrl = row.custom_domain || `${req.protocol}://${req.get('host')}/api/proxy/${mode}`;
+      if (mode === 'openai-compatible' && !proxyBaseUrl.endsWith('/v1')) {
+        proxyBaseUrl = proxyBaseUrl + '/v1';
+      }
       return {
         key_id: row.id,
         key_label: row.key_label || 'Developer Key',

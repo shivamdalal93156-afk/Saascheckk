@@ -487,18 +487,25 @@ export default function DeveloperPortal({ token, onLogout }) {
                     <p className="text-xs text-muted-foreground mt-0.5">Set this as `baseURL` in OpenAI or Anthropic SDKs</p>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-primary font-bold tracking-wider overflow-x-auto">
-                      {activeKeyObject.custom_domain || activeKeyObject.proxy_base_url}
-                    </div>
-                    <button
-                      onClick={() => copyToClipboard(activeKeyObject.custom_domain || activeKeyObject.proxy_base_url, 'url')}
-                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
-                    >
-                      {copiedUrl ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                      <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
+                  {(() => {
+                    const rawUrl = activeKeyObject.custom_domain || activeKeyObject.proxy_base_url || '';
+                    const mode = activeKeyObject.compatibility_mode || 'openai-compatible';
+                    const displayUrl = (mode === 'openai-compatible' && !rawUrl.endsWith('/v1')) ? `${rawUrl}/v1` : rawUrl;
+                    return (
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-primary font-bold tracking-wider overflow-x-auto">
+                          {displayUrl}
+                        </div>
+                        <button
+                          onClick={() => copyToClipboard(displayUrl, 'url')}
+                          className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
+                        >
+                          {copiedUrl ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                          <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             ) : null}

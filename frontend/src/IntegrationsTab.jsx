@@ -14,7 +14,8 @@ import {
   ShieldCheck,
   Users,
   User,
-  ArrowRight
+  ArrowRight,
+  Search
 } from 'lucide-react';
 
 const MODEL_GROUPS = [
@@ -71,7 +72,9 @@ const MODEL_GROUPS = [
 ];
 
 export default function IntegrationsTab({ token }) {
-  // Form State
+  // Form State & Live Model Catalog State
+  const [modelCatalog, setModelCatalog] = useState(MODEL_GROUPS);
+  const [modelSearchQuery, setModelSearchQuery] = useState('');
   const [selectedProvider, setSelectedProvider] = useState('OpenAI');
   const [selectedModel, setSelectedModel] = useState('gpt-4o');
   const [providerApiKey, setProviderApiKey] = useState('');
@@ -95,6 +98,26 @@ export default function IntegrationsTab({ token }) {
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [copiedEnv, setCopiedEnv] = useState(false);
 
+  // Fetch live model catalog from backend API (/api/models/catalog)
+  useEffect(() => {
+    async function loadModelCatalog() {
+      try {
+        const res = await fetch('/api/models/catalog', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            setModelCatalog(data);
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching live model catalog:', err);
+      }
+    }
+    if (token) loadModelCatalog();
+  }, [token]);
+
   // Fetch teams and members for visual assignees picker
   useEffect(() => {
     async function loadAssignments() {
@@ -116,11 +139,23 @@ export default function IntegrationsTab({ token }) {
   // Handle changes to provider dropdown
   const handleProviderChange = (prov) => {
     setSelectedProvider(prov);
-    const group = MODEL_GROUPS.find(g => g.provider === prov);
+    const group = modelCatalog.find(g => g.provider === prov);
     if (group && group.models.length > 0) {
       setSelectedModel(group.models[0].id);
     }
   };
+
+  // Compute filtered model groups based on user search input across provider names, model labels, and model IDs
+  const filteredCatalog = modelCatalog.map(group => {
+    if (!modelSearchQuery.trim()) return group;
+    const q = modelSearchQuery.toLowerCase().trim();
+    const matchingModels = group.models.filter(m => 
+      m.id.toLowerCase().includes(q) || 
+      (m.label || '').toLowerCase().includes(q) ||
+      group.provider.toLowerCase().includes(q)
+    );
+    return { ...group, models: matchingModels };
+  }).filter(group => group.models.length > 0);
 
   // Handle changes to integer N numKeys
   const handleNumKeysChange = (count) => {
@@ -259,22 +294,33 @@ export default function IntegrationsTab({ token }) {
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
-              {/* Model Selector grouped by provider */}
+              {/* Model Selector grouped by provider with real-time search */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  1. Select AI Model
+                <label className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center justify-between">
+                  <span>1. Select AI Model</span>
+                  <span className="text-[10px] text-muted-foreground font-normal lowercase">Live Catalog</span>
                 </label>
+                <div className="relative mb-1.5">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-3 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={modelSearchQuery}
+                    onChange={(e) => setModelSearchQuery(e.target.value)}
+                    placeholder="Search model (e.g. gpt-4o, claude, r1, kimi, bedrock)..."
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                  />
+                </div>
                 <select
                   value={selectedModel}
                   onChange={(e) => {
                     const mId = e.target.value;
                     setSelectedModel(mId);
-                    const group = MODEL_GROUPS.find(g => g.models.some(m => m.id === mId));
+                    const group = modelCatalog.find(g => g.models.some(m => m.id === mId));
                     if (group) setSelectedProvider(group.provider);
                   }}
                   className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary"
                 >
-                  {MODEL_GROUPS.map((group) => (
+                  {filteredCatalog.map((group) => (
                     <optgroup key={group.provider} label={group.provider}>
                       {group.models.map((m) => (
                         <option key={m.id} value={m.id}>

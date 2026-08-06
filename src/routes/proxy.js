@@ -5,6 +5,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
 import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
+import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 
 const router = express.Router();
 
@@ -1278,6 +1279,17 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
   } catch (err) {
     console.error('Error fetching member assignments:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/models/catalog - Returns live, cached AI model catalog grouped by provider
+router.get('/models/catalog', requireAuth, async (req, res) => {
+  try {
+    const catalog = await getCachedModelCatalog();
+    return res.json(catalog);
+  } catch (err) {
+    console.error('Error fetching model catalog:', err.message);
+    return res.status(500).json({ error: 'Failed to fetch model catalog.' });
   }
 });
 

@@ -69,6 +69,12 @@ const MODEL_GROUPS = [
       { id: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', label: 'Claude 4.5 Haiku (Bedrock Cross-Region)' },
       { id: 'anthropic.claude-haiku-4-5-20251001-v1:0', label: 'Claude 4.5 Haiku (Bedrock On-Demand)' }
     ]
+  },
+  {
+    provider: 'Modal.com',
+    models: [
+      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Modal Shared Endpoint)' }
+    ]
   }
 ];
 

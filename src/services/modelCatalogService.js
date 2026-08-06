@@ -38,6 +38,7 @@ export async function fetchLiveModelCatalog() {
     moonshot: [],
     zhipu: [],
     bedrock: [],
+    modal: [],
     openrouter: []
   };
 
@@ -214,6 +215,13 @@ export async function fetchLiveModelCatalog() {
     ];
   }
 
+  if (!rawCatalog.modal || rawCatalog.modal.length === 0) {
+    // Modal hosts custom user-deployed and managed "Shared Endpoints". Only active deployed endpoint is listed.
+    rawCatalog.modal = [
+      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Modal Shared Endpoint)' }
+    ];
+  }
+
   // Assemble into normalized provider groups
   const groupedCatalog = [
     { provider: 'OpenAI', models: rawCatalog.openai },
@@ -223,6 +231,7 @@ export async function fetchLiveModelCatalog() {
     { provider: 'Kimi (Moonshot)', models: rawCatalog.moonshot },
     { provider: 'GLM (Zhipu)', models: rawCatalog.zhipu },
     { provider: 'Amazon Bedrock', models: rawCatalog.bedrock },
+    { provider: 'Modal.com', models: rawCatalog.modal },
     { provider: 'OpenRouter', models: rawCatalog.openrouter }
   ];
 

@@ -501,9 +501,11 @@ export function extractLatestUserMessage(promptText) {
 export async function getFounderWasteSummary(orgId, timeframe = 'all') {
   try {
     let timeframeClause = '';
-    if (timeframe === '7d') {
+    if (timeframe === 'today' || timeframe === '1d') {
+      timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '1 day'";
+    } else if (timeframe === 'week' || timeframe === '7d') {
       timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '7 days'";
-    } else if (timeframe === '30d') {
+    } else if (timeframe === 'month' || timeframe === '30d') {
       timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '30 days'";
     }
 

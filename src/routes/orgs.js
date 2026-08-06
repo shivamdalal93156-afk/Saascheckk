@@ -2,10 +2,23 @@ import express from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
-import { getLatestWeeklyInsights } from '../services/weeklyDigestService.js';
+import { getLatestWeeklyInsights, generateDailyComparisonReport } from '../services/weeklyDigestService.js';
 import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
 
 const router = express.Router();
+
+// GET /api/organization/daily-digest - Fetch Daily Before/After Prompt-Comparison Digest
+router.get('/organization/daily-digest', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId;
+  const userId = req.query.scope === 'developer' ? req.user.userId : null;
+  try {
+    const report = await generateDailyComparisonReport(orgId, userId);
+    return res.json(report);
+  } catch (err) {
+    console.error('Error generating daily comparison digest:', err.message);
+    return res.status(500).json({ error: 'Failed to generate daily comparison digest.' });
+  }
+});
 
 // GET /api/organization/weekly-insights - Fetch latest schema-grounded AI insights digest
 router.get('/organization/weekly-insights', requireAuth, async (req, res) => {

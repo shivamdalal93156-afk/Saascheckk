@@ -1568,22 +1568,23 @@ router.post('/developer/stuck', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
 
   try {
-    // 1. Get developer key
+    // 1. Get all developer keys belonging to this user in this org
     const keyCheck = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 LIMIT 1`,
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2`,
       [userId, orgId]
     );
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'No developer key found for this user.' });
     }
-    const developerKeyId = keyCheck.rows[0].id;
+    const devKeyIds = keyCheck.rows.map(r => r.id);
+    const developerKeyId = devKeyIds[0];
 
     // 2. Check per-developer daily rate limit (max 5 / day)
     const devCountRes = await query(
       `SELECT COUNT(*)::integer as dev_count 
        FROM public.loop_resolutions 
-       WHERE developer_key_id = $1 AND trigger_type = 'manual' AND flagged_at >= CURRENT_DATE`,
-      [developerKeyId]
+       WHERE developer_key_id = ANY($1::uuid[]) AND trigger_type = 'manual' AND flagged_at >= CURRENT_DATE`,
+      [devKeyIds]
     );
     const devCount = devCountRes.rows[0].dev_count;
     if (devCount >= 5) {
@@ -1616,8 +1617,8 @@ router.post('/developer/stuck', requireAuth, async (req, res) => {
 
     if (!sessionId) {
       const lastSessionRes = await query(
-        `SELECT session_id, project_name FROM prompt_logs WHERE developer_key_id = $1 ORDER BY created_at DESC LIMIT 1`,
-        [developerKeyId]
+        `SELECT session_id, project_name FROM prompt_logs WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+        [devKeyIds, orgId]
       );
       if (lastSessionRes.rows.length === 0) {
         return res.status(400).json({ error: 'No active prompt session found for this developer.' });

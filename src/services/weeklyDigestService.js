@@ -558,3 +558,98 @@ export async function getLatestWeeklyInsights(orgId) {
     created_at: row.created_at
   };
 }
+
+/**
+ * Generates the Daily Before/After Prompt-Comparison Digest Report for Founders and Developers.
+ *
+ * @param {string} orgId - Organization UUID.
+ * @param {string|null} [userId=null] - If provided, scopes incidents to this developer only.
+ */
+export async function generateDailyComparisonReport(orgId, userId = null) {
+  let devKeyClause = '';
+  const params = [orgId];
+
+  if (userId) {
+    const keyRes = await query(`SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2`, [userId, orgId]);
+    const devKeyIds = keyRes.rows.map(r => r.id);
+    if (devKeyIds.length === 0) {
+      return { report_type: 'daily_comparison', date: new Date().toISOString().split('T')[0], incidents: [], total_daily_waste_usd: 0 };
+    }
+    params.push(devKeyIds);
+    devKeyClause = ` AND wl.developer_key_id = ANY($2::uuid[])`;
+  }
+
+  const incidentsRes = await query(
+    `SELECT 
+       wl.session_id, wl.project_name, wl.loop_waste_usd, wl.discarded_output_usd, 
+       wl.missed_cache_savings_usd, wl.unused_file_bloat_usd, wl.last_computed_at,
+       (COALESCE(wl.loop_waste_usd,0) + COALESCE(wl.discarded_output_usd,0) + COALESCE(wl.missed_cache_savings_usd,0)) as total_incident_waste_usd,
+       lr.resolved_prompt as breakout_prompt, lr.failed_reason,
+       dk.key_label as developer_name
+     FROM public.waste_ledger wl
+     LEFT JOIN public.loop_resolutions lr ON wl.session_id = lr.session_id
+     LEFT JOIN public.developer_keys dk ON wl.developer_key_id = dk.id
+     WHERE wl.org_id = $1 ${devKeyClause}
+       AND (COALESCE(wl.loop_waste_usd,0) + COALESCE(wl.discarded_output_usd,0) + COALESCE(wl.missed_cache_savings_usd,0)) > 0
+     ORDER BY wl.last_computed_at DESC
+     LIMIT 10`,
+    params
+  );
+
+  const incidents = [];
+  let totalDailyWaste = 0;
+
+  for (const row of incidentsRes.rows) {
+    const wasteCost = parseFloat(row.total_incident_waste_usd || 0);
+    totalDailyWaste += wasteCost;
+
+    // Fetch sequence of prompts for this session
+    const logsRes = await query(
+      `SELECT prompt_text, created_at FROM public.prompt_logs 
+       WHERE org_id = $1 AND session_id = $2 
+       ORDER BY created_at ASC`,
+      [orgId, row.session_id]
+    );
+
+    const promptsSequence = logsRes.rows.map(l => redactSecrets(extractLatestUserMessage(l.prompt_text)));
+    const whatYouDidText = promptsSequence.length > 0
+      ? promptsSequence.join('\n ➔ ')
+      : 'Session prompts sequence';
+
+    // Construct "What you should have done instead"
+    let wasteType = 'Prompt Iteration Waste';
+    if (parseFloat(row.loop_waste_usd || 0) > 0) wasteType = 'Loop Repeat Waste';
+    else if (parseFloat(row.discarded_output_usd || 0) > 0) wasteType = 'Discarded Output Waste';
+    else if (parseFloat(row.missed_cache_savings_usd || 0) > 0) wasteType = 'Missed Cache Opportunity';
+
+    let whatShouldHaveDone = row.breakout_prompt;
+    if (!whatShouldHaveDone) {
+      if (promptsSequence.length > 1) {
+        whatShouldHaveDone = `Consolidated Prompt: "${promptsSequence[0]} Include complete error context, required dependencies, and write production-ready code in one step."`;
+      } else if (promptsSequence.length === 1) {
+        whatShouldHaveDone = `Optimized Prompt: "${promptsSequence[0]} [Provide explicit constraints and target outputs up-front to prevent discard/retry loops]."`;
+      } else {
+        whatShouldHaveDone = 'Use a single consolidated prompt with explicit constraints instead of multi-step trial and error.';
+      }
+    }
+
+    incidents.push({
+      session_id: row.session_id,
+      developer_name: row.developer_name || 'Developer Key',
+      project_name: row.project_name || 'default-project',
+      waste_type: wasteType,
+      waste_cost_usd: Number(wasteCost.toFixed(4)),
+      what_you_did: whatYouDidText,
+      what_you_should_have_done: whatShouldHaveDone,
+      timestamp: row.last_computed_at
+    });
+  }
+
+  return {
+    report_type: 'daily_comparison',
+    date: new Date().toISOString().split('T')[0],
+    total_daily_waste_usd: Number(totalDailyWaste.toFixed(4)),
+    recipient_scope: userId ? 'developer_only' : 'founder_aggregate',
+    incidents
+  };
+}

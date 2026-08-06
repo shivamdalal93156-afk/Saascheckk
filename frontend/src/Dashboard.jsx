@@ -19,7 +19,8 @@ import {
   FileText,
   Info,
   BookOpen,
-  Download
+  Download,
+  Clock
 } from 'lucide-react';
 import { cachedFetch, invalidateClientCache } from './utils/cache.js';
 
@@ -34,6 +35,7 @@ export default function Dashboard({ token, refreshKey }) {
   const [wasteSummary, setWasteSummary] = useState(null);
   const [weeklyInsights, setWeeklyInsights] = useState(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [timeframe, setTimeframe] = useState('week'); // Default view: "This Week" (sweet spot)
   const [error, setError] = useState(null);
   const [hoveredCard, setHoveredCard] = useState(null);
 
@@ -60,7 +62,7 @@ export default function Dashboard({ token, refreshKey }) {
         const [rollupData, teamsData, wasteData, insightsData] = await Promise.all([
           cachedFetch('/api/dashboard/rollup', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setRollup(data); }),
           cachedFetch('/api/teams/spend-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
-          cachedFetch('/api/organization/waste-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
+          cachedFetch(`/api/organization/waste-summary?timeframe=${timeframe}`, token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
           cachedFetch('/api/organization/weekly-insights', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })
         ]);
 
@@ -81,26 +83,30 @@ export default function Dashboard({ token, refreshKey }) {
     return () => {
       cancelled = true;
     };
-  }, [token, refreshKey]);
+  }, [token, refreshKey, timeframe]);
 
-  // PDF Generation Handler
-  const handleDownloadPDF = () => {
-    if (!weeklyInsights) return;
+  // PDF Generation Handler: Daily Before/After Prompt-Comparison Report
+  const handleDownloadPDF = async () => {
     try {
+      const res = await fetch('/api/organization/daily-digest', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const report = await res.json();
+      const incidents = report.incidents || [];
+
       const doc = new jsPDF();
-      const orgName = 'SaaSCheck Workspace';
-      const weekDate = weeklyInsights.week_start_date ? `Week of ${weeklyInsights.week_start_date}` : 'Latest Digest';
-      
+      const dateStr = report.date || new Date().toISOString().split('T')[0];
+
       // Document Header
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(18);
-      doc.setTextColor(20, 184, 166); // Emerald / Teal color
-      doc.text('SaaSCheck — AI Cost Insights & Digest', 14, 20);
+      doc.setTextColor(20, 184, 166); // Emerald / Teal
+      doc.text('SaaSCheck — Daily Prompt-Comparison Report', 14, 20);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(10);
       doc.setTextColor(100, 100, 100);
-      doc.text(`${orgName} | ${weekDate} | Total Analyzed Waste: $${Number(weeklyInsights.total_waste_analyzed_usd || 0).toFixed(4)}`, 14, 27);
+      doc.text(`Date: ${dateStr} | Total Daily Waste: $${Number(report.total_daily_waste_usd || 0).toFixed(4)} | Scope: ${report.recipient_scope || 'founder_aggregate'}`, 14, 27);
 
       doc.setLineWidth(0.5);
       doc.setDrawColor(220, 220, 220);
@@ -108,80 +114,67 @@ export default function Dashboard({ token, refreshKey }) {
 
       let yPos = 38;
 
-      // Executive Summary Narrative Box
-      if (weeklyInsights.narrative_summary) {
-        doc.setFillColor(240, 253, 244); // Light emerald background
-        doc.setDrawColor(187, 247, 208);
-        doc.roundedRect(14, yPos, 182, 28, 2, 2, 'FD');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
-        doc.setTextColor(5, 150, 105);
-        doc.text('EXECUTIVE NARRATIVE SUMMARY', 18, yPos + 7);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        doc.setTextColor(30, 41, 59);
-
-        const splitNarrative = doc.splitTextToSize(weeklyInsights.narrative_summary, 174);
-        doc.text(splitNarrative, 18, yPos + 14);
-
-        yPos += 35;
-      }
-
-      // Grounded Claims Section
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12);
-      doc.setTextColor(15, 23, 42);
-      doc.text('Grounded AI Waste Claims & Telemetry', 14, yPos);
-      yPos += 8;
-
-      const claims = Array.isArray(weeklyInsights.grounded_claims_json)
-        ? weeklyInsights.grounded_claims_json
-        : (weeklyInsights.grounded_claims_json?.claims || []);
-
-      if (claims.length === 0) {
+      if (incidents.length === 0) {
         doc.setFont('helvetica', 'italic');
         doc.setFontSize(10);
         doc.setTextColor(100, 100, 100);
-        doc.text('No AI waste patterns flagged for this period. All interactions met efficiency thresholds.', 14, yPos);
+        doc.text('No prompt waste incidents flagged for today. All developer prompt sessions operating efficiently!', 14, yPos);
       } else {
-        claims.forEach((claim, idx) => {
-          if (yPos > 260) {
+        incidents.forEach((inc, idx) => {
+          if (yPos > 230) {
             doc.addPage();
             yPos = 20;
           }
 
+          // Incident Header Box
           doc.setFillColor(248, 250, 252);
           doc.setDrawColor(226, 232, 240);
-          doc.roundedRect(14, yPos, 182, 22, 2, 2, 'FD');
-
-          const category = (claim.category_enum || 'WASTE_CLAIM').toUpperCase();
-          const ratio = Math.round((claim.grounding_ratio || 1) * 100);
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          doc.setTextColor(13, 148, 136);
-          doc.text(`[${category}]`, 18, yPos + 6);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setTextColor(5, 150, 105);
-          doc.text(`✓ ${ratio}% Verbatim Grounded`, 140, yPos + 6);
+          doc.roundedRect(14, yPos, 182, 45, 2, 2, 'FD');
 
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(9);
-          doc.setTextColor(30, 41, 59);
-          const claimText = claim.claim || '';
-          const truncatedClaim = claimText.length > 110 ? claimText.slice(0, 107) + '...' : claimText;
-          doc.text(truncatedClaim, 18, yPos + 12);
+          doc.setTextColor(225, 29, 72); // Rose/Red
+          doc.text(`INCIDENT #${idx + 1}: ${inc.waste_type.toUpperCase()} ($${inc.waste_cost_usd})`, 18, yPos + 7);
 
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(8);
           doc.setTextColor(100, 116, 139);
-          const cited = Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : (claim.evidence_row_ids || 'N/A');
-          doc.text(`Cited Session ID(s): ${cited}`, 18, yPos + 17);
+          doc.text(`Developer: ${inc.developer_name} | Project: ${inc.project_name} | Session: ${inc.session_id.slice(0, 12)}...`, 18, yPos + 12);
 
-          yPos += 26;
+          // 2-Column Comparison Layout
+          // Column 1: What you did (Left)
+          doc.setFillColor(254, 242, 242); // Soft red
+          doc.setDrawColor(254, 202, 202);
+          doc.roundedRect(18, yPos + 16, 86, 24, 1, 1, 'FD');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(185, 28, 28);
+          doc.text('WHAT YOU DID (Wasted Sequence)', 22, yPos + 21);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.5);
+          doc.setTextColor(51, 65, 85);
+          const whatDidText = doc.splitTextToSize(inc.what_you_did, 78);
+          doc.text(whatDidText.slice(0, 3), 22, yPos + 26);
+
+          // Column 2: What you should have done instead (Right)
+          doc.setFillColor(240, 253, 244); // Soft green
+          doc.setDrawColor(187, 247, 208);
+          doc.roundedRect(106, yPos + 16, 86, 24, 1, 1, 'FD');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(21, 128, 61);
+          doc.text('SHOULD HAVE DONE INSTEAD (Optimized)', 110, yPos + 21);
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.5);
+          doc.setTextColor(51, 65, 85);
+          const shouldDoneText = doc.splitTextToSize(inc.what_you_should_have_done, 78);
+          doc.text(shouldDoneText.slice(0, 3), 110, yPos + 26);
+
+          yPos += 50;
         });
       }
 
@@ -189,9 +182,9 @@ export default function Dashboard({ token, refreshKey }) {
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(8);
       doc.setTextColor(148, 163, 184);
-      doc.text('Generated by SaaSCheck AI Waste Engine — Confidential', 14, 285);
+      doc.text('Generated by SaaSCheck Daily Prompt Comparison Engine — Confidential', 14, 285);
 
-      doc.save(`SaaSCheck_AI_Digest_${weeklyInsights.week_start_date || 'latest'}.pdf`);
+      doc.save(`SaaSCheck_Daily_Prompt_Comparison_${dateStr}.pdf`);
     } catch (err) {
       console.error('Failed to generate PDF:', err);
       alert('Failed to generate PDF digest. Please try again.');
@@ -312,6 +305,35 @@ export default function Dashboard({ token, refreshKey }) {
           </div>
         </div>
 
+      </div>
+
+      {/* Timeframe Filter Toggle (Cumulative Ledger Audit Trail preserved) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border rounded-xl p-4 shadow-sm">
+        <div className="flex items-center gap-2">
+          <Clock className="w-4 h-4 text-primary" />
+          <span className="text-xs font-bold text-foreground uppercase tracking-wider">Audit Timeframe</span>
+          <span className="text-[11px] text-muted-foreground hidden sm:inline">(Cumulative ledger audit trail preserved)</span>
+        </div>
+        <div className="inline-flex p-1 bg-secondary/80 border border-border rounded-lg gap-1">
+          {[
+            { key: 'today', label: 'Today' },
+            { key: 'week', label: 'This Week' },
+            { key: 'month', label: 'This Month' },
+            { key: 'all', label: 'All Time' }
+          ].map(t => (
+            <button
+              key={t.key}
+              onClick={() => setTimeframe(t.key)}
+              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                timeframe === t.key
+                  ? 'bg-primary text-primary-foreground shadow-sm font-bold'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* SECONDARY ROW: Founder-Facing 3 Waste Buckets (Build Spec §6 Redesign) */}

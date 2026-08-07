@@ -80,6 +80,46 @@ export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens 
   return Number(cost.toFixed(8));
 }
 
+/**
+ * Detects if a request enables extended reasoning/thinking mode on a non-complex prompt.
+ * Pre-forward WARNING ONLY — Never blocks, never modifies request payload.
+ */
+export function detectThinkingModeOverhead(reqBody, promptText) {
+  if (!reqBody) return { isOverhead: false, reason: '' };
+
+  const modelLower = (reqBody.model || '').toLowerCase();
+  const reasoningEffort = reqBody.reasoning_effort || reqBody.reasoningEffort;
+  const thinkingParam = reqBody.thinking || reqBody.thinking_config || reqBody.thinkingConfig;
+  const isReasoningParamEnabled =
+    (thinkingParam && (thinkingParam.type === 'enabled' || thinkingParam.thinking_budget > 0 || thinkingParam === true)) ||
+    (reasoningEffort && typeof reasoningEffort === 'string') ||
+    reqBody.reasoning === true ||
+    reqBody.thinking_budget > 0 ||
+    modelLower.includes('reasoner') ||
+    modelLower.includes('r1') ||
+    modelLower.includes('k3') ||
+    modelLower.startsWith('o1') ||
+    modelLower.startsWith('o3');
+
+  if (!isReasoningParamEnabled) {
+    return { isOverhead: false, reason: '' };
+  }
+
+  const text = (promptText || '').trim();
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  const hasCode = text.includes('```') || /function|const |class |import |def |return /i.test(text);
+  const hasErrorTrace = /Error:|Exception|traceback|at line|npm ERR!/i.test(text);
+
+  if (wordCount < 50 && !hasCode && !hasErrorTrace) {
+    return {
+      isOverhead: true,
+      reason: `Reasoning mode enabled on short non-technical prompt (${wordCount} words). Flagged for review.`
+    };
+  }
+
+  return { isOverhead: false, reason: '' };
+}
+
 // POST /api/proxy-routes - Provision a new proxy route (Admin Only)
 router.post('/proxy-routes', requireAuth, requireAdmin, async (req, res) => {
   const { label, upstream_base_url, upstream_api_key, compatibility_mode } = req.body;
@@ -2035,44 +2075,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
        WHERE dk.api_key = $1`,
       [virtualKey]
     );
-
-/**
- * Detects if a request enables extended reasoning/thinking mode on a non-complex prompt.
- * Pre-forward WARNING ONLY — Never blocks, never modifies request payload.
- */
-function detectThinkingModeOverhead(reqBody, promptText) {
-  if (!reqBody) return { isOverhead: false, reason: '' };
-
-  const modelLower = (reqBody.model || '').toLowerCase();
-  const reasoningEffort = reqBody.reasoning_effort || reqBody.reasoningEffort;
-  const thinkingParam = reqBody.thinking;
-  const isReasoningParamEnabled =
-    (thinkingParam && (thinkingParam.type === 'enabled' || thinkingParam === true)) ||
-    (reasoningEffort && typeof reasoningEffort === 'string') ||
-    reqBody.reasoning === true ||
-    modelLower.includes('reasoner') ||
-    modelLower.startsWith('o1') ||
-    modelLower.startsWith('o3');
-
-  if (!isReasoningParamEnabled) {
-    return { isOverhead: false, reason: '' };
-  }
-
-  const text = (promptText || '').trim();
-  const wordCount = text.split(/\s+/).filter(Boolean).length;
-  const hasCode = text.includes('```') || /function|const |class |import |def |return /i.test(text);
-  const hasErrorTrace = /Error:|Exception|traceback|at line|npm ERR!/i.test(text);
-
-  if (wordCount < 50 && !hasCode && !hasErrorTrace) {
-    return {
-      isOverhead: true,
-      reason: `Reasoning mode enabled on short non-technical prompt (${wordCount} words). Flagged for review.`
-    };
-  }
-
-  return { isOverhead: false, reason: '' };
-}
-
     if (devKeyRes.rows.length === 0) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
     }
@@ -2276,6 +2278,12 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     const model = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
     const attachedFilesMeta = extractFileReferences(req.body);
+
+    // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
+    const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
+    if (thinkingCheck.isOverhead) {
+      console.warn(`[Reasoning-Mode Overhead Warning] Session ${sessionId}: ${thinkingCheck.reason}`);
+    }
 
     const trailingPath = req.params[0] || '';
     const base = upstreamBaseUrl.endsWith('/') ? upstreamBaseUrl : upstreamBaseUrl + '/';

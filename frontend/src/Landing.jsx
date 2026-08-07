@@ -19,20 +19,7 @@ export default function Landing({ onEnterDashboard }) {
   ];
   const duplicatedTicker = [...tickerItems, ...tickerItems, ...tickerItems, ...tickerItems];
 
-  // Company logos for trusted section
-  const companyLogos = [
-    { name: 'Airbnb', className: 'logo-airbnb' },
-    { name: 'Shopify', className: 'logo-shopify' },
-    { name: 'Notion', className: 'logo-notion' },
-    { name: 'Linear', className: 'logo-linear' },
-    { name: 'Webflow', className: 'logo-webflow' },
-    { name: 'Figma', className: 'logo-figma' },
-    { name: 'Slack', className: 'logo-slack' },
-    { name: 'Stripe', className: 'logo-stripe' },
-    { name: 'Vercel', className: 'logo-vercel' },
-    { name: 'Framer', className: 'logo-framer' }
-  ];
-  const duplicatedLogos = [...companyLogos, ...companyLogos, ...companyLogos];
+
 
   return (
     <div className="landing-wrapper">
@@ -174,24 +161,7 @@ export default function Landing({ onEnterDashboard }) {
         <div className="landing-progressive-blur" />
       </section>
 
-      {/* Trusted By Section */}
-      <section className="landing-trusted">
-        <div className="landing-trusted-container">
-          <div className="landing-trusted-label">
-            Partnered with top-tier companies globally
-          </div>
-          
-          <div className="landing-trusted-marquee">
-            <div className="landing-trusted-track">
-              {duplicatedLogos.map((logo, idx) => (
-                <span key={idx} className={`logo-item ${logo.className}`}>
-                  {logo.name}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
+
 
       {/* FOOTER */}
       <footer className="landing-footer">

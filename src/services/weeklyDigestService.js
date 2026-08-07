@@ -561,40 +561,41 @@ export async function getLatestWeeklyInsights(orgId) {
 
 /**
  * Classifies task type from session prompt text and recommends a specific named skill file.
- * Suggestive, non-judgmental wording to guide developers on reusable skill files.
+ * Priority order (highest to lowest): Debugging > Database Schema > API Integration > Data Analysis > PDF/Document > Frontend UI > Generic.
+ * First match wins.
  */
 export function classifyTaskAndRecommendSkill(fullText, turnCount) {
   const text = (fullText || '').toLowerCase();
   const tLabel = `${turnCount} turn${turnCount === 1 ? '' : 's'}`;
 
-  // 1. PDF / Document / Report Generation
-  if (/(pdf|doc|docx|pptx|excel|report|export pdf|jspdf|html2canvas|generate pdf)/i.test(text)) {
-    return `This session took ${tLabel} to resolve. This looks like recurring document generation — using a pdf-document-formatting skill for your report structure and styling rules typically reduces back-and-forth iterations. Consider adding one if this pattern repeats.`;
+  // 1. Debugging & Troubleshooting (Highest Priority — active bug context dominates)
+  if (/\b(error|exception|traceback|stacktrace|bug|fix|failed|typeerror|referenceerror|crash|uncaught)\b/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like a debugging workflow — attaching a debug-investigation skill (log extraction patterns, step-by-step diagnostic workflow) typically resolves issues in fewer turns. Consider adding one if this pattern repeats.`;
   }
 
-  // 2. Frontend / UI Design
-  if (/(component|css|jsx|tsx|react|ui|tailwind|flexbox|button|layout|styling|design|dark mode|glassmorphism)/i.test(text)) {
-    return `This session took ${tLabel} to resolve. This looks like frontend design work — using a frontend-design skill (design tokens, styling conventions, component patterns) typically produces more consistent output on the first pass. Consider adding one if this pattern repeats.`;
-  }
-
-  // 3. Data Analysis / Data Processing
-  if (/(pandas|dataframe|chart|recharts|data processing|dataset|csv|json parse|transform data|aggregate)/i.test(text)) {
-    return `This session took ${tLabel} to resolve. This looks like data analysis work — attaching a data-analysis-rules skill with expected schemas and transformations typically speeds up resolution. Consider adding one if this pattern repeats.`;
-  }
-
-  // 4. API Integration / Backend Endpoints
-  if (/(api|endpoint|express|route|controller|axios|fetch|rest|webhook|payload|http status)/i.test(text)) {
-    return `This session took ${tLabel} to resolve. This looks like API integration work — attaching an api-contract-spec skill defining your routes and payload contracts typically prevents multi-turn retries. Consider adding one if this pattern repeats.`;
-  }
-
-  // 5. Database Schema & Queries
-  if (/(sql|postgres|postgresql|mongodb|schema|migration|table|foreign key|index|orm|query|prisma|knex)/i.test(text)) {
+  // 2. Database Schema & Queries
+  if (/\b(sql|postgres|postgresql|mongodb|schema|migration|foreign key|orm|prisma|knex|db index|create index|add index|sql index|db table|database table|create table|alter table)\b/i.test(text)) {
     return `This session took ${tLabel} to resolve. This looks like database schema work — using a db-schema-migrations skill with your table conventions and constraints typically leads to immediate resolution. Consider adding one if this pattern repeats.`;
   }
 
-  // 6. Debugging & Troubleshooting
-  if (/(error|exception|traceback|stacktrace|bug|fix|failed|typeerror|referenceerror|crash|uncaught)/i.test(text)) {
-    return `This session took ${tLabel} to resolve. This looks like a debugging workflow — attaching a debug-investigation skill (log extraction patterns, step-by-step diagnostic workflow) typically resolves issues in fewer turns. Consider adding one if this pattern repeats.`;
+  // 3. API Integration / Backend Endpoints
+  if (/\b(api|endpoint|express|route|controller|axios|fetch|rest|webhook|payload|http status)\b/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like API integration work — attaching an api-contract-spec skill defining your routes and payload contracts typically prevents multi-turn retries. Consider adding one if this pattern repeats.`;
+  }
+
+  // 4. Data Analysis / Data Processing
+  if (/\b(pandas|dataframe|chart|recharts|data processing|dataset|csv|json parse|transform data|aggregate)\b/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like data analysis work — attaching a data-analysis-rules skill with expected schemas and transformations typically speeds up resolution. Consider adding one if this pattern repeats.`;
+  }
+
+  // 5. PDF / Document / Report Generation
+  if (/\b(pdf|doc|docx|pptx|excel|report|export pdf|jspdf|html2canvas|generate pdf)\b/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like recurring document generation — using a pdf-document-formatting skill for your report structure and styling rules typically reduces back-and-forth iterations. Consider adding one if this pattern repeats.`;
+  }
+
+  // 6. Frontend / UI Design (Lowest priority — UI keywords commonly appear as incidental context)
+  if (/\b(component|css|jsx|tsx|react|ui|tailwind|flexbox|button|layout|styling|design|dark mode|glassmorphism)\b/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like frontend design work — using a frontend-design skill (design tokens, styling conventions, component patterns) typically produces more consistent output on the first pass. Consider adding one if this pattern repeats.`;
   }
 
   // 7. Generic / Unclassified Fallback

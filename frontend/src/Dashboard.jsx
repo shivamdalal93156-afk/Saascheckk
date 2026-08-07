@@ -126,10 +126,15 @@ export default function Dashboard({ token, refreshKey }) {
             yPos = 20;
           }
 
+          let cardHeight = 45;
+          if (inc.coaching_note) {
+            cardHeight = 56;
+          }
+
           // Incident Header Box
           doc.setFillColor(248, 250, 252);
           doc.setDrawColor(226, 232, 240);
-          doc.roundedRect(14, yPos, 182, 45, 2, 2, 'FD');
+          doc.roundedRect(14, yPos, 182, cardHeight, 2, 2, 'FD');
 
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(9);
@@ -174,7 +179,25 @@ export default function Dashboard({ token, refreshKey }) {
           const shouldDoneText = doc.splitTextToSize(inc.what_you_should_have_done, 78);
           doc.text(shouldDoneText.slice(0, 3), 110, yPos + 26);
 
-          yPos += 50;
+          // Optional Coaching Note
+          if (inc.coaching_note) {
+            doc.setFillColor(240, 249, 255); // Soft blue
+            doc.setDrawColor(186, 230, 253);
+            doc.roundedRect(18, yPos + 42, 174, 11, 1, 1, 'FD');
+
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.setTextColor(3, 105, 161);
+            doc.text('Skill Coaching Note:', 22, yPos + 48);
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7);
+            doc.setTextColor(30, 58, 138);
+            const coachingText = doc.splitTextToSize(inc.coaching_note, 135);
+            doc.text(coachingText[0], 55, yPos + 48);
+          }
+
+          yPos += cardHeight + 6;
         });
       }
 
@@ -407,6 +430,17 @@ export default function Dashboard({ token, refreshKey }) {
                   <span className="font-mono font-bold text-foreground">
                     {formatUsd(wasteSummary?.waste_breakdown?.discarded_output_usd || 0)}
                   </span>
+                </div>
+                <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Cpu className="w-3 h-3 text-indigo-600" /> Reasoning-Mode Overhead
+                  </span>
+                  <span className="font-mono font-bold text-foreground">
+                    {formatUsd(wasteSummary?.reasoning_mode_overhead_usd || 0)}
+                  </span>
+                </div>
+                <div className="text-[10px] text-muted-foreground italic px-1 pt-0.5">
+                  Cost delta on extended thinking mode on simple prompts. Flagged for review, not a verdict.
                 </div>
                 <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
                   <span className="text-muted-foreground flex items-center gap-1.5">

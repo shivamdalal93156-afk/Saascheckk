@@ -633,6 +633,24 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
       }
     }
 
+    // Feature 2: Skill-File Coaching Tag (Attach suggestion note for unassisted high-turn or discarded-output sessions)
+    const turnCount = logsRes.rows.length;
+    const isHighTurn = turnCount >= 4;
+    const isDiscardedOutput = parseFloat(row.discarded_output_usd || 0) > 0;
+    const hasAttachedSkill = promptsSequence.some(p => /skill|rules|AGENTS\.md|SKILL\.md|\.agents/i.test(p));
+
+    let coachingNote = null;
+    if ((isHighTurn || isDiscardedOutput) && !hasAttachedSkill) {
+      const fullText = promptsSequence.join(' ').toLowerCase();
+      let taskType = 'software development';
+      if (/component|css|jsx|react|ui|tailwind/i.test(fullText)) taskType = 'React / UI development';
+      else if (/api|express|route|endpoint|node/i.test(fullText)) taskType = 'Backend API route';
+      else if (/sql|select|table|postgres|database/i.test(fullText)) taskType = 'Database query';
+      else if (/python|script|pandas|csv/i.test(fullText)) taskType = 'Python script';
+
+      coachingNote = `This session took ${turnCount} turn${turnCount === 1 ? '' : 's'} to resolve — sessions with an attached skill or rules file typically resolve faster. Consider adding a skill file for ${taskType} if this pattern repeats.`;
+    }
+
     incidents.push({
       session_id: row.session_id,
       developer_name: row.developer_name || 'Developer Key',
@@ -641,6 +659,7 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
       waste_cost_usd: Number(wasteCost.toFixed(4)),
       what_you_did: whatYouDidText,
       what_you_should_have_done: whatShouldHaveDone,
+      coaching_note: coachingNote,
       timestamp: row.last_computed_at
     });
   }

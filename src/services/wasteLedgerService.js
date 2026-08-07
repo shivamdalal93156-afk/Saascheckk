@@ -355,6 +355,28 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
     const sessionTerminationFlagged = hasUnresolvedLoop && isInactiveFor30Min;
 
+    // 7. SIGNAL 6: Reasoning / Thinking Mode Overhead (Detection & Warning only)
+    let thinkingModeOverheadTokens = 0;
+    let thinkingModeOverheadUsd = 0.0;
+    let hasThinkingModeWarning = false;
+
+    for (const log of logs) {
+      const promptUserMsg = extractLatestUserMessage(log.prompt_text || '');
+      const wordCount = promptUserMsg.split(/\s+/).filter(Boolean).length;
+      const hasCode = promptUserMsg.includes('```') || /function|const |class |import |def |return /i.test(promptUserMsg);
+      const hasErrorTrace = /Error:|Exception|traceback|at line|npm ERR!/i.test(promptUserMsg);
+
+      if (wordCount < 50 && !hasCode && !hasErrorTrace) {
+        const outTokens = parseInt(log.output_tokens || 0, 10);
+        const rates = getModelRates(log.model, log.provider);
+        if (outTokens > 0) {
+          thinkingModeOverheadTokens += outTokens;
+          thinkingModeOverheadUsd += outTokens * rates.outputRate;
+          hasThinkingModeWarning = true;
+        }
+      }
+    }
+
     // 2. Upsert into waste_ledger (Overwrite existing values)
     const upsertRes = await query(
       `INSERT INTO public.waste_ledger (
@@ -365,8 +387,9 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         unused_file_bloat_tokens, unused_file_bloat_usd,
         structural_overhead_tokens, structural_overhead_usd,
         potential_optimization_tokens, potential_optimization_usd,
-        session_termination_flagged
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        session_termination_flagged,
+        thinking_mode_overhead_tokens, thinking_mode_overhead_usd, has_thinking_mode_warning
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
       ON CONFLICT (org_id, session_id) DO UPDATE SET
         developer_key_id = EXCLUDED.developer_key_id,
         project_name = EXCLUDED.project_name,
@@ -383,6 +406,9 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         potential_optimization_tokens = EXCLUDED.potential_optimization_tokens,
         potential_optimization_usd = EXCLUDED.potential_optimization_usd,
         session_termination_flagged = EXCLUDED.session_termination_flagged,
+        thinking_mode_overhead_tokens = EXCLUDED.thinking_mode_overhead_tokens,
+        thinking_mode_overhead_usd = EXCLUDED.thinking_mode_overhead_usd,
+        has_thinking_mode_warning = EXCLUDED.has_thinking_mode_warning,
         last_computed_at = NOW()
       RETURNING *`,
       [
@@ -393,7 +419,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         unusedFileBloatTokens, unusedFileBloatUsd,
         structuralOverheadTokens, structuralOverheadUsd,
         potentialOptimizationTokens, potentialOptimizationUsd,
-        sessionTerminationFlagged
+        sessionTerminationFlagged,
+        thinkingModeOverheadTokens, Number(thinkingModeOverheadUsd.toFixed(6)), hasThinkingModeWarning
       ]
     );
 
@@ -522,7 +549,9 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
         COALESCE(SUM(structural_overhead_usd), 0.0) as structural_overhead_usd,
         COALESCE(SUM(structural_overhead_tokens), 0) as structural_overhead_tokens,
         COALESCE(SUM(potential_optimization_usd), 0.0) as potential_optimization_usd,
-        COALESCE(SUM(potential_optimization_tokens), 0) as potential_optimization_tokens
+        COALESCE(SUM(potential_optimization_tokens), 0) as potential_optimization_tokens,
+        COALESCE(SUM(thinking_mode_overhead_usd), 0.0) as thinking_mode_overhead_usd,
+        COALESCE(SUM(thinking_mode_overhead_tokens), 0) as thinking_mode_overhead_tokens
        FROM public.waste_ledger
        WHERE org_id = $1 ${timeframeClause}`,
       [orgId]
@@ -537,16 +566,21 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
     const wasteDetectedUsd = Number((loopWasteUsd + missedCacheUsd + discardedOutputUsd + unusedFileUsd).toFixed(4));
     const structuralOverheadUsd = Number(parseFloat(r.structural_overhead_usd || 0).toFixed(4));
     const potentialOptimizationUsd = Number(parseFloat(r.potential_optimization_usd || 0).toFixed(4));
+    const reasoningModeOverheadUsd = Number(parseFloat(r.thinking_mode_overhead_usd || 0).toFixed(4));
+    const reasoningModeOverheadTokens = parseInt(r.thinking_mode_overhead_tokens || 0, 10);
 
     return {
       waste_detected_usd: wasteDetectedUsd,
       structural_overhead_usd: structuralOverheadUsd,
       potential_optimization_usd: potentialOptimizationUsd,
+      reasoning_mode_overhead_usd: reasoningModeOverheadUsd,
+      reasoning_mode_overhead_tokens: reasoningModeOverheadTokens,
       waste_breakdown: {
         loop_waste_usd: loopWasteUsd,
         missed_cache_savings_usd: missedCacheUsd,
         discarded_output_usd: discardedOutputUsd,
-        unused_file_bloat_usd: unusedFileUsd
+        unused_file_bloat_usd: unusedFileUsd,
+        reasoning_mode_overhead_usd: reasoningModeOverheadUsd
       },
       tokens_summary: {
         loop_waste_tokens: parseInt(r.loop_waste_tokens || 0, 10),
@@ -554,7 +588,8 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
         discarded_output_tokens: parseInt(r.discarded_output_tokens || 0, 10),
         unused_file_bloat_tokens: parseInt(r.unused_file_bloat_tokens || 0, 10),
         structural_overhead_tokens: parseInt(r.structural_overhead_tokens || 0, 10),
-        potential_optimization_tokens: parseInt(r.potential_optimization_tokens || 0, 10)
+        potential_optimization_tokens: parseInt(r.potential_optimization_tokens || 0, 10),
+        reasoning_mode_overhead_tokens: reasoningModeOverheadTokens
       }
     };
   } catch (err) {

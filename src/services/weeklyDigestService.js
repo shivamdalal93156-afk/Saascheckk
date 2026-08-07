@@ -560,6 +560,48 @@ export async function getLatestWeeklyInsights(orgId) {
 }
 
 /**
+ * Classifies task type from session prompt text and recommends a specific named skill file.
+ * Suggestive, non-judgmental wording to guide developers on reusable skill files.
+ */
+export function classifyTaskAndRecommendSkill(fullText, turnCount) {
+  const text = (fullText || '').toLowerCase();
+  const tLabel = `${turnCount} turn${turnCount === 1 ? '' : 's'}`;
+
+  // 1. PDF / Document / Report Generation
+  if (/(pdf|doc|docx|pptx|excel|report|export pdf|jspdf|html2canvas|generate pdf)/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like recurring document generation — using a pdf-document-formatting skill for your report structure and styling rules typically reduces back-and-forth iterations. Consider adding one if this pattern repeats.`;
+  }
+
+  // 2. Frontend / UI Design
+  if (/(component|css|jsx|tsx|react|ui|tailwind|flexbox|button|layout|styling|design|dark mode|glassmorphism)/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like frontend design work — using a frontend-design skill (design tokens, styling conventions, component patterns) typically produces more consistent output on the first pass. Consider adding one if this pattern repeats.`;
+  }
+
+  // 3. Data Analysis / Data Processing
+  if (/(pandas|dataframe|chart|recharts|data processing|dataset|csv|json parse|transform data|aggregate)/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like data analysis work — attaching a data-analysis-rules skill with expected schemas and transformations typically speeds up resolution. Consider adding one if this pattern repeats.`;
+  }
+
+  // 4. API Integration / Backend Endpoints
+  if (/(api|endpoint|express|route|controller|axios|fetch|rest|webhook|payload|http status)/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like API integration work — attaching an api-contract-spec skill defining your routes and payload contracts typically prevents multi-turn retries. Consider adding one if this pattern repeats.`;
+  }
+
+  // 5. Database Schema & Queries
+  if (/(sql|postgres|postgresql|mongodb|schema|migration|table|foreign key|index|orm|query|prisma|knex)/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like database schema work — using a db-schema-migrations skill with your table conventions and constraints typically leads to immediate resolution. Consider adding one if this pattern repeats.`;
+  }
+
+  // 6. Debugging & Troubleshooting
+  if (/(error|exception|traceback|stacktrace|bug|fix|failed|typeerror|referenceerror|crash|uncaught)/i.test(text)) {
+    return `This session took ${tLabel} to resolve. This looks like a debugging workflow — attaching a debug-investigation skill (log extraction patterns, step-by-step diagnostic workflow) typically resolves issues in fewer turns. Consider adding one if this pattern repeats.`;
+  }
+
+  // 7. Generic / Unclassified Fallback
+  return `This session took ${tLabel} to resolve — sessions with an attached skill or rules file typically resolve faster. Consider adding a dedicated skill file for this workflow if this pattern repeats.`;
+}
+
+/**
  * Generates the Daily Before/After Prompt-Comparison Digest Report for Founders and Developers.
  *
  * @param {string} orgId - Organization UUID.
@@ -641,14 +683,8 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
 
     let coachingNote = null;
     if ((isHighTurn || isDiscardedOutput) && !hasAttachedSkill) {
-      const fullText = promptsSequence.join(' ').toLowerCase();
-      let taskType = 'software development';
-      if (/component|css|jsx|react|ui|tailwind/i.test(fullText)) taskType = 'React / UI development';
-      else if (/api|express|route|endpoint|node/i.test(fullText)) taskType = 'Backend API route';
-      else if (/sql|select|table|postgres|database/i.test(fullText)) taskType = 'Database query';
-      else if (/python|script|pandas|csv/i.test(fullText)) taskType = 'Python script';
-
-      coachingNote = `This session took ${turnCount} turn${turnCount === 1 ? '' : 's'} to resolve — sessions with an attached skill or rules file typically resolve faster. Consider adding a skill file for ${taskType} if this pattern repeats.`;
+      const fullText = promptsSequence.join(' ');
+      coachingNote = classifyTaskAndRecommendSkill(fullText, turnCount);
     }
 
     incidents.push({

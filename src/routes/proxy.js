@@ -1738,6 +1738,134 @@ router.post('/developer/stuck', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Error handling manual stuck trigger:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
+// GET /api/routing/preferences - Fetch routing toggle state & accepted categories
+router.get('/routing/preferences', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  try {
+    const devKeyRes = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      [userId, orgId]
+    );
+    const developerKeyId = devKeyRes.rows[0]?.id;
+    if (!developerKeyId) {
+      return res.json({ enabled: false, accepted_categories: {} });
+    }
+    const prefRes = await query(
+      `SELECT enabled, accepted_categories FROM public.model_routing_preferences WHERE developer_key_id = $1 AND org_id = $2`,
+      [developerKeyId, orgId]
+    );
+    if (prefRes.rows.length === 0) {
+      return res.json({ enabled: false, accepted_categories: {}, developer_key_id: developerKeyId });
+    }
+    return res.json({ ...prefRes.rows[0], developer_key_id: developerKeyId });
+  } catch (err) {
+    console.error('Error fetching routing preferences:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/routing/preferences - Toggle routing enabled status
+router.post('/routing/preferences', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  const { enabled } = req.body;
+  try {
+    const devKeyRes = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      [userId, orgId]
+    );
+    const developerKeyId = devKeyRes.rows[0]?.id;
+    if (!developerKeyId) {
+      return res.status(400).json({ error: 'No active developer key found.' });
+    }
+    const isEnabled = Boolean(enabled);
+    const upsertRes = await query(
+      `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (developer_key_id) DO UPDATE SET enabled = $3, updated_at = NOW()
+       RETURNING enabled, accepted_categories`,
+      [orgId, developerKeyId, isEnabled]
+    );
+    return res.json(upsertRes.rows[0]);
+  } catch (err) {
+    console.error('Error updating routing preferences:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/routing/accept - Confirm routing suggestion for category
+router.post('/routing/accept', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  const { category, accepted = true, suggestion_id } = req.body;
+  if (!category || typeof category !== 'string') {
+    return res.status(400).json({ error: 'category is required.' });
+  }
+  try {
+    const devKeyRes = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      [userId, orgId]
+    );
+    const developerKeyId = devKeyRes.rows[0]?.id;
+    if (!developerKeyId) {
+      return res.status(400).json({ error: 'No active developer key found.' });
+    }
+
+    const prefRes = await query(
+      `SELECT accepted_categories FROM public.model_routing_preferences WHERE developer_key_id = $1 AND org_id = $2`,
+      [developerKeyId, orgId]
+    );
+
+    const currentCategories = prefRes.rows.length > 0 ? (prefRes.rows[0].accepted_categories || {}) : {};
+    currentCategories[category.trim().toLowerCase()] = Boolean(accepted);
+
+    await query(
+      `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled, accepted_categories)
+       VALUES ($1, $2, true, $3)
+       ON CONFLICT (developer_key_id) DO UPDATE SET accepted_categories = $3, updated_at = NOW()`,
+      [orgId, developerKeyId, JSON.stringify(currentCategories)]
+    );
+
+    if (suggestion_id) {
+      await query(
+        `UPDATE public.routing_suggestions_log SET user_accepted = true WHERE id = $1 AND org_id = $2`,
+        [suggestion_id, orgId]
+      );
+    }
+
+    return res.json({ success: true, category, accepted: Boolean(accepted), accepted_categories: currentCategories });
+  } catch (err) {
+    console.error('Error accepting routing suggestion:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/routing/latest-suggestion - Fetch latest active routing suggestion for dashboard banner
+router.get('/routing/latest-suggestion', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  try {
+    const devKeyRes = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      [userId, orgId]
+    );
+    const developerKeyId = devKeyRes.rows[0]?.id;
+    if (!developerKeyId) return res.json(null);
+
+    const sugRes = await query(
+      `SELECT id, session_id, category, actual_model, suggested_model, estimated_savings_pct, estimated_savings_usd, user_accepted, created_at
+       FROM public.routing_suggestions_log
+       WHERE org_id = $1 AND developer_key_id = $2 AND created_at >= NOW() - INTERVAL '24 hours'
+       ORDER BY created_at DESC LIMIT 1`,
+      [orgId, developerKeyId]
+    );
+
+    if (sugRes.rows.length === 0) return res.json(null);
+    return res.json(sugRes.rows[0]);
+  } catch (err) {
+    console.error('Error fetching latest routing suggestion:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
   }
 });
 
@@ -1805,6 +1933,18 @@ export async function logRequestAsync({
 
     // Import dynamically to avoid circular dependencies
     const { detectLoop } = await import('../services/loopDetector.js');
+    const { evaluateRoutingSuggestion } = await import('../services/modelRoutingService.js');
+
+    evaluateRoutingSuggestion({
+      orgId,
+      developerKeyId,
+      sessionId,
+      promptText,
+      model,
+      inputTokens,
+      outputTokens
+    }).catch(e => console.warn('[Model Routing Non-Blocking Warning]:', e.message));
+
     const detection = await detectLoop(sessionLogs.rows, orgId);
 
     if (detection.isLoop) {

@@ -447,7 +447,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 /**
  * Resolves standard pricing rates per 1,000,000 tokens for calculation.
  */
-function getModelRates(model, provider) {
+export function getModelRates(model, provider) {
   const m = (model || '').toLowerCase();
   const prov = (provider || '').toLowerCase();
 

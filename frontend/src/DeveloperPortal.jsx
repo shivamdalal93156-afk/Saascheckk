@@ -54,6 +54,88 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [currentStuckSuggestion, setCurrentStuckSuggestion] = useState(null);
   const [copiedStuckPrompt, setCopiedStuckPrompt] = useState(false);
 
+  // Model Routing States
+  const [routingEnabled, setRoutingEnabled] = useState(false);
+  const [routingPreferences, setRoutingPreferences] = useState({});
+  const [latestRoutingSuggestion, setLatestRoutingSuggestion] = useState(null);
+  const [routingToast, setRoutingToast] = useState('');
+
+  const fetchRoutingPreferences = async () => {
+    try {
+      const res = await fetch('/api/routing/preferences', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setRoutingEnabled(Boolean(data.enabled));
+        setRoutingPreferences(data.accepted_categories || {});
+      }
+    } catch (err) {
+      console.error('Error fetching routing preferences:', err);
+    }
+  };
+
+  const fetchLatestRoutingSuggestion = async () => {
+    try {
+      const res = await fetch('/api/routing/latest-suggestion', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && !data.user_accepted) {
+          setLatestRoutingSuggestion(data);
+        } else {
+          setLatestRoutingSuggestion(null);
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching latest routing suggestion:', err);
+    }
+  };
+
+  const toggleRoutingPreferences = async (newEnabled) => {
+    setRoutingEnabled(newEnabled);
+    try {
+      await fetch('/api/routing/preferences', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ enabled: newEnabled })
+      });
+      setRoutingToast(`Model routing suggestions ${newEnabled ? 'enabled' : 'disabled'}.`);
+      setTimeout(() => setRoutingToast(''), 3000);
+    } catch (err) {
+      console.error('Error toggling routing preference:', err);
+    }
+  };
+
+  const handleAcceptRoutingSuggestion = async (suggestion) => {
+    try {
+      const res = await fetch('/api/routing/accept', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          category: suggestion.category,
+          accepted: true,
+          suggestion_id: suggestion.id
+        })
+      });
+      if (res.ok) {
+        setLatestRoutingSuggestion(null);
+        setRoutingToast(`Preference saved! Future ${suggestion.category} tasks will surface ${suggestion.suggested_model}.`);
+        setTimeout(() => setRoutingToast(''), 4000);
+        fetchRoutingPreferences();
+      }
+    } catch (err) {
+      console.error('Error accepting routing suggestion:', err);
+    }
+  };
+
   // Fetch User Profile
   const fetchUserProfile = async () => {
     try {
@@ -70,11 +152,13 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
-  // Initial Fetch of Key Details & Profile
+  // Initial Fetch of Key Details, Profile, Routing
   useEffect(() => {
     fetchKeyDetails();
     if (token) {
       fetchUserProfile();
+      fetchRoutingPreferences();
+      fetchLatestRoutingSuggestion();
     }
   }, [token]);
 
@@ -513,6 +597,47 @@ export default function DeveloperPortal({ token, onLogout }) {
                       </div>
                     );
                   })()}
+                </div>
+
+                {/* Model Routing Suggestions Preferences Card */}
+                <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-emerald-400" />
+                        <h2 className="text-base font-bold text-foreground">Model Routing Suggestions</h2>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Classify task complexity and surface cheaper model recommendations (Never auto-switches models)
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={routingEnabled}
+                        onChange={(e) => toggleRoutingPreferences(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-secondary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                    </label>
+                  </div>
+
+                  {routingEnabled && (
+                    <div className="pt-2 border-t border-border/50 text-xs space-y-2 font-mono text-muted-foreground">
+                      <div className="font-bold text-foreground">Remembered Category Preferences:</div>
+                      {Object.keys(routingPreferences).length === 0 ? (
+                        <p className="text-xs italic opacity-75">No accepted categories yet. Click "Accept & Remember" on routing banners to train future suggestions.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {Object.entries(routingPreferences).map(([cat, isAcc]) => (
+                            <span key={cat} className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${isAcc ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-secondary text-muted-foreground'}`}>
+                              {cat}: {isAcc ? 'Auto-suggest Enabled' : 'Standard'}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : null}

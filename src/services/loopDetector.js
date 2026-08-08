@@ -202,6 +202,15 @@ export async function evaluateContinuationAndBreakout(lastPromptText, newPromptT
   }
 }
 
+const VERIFICATION_INTENT_REGEX = /(verify|confirm|test|check|make sure|validate|double check|run tests)/i;
+
+export function checkPriorTurnSuccess(completionText) {
+  if (!completionText || typeof completionText !== 'string') return false;
+  const lower = completionText.toLowerCase();
+  const hasError = /(error|failed|exception|cannot|unable to|failed to|crash)/i.test(lower) && !/(no error|0 error|without error)/i.test(lower);
+  return !hasError;
+}
+
 /**
  * Inspects a sequence of session prompt logs for stuck loop patterns by evaluating
  * consecutive pairs across the session history and finding contiguous sub-sequences.
@@ -224,14 +233,28 @@ export async function detectLoop(prompts, orgId) {
     const userA = extractLatestUserMessage(prompts[k].prompt_text);
     const userB = extractLatestUserMessage(prompts[k + 1].prompt_text);
 
+    // SUPPRESSION RULE (AND LOGIC):
+    // Only suppress if BOTH:
+    //   1. Prompt B matches verification/testing intent ("confirm this works", "check again", "verify") AND
+    //   2. The prior turn's assistant completion actually succeeded (no error/failure).
+    // If the prior turn failed/errored, a "confirm/check" follow-up is NOT suppressed (it is a genuine stuck loop!).
+    const isVerificationIntent = VERIFICATION_INTENT_REGEX.test(userB);
+    const priorTurnSucceeded = checkPriorTurnSuccess(prompts[k].completion_text);
+    const isSuppressedVerification = isVerificationIntent && priorTurnSucceeded;
+
+    if (isSuppressedVerification) {
+      pairResults.push({ index: k, isHigh: false, score: 0.0, method: 'suppressed_verification' });
+      continue;
+    }
+
     const tokensA = tokenizePrompt(userA);
     const tokensB = tokenizePrompt(userB);
     const jaccard = calculateJaccardSimilarity(tokensA, tokensB);
 
-    if (jaccard >= 0.70) {
+    if (jaccard >= 0.90) {
       pairResults.push({ index: k, isHigh: true, score: jaccard, method: 'jaccard' });
-    } else if (jaccard >= 0.50) {
-      // Escalate borderline Jaccard [0.50, 0.70] to Cosine embeddings
+    } else if (jaccard >= 0.75) {
+      // Escalate borderline Jaccard [0.75, 0.90) to Cosine embeddings
       try {
         const vecA = await getEmbedding(userA, orgId);
         const vecB = await getEmbedding(userB, orgId);

@@ -1577,7 +1577,33 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
       [keyIds, orgId]
     );
 
-    return res.json(suggestionsRes.rows);
+    const { extractLatestUserMessage } = await import('../services/loopDetector.js');
+    const rows = suggestionsRes.rows;
+
+    for (const row of rows) {
+      if (row.session_id) {
+        const logsRes = await query(
+          `SELECT id, prompt_text, completion_text, input_tokens, output_tokens, created_at
+           FROM public.prompt_logs
+           WHERE session_id = $1 AND org_id = $2
+           ORDER BY created_at ASC`,
+          [row.session_id, orgId]
+        );
+        row.prompt_trail = logsRes.rows.map((pl, idx) => ({
+          turn: idx + 1,
+          id: pl.id,
+          user_prompt: extractLatestUserMessage(pl.prompt_text),
+          ai_response: pl.completion_text || '',
+          input_tokens: Number(pl.input_tokens || 0),
+          output_tokens: Number(pl.output_tokens || 0),
+          created_at: pl.created_at
+        }));
+      } else {
+        row.prompt_trail = [];
+      }
+    }
+
+    return res.json(rows);
   } catch (err) {
     console.error('Error fetching developer suggestions:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });

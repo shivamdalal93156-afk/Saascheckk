@@ -44,6 +44,7 @@ export default function DeveloperPortal({ token, onLogout }) {
   // Suggestions State
   const [suggestions, setSuggestions] = useState([]);
   const [suggestionsLoading, setSuggestionsLoading] = useState(true);
+  const [expandedSessionId, setExpandedSessionId] = useState({});
 
   // Manual "I'm Stuck" Trigger States
   const [stuckStatus, setStuckStatus] = useState({ remaining_assists: 5, daily_limit: 5, used_today: 0 });
@@ -562,16 +563,62 @@ export default function DeveloperPortal({ token, onLogout }) {
               </div>
             ) : (
               suggestions.map((s) => (
-                <div key={s.id} className="bg-card border border-border rounded-xl p-5 space-y-3 shadow-sm">
+                <div key={s.id} className="bg-card border border-border rounded-xl p-5 space-y-4 shadow-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                       <ShieldAlert className="w-4 h-4" />
                       Loop Flagged in {s.project_name || 'Session'}
                     </span>
-                    <span className="text-[11px] text-muted-foreground font-mono">{new Date(s.flagged_at).toLocaleString()}</span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] text-muted-foreground font-mono">{new Date(s.flagged_at).toLocaleString()}</span>
+                      <button
+                        onClick={() => setExpandedSessionId(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-semibold px-2.5 py-1 rounded-lg bg-secondary/80 hover:bg-secondary border border-border transition-all cursor-pointer"
+                      >
+                        <span>{expandedSessionId[s.id] ? 'Hide Trail' : 'View Trail'}</span>
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${expandedSessionId[s.id] ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
                   </div>
 
                   <p className="text-xs text-muted-foreground">{s.failed_reason || 'Infinite loop pattern detected.'}</p>
+
+                  {/* Expandable Turn-by-Turn Conversation Trail */}
+                  {expandedSessionId[s.id] && (
+                    <div className="bg-background/90 border border-border/80 rounded-xl p-4 space-y-3 animate-fade-in my-2">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground font-mono flex items-center justify-between border-b border-border/50 pb-2">
+                        <span>Real Session Conversation Trail ({s.prompt_trail?.length || 0} turns)</span>
+                        <span className="text-primary font-bold">Session ID: {s.session_id?.slice(0, 8)}...</span>
+                      </div>
+                      
+                      {!s.prompt_trail || s.prompt_trail.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-muted-foreground">No historical turns recorded for this session.</div>
+                      ) : (
+                        <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                          {s.prompt_trail.map((t) => (
+                            <div key={t.id || t.turn} className="bg-card border border-border/60 rounded-lg p-3 space-y-2 text-xs font-mono shadow-2xs">
+                              <div className="flex items-center justify-between text-[11px] border-b border-border/40 pb-1.5">
+                                <span className="font-bold text-primary">Turn {t.turn}</span>
+                                <span className="text-muted-foreground text-[10px]">{new Date(t.created_at).toLocaleTimeString()} • {t.input_tokens?.toLocaleString()} in / {t.output_tokens?.toLocaleString()} out</span>
+                              </div>
+                              <div className="space-y-1">
+                                <div className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">Developer Prompt:</div>
+                                <p className="text-foreground text-xs leading-relaxed whitespace-pre-wrap">{t.user_prompt || '(Empty prompt)'}</p>
+                              </div>
+                              {t.ai_response && (
+                                <div className="space-y-1 pt-1.5 border-t border-border/30">
+                                  <div className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">AI Assistant Response:</div>
+                                  <p className="text-muted-foreground text-xs leading-relaxed whitespace-pre-wrap line-clamp-4 hover:line-clamp-none cursor-pointer" title="Click to expand full response">
+                                    {t.ai_response}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {s.resolved_prompt && (
                     <div className="bg-secondary/40 border border-border rounded-lg p-3 text-xs font-mono space-y-1">

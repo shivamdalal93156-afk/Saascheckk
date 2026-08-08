@@ -135,29 +135,42 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
       const cacheReadTokens = parseInt(currLog.cache_read_tokens || 0, 10);
       const uncachedPrefixTokens = Math.max(0, prefixTokens - cacheReadTokens);
+      const isAnthropic = provider === 'anthropic';
+      const threshold = isAnthropic ? 1024 : 2048;
+      const rates = getModelRates(model, provider);
 
-      if (uncachedPrefixTokens > 0) {
-        const isAnthropic = provider === 'anthropic';
-        const threshold = isAnthropic ? 1024 : 2048;
-        const rates = getModelRates(model, provider);
-
+      if (prefixTokens > 0) {
         // ROUTING RULE:
-        // If prefix >= threshold AND session has >= 3 turns => Bucket 1 (Missed Cache Savings)
-        // Else => Bucket 3 (Structural Overhead)
+        // If prefix >= threshold AND session has >= 3 turns =>
+        //   - Uncached prefix portion incurs Missed Cache Savings (Bucket 1): uncachedPrefixTokens * (inputRate - cacheReadRate)
+        //   - Base cost of carrying context prefix across turns incurs Structural Overhead (Bucket 3): prefixTokens * cacheReadRate
+        // Else =>
+        //   - Entire prefix is sub-threshold or short session Structural Overhead (Bucket 3)
         if (prefixTokens >= threshold && logs.length >= 3) {
-          let wasteUsd = uncachedPrefixTokens * (rates.inputRate - rates.cacheReadRate);
-
-          if (isAnthropic && !isPrefixActive) {
-            const writePremium = prefixTokens * (rates.cacheCreateRate - rates.inputRate);
-            wasteUsd = Math.max(0.0, wasteUsd - writePremium);
+          if (uncachedPrefixTokens > 0) {
+            let wasteUsd = uncachedPrefixTokens * (rates.inputRate - rates.cacheReadRate);
+            if (isAnthropic && !isPrefixActive) {
+              const writePremium = prefixTokens * (rates.cacheCreateRate - rates.inputRate);
+              wasteUsd = Math.max(0.0, wasteUsd - writePremium);
+              isPrefixActive = true;
+            }
+            turnMissedCacheTokens.set(currLog.id, uncachedPrefixTokens);
+            turnMissedCacheUsd.set(currLog.id, wasteUsd);
+          } else {
             isPrefixActive = true;
           }
-          turnMissedCacheTokens.set(currLog.id, uncachedPrefixTokens);
-          turnMissedCacheUsd.set(currLog.id, wasteUsd);
+
+          // Structural Overhead: unavoidable base cost of carrying context prefix turn-after-turn
+          const structuralTokens = prefixTokens;
+          const structuralCost = (cacheReadTokens * rates.cacheReadRate) + (uncachedPrefixTokens * rates.cacheReadRate);
+          turnStructuralTokens.set(currLog.id, structuralTokens);
+          turnStructuralUsd.set(currLog.id, structuralCost);
         } else {
-          const wasteUsd = uncachedPrefixTokens * rates.inputRate;
-          turnStructuralTokens.set(currLog.id, uncachedPrefixTokens);
-          turnStructuralUsd.set(currLog.id, wasteUsd);
+          // Sub-threshold prefix or short session (<3 turns): prefix cost is structural overhead
+          const structuralTokens = prefixTokens;
+          const structuralCost = (cacheReadTokens * rates.cacheReadRate) + (uncachedPrefixTokens * rates.inputRate);
+          turnStructuralTokens.set(currLog.id, structuralTokens);
+          turnStructuralUsd.set(currLog.id, structuralCost);
           isPrefixActive = false;
         }
       } else {
@@ -488,6 +501,16 @@ function getModelRates(model, provider) {
     inputRate = 0.14 / 1000000;
     outputRate = 0.28 / 1000000;
     cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
+    cacheCreateRate = inputRate;
+  } else if (prov === 'modal' || m.includes('modal') || (m.includes('kimi') && (m.includes('modal') || m.includes('moonshotai/')))) {
+    inputRate = 5.0 / 1000000;         // Modal Kimi-K3 endpoint base input $5.00 per MTok
+    outputRate = 15.0 / 1000000;       // Modal Kimi-K3 endpoint base output $15.00 per MTok
+    cacheReadRate = 1.75 / 1000000;    // Modal Kimi-K3 cached prompt rate ($1.75 per MTok)
+    cacheCreateRate = inputRate;
+  } else if (m.includes('kimi') || m.includes('moonshot') || m.includes('k3')) {
+    inputRate = 3.0 / 1000000;         // Standard Moonshot Kimi-K3 input $3.00 per MTok
+    outputRate = 15.0 / 1000000;       // Standard Moonshot Kimi-K3 output $15.00 per MTok
+    cacheReadRate = 0.30 / 1000000;    // Standard Kimi-K3 90% prompt cache discount ($0.30 per MTok)
     cacheCreateRate = inputRate;
   }
 

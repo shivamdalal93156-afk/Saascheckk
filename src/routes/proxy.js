@@ -65,6 +65,16 @@ export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens 
     outputRate = 0.28 / 1000000;
     cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
     cacheCreateRate = inputRate;
+  } else if (prov === 'modal' || m.includes('modal') || (m.includes('kimi') && (m.includes('modal') || m.includes('moonshotai/')))) {
+    inputRate = 5.0 / 1000000;         // Modal Kimi-K3 endpoint base input $5.00 per MTok
+    outputRate = 15.0 / 1000000;       // Modal Kimi-K3 endpoint base output $15.00 per MTok
+    cacheReadRate = 1.75 / 1000000;    // Modal Kimi-K3 cached prompt rate ($1.75 per MTok)
+    cacheCreateRate = inputRate;
+  } else if (m.includes('kimi') || m.includes('moonshot') || m.includes('k3')) {
+    inputRate = 3.0 / 1000000;         // Standard Moonshot Kimi-K3 input $3.00 per MTok
+    outputRate = 15.0 / 1000000;       // Standard Moonshot Kimi-K3 output $15.00 per MTok
+    cacheReadRate = 0.30 / 1000000;    // Standard Kimi-K3 90% prompt cache discount ($0.30 per MTok)
+    cacheCreateRate = inputRate;
   }
 
   // Calculate uncached base prompt tokens
@@ -1488,7 +1498,9 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
 
     const wasteRes = await query(
       `SELECT COALESCE(SUM(loop_waste_tokens + missed_cache_savings_tokens + discarded_output_tokens + unused_file_bloat_tokens), 0)::bigint as tokens_wasted,
-              COALESCE(SUM(loop_waste_usd + missed_cache_savings_usd + discarded_output_usd + unused_file_bloat_usd), 0.0)::numeric as cost_wasted
+              COALESCE(SUM(loop_waste_usd + missed_cache_savings_usd + discarded_output_usd + unused_file_bloat_usd), 0.0)::numeric as cost_wasted,
+              COALESCE(SUM(structural_overhead_tokens), 0)::bigint as structural_overhead_tokens,
+              COALESCE(SUM(structural_overhead_usd), 0.0)::numeric as structural_overhead_usd
        FROM public.waste_ledger WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2`,
       [keyIds, orgId]
     );
@@ -1496,6 +1508,8 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
     const tokensUsed = Number(usageRes.rows[0].tokens_used);
     const tokensWasted = Number(wasteRes.rows[0].tokens_wasted);
     const costWasted = Number(wasteRes.rows[0].cost_wasted);
+    const structuralTokens = Number(wasteRes.rows[0].structural_overhead_tokens);
+    const structuralUsd = Number(wasteRes.rows[0].structural_overhead_usd);
     const wastePct = tokensUsed === 0 ? 0.0 : Number((tokensWasted / tokensUsed * 100).toFixed(2));
 
     return res.json({
@@ -1503,7 +1517,9 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
       tokens_used: tokensUsed,
       tokens_wasted: tokensWasted,
       cost_wasted: Number(costWasted.toFixed(6)),
-      waste_pct: wastePct
+      waste_pct: wastePct,
+      structural_overhead_tokens: structuralTokens,
+      structural_overhead_usd: Number(structuralUsd.toFixed(6))
     });
   } catch (err) {
     console.error('Error fetching developer usage:', err.message);

@@ -251,6 +251,20 @@ export async function detectLoop(prompts, orgId) {
     const tokensB = tokenizePrompt(userB);
     const jaccard = calculateJaccardSimilarity(tokensA, tokensB);
 
+    // AGENTIC SUBSTANTIVE PROGRESS RULE:
+    // If user prompt similarity is high (>=0.90) BUT the AI Assistant's completion responses
+    // across turns k and k+1 are substantively different (AI response similarity < 0.60, indicating different sub-tasks/tool steps),
+    // then this is normal agentic context resend (tracked separately as Structural Overhead), NOT a stuck developer loop!
+    const compA = prompts[k].completion_text || '';
+    const compB = prompts[k + 1].completion_text || '';
+    if (compA && compB && jaccard >= 0.90) {
+      const compJaccard = calculateJaccardSimilarity(tokenizePrompt(compA), tokenizePrompt(compB));
+      if (compJaccard < 0.60) {
+        pairResults.push({ index: k, isHigh: false, score: jaccard, method: 'agentic_progress_suppressed' });
+        continue;
+      }
+    }
+
     if (jaccard >= 0.90) {
       pairResults.push({ index: k, isHigh: true, score: jaccard, method: 'jaccard' });
     } else if (jaccard >= 0.75) {

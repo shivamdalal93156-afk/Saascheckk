@@ -189,7 +189,7 @@ export async function verifyLoopResolution(loopResolutionId) {
             'Authorization': `Bearer ${apiKey}`
           },
           body: JSON.stringify({
-            model: 'gpt-4o-mini',
+            model: 'gpt-5.6-luna',
             messages: [{ role: 'user', content: candidatePrompt }],
             temperature: 0.1
           })
@@ -206,7 +206,7 @@ export async function verifyLoopResolution(loopResolutionId) {
             'Authorization': `Bearer ${apiKey}`
           },
           body: JSON.stringify({
-            model: 'deepseek-chat',
+            model: 'deepseek-v4-flash',
             messages: [{ role: 'user', content: candidatePrompt }],
             temperature: 0.1
           })

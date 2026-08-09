@@ -1,6 +1,7 @@
 import { query } from '../config/db.js';
 import { getModelRates } from './wasteLedgerService.js';
-import { classifyTaskCategory } from './taskClassifier.js';
+import { classifyComplexity } from './taskClassifier.js';
+import { getBenchmarkScoresCached, setBenchmarkScoresCached } from '../utils/backendCache.js';
 
 /**
  * Returns set of active provider identifiers configured for an organization.
@@ -37,7 +38,6 @@ export async function getAvailableProvidersForOrg(orgId) {
         providers.add('modal');
       }
 
-      // Default OpenAI fallback if standard OpenAI-compatible route exists
       if (mode === 'openai-compatible') {
         providers.add('openai');
       }
@@ -51,59 +51,125 @@ export async function getAvailableProvidersForOrg(orgId) {
 }
 
 /**
- * Map of actual models to ordered list of candidate cheaper alternatives with provider tags.
+ * Single-sourced static fallback map of actual models to ordered list of active 2026 verified candidate models with provider tags.
+ * Used whenever getBenchmarkAwareSuggestedModel has no benchmark score row for a category/model.
+ * 
+ * NOTE ON MOONSHOT EXCLUSION: kimi-k2.5 is permanently excluded from all fallback lists and model_benchmark_scores
+ * due to its scheduled platform sunset on 2026-08-31 and account registration block for new Moonshot accounts.
+ * Do NOT add kimi-k2.5 in future updates. Active fallback models for Moonshot are kimi-k2.7-code and kimi-k2.6.
  */
 const CHEAPER_MODEL_CANDIDATES = {
+  'claude-opus-5': [
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'claude-sonnet-5', provider: 'anthropic' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
+  ],
+  'gpt-5.6-sol': [
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'claude-sonnet-5', provider: 'anthropic' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
+  ],
+  'claude-sonnet-5': [
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
+  ],
   'claude-3-5-sonnet': [
-    { model: 'deepseek-chat', provider: 'deepseek' },
-    { model: 'gpt-4o-mini', provider: 'openai' },
-    { model: 'claude-3-5-haiku', provider: 'anthropic' }
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
   ],
   'gpt-4o': [
-    { model: 'deepseek-chat', provider: 'deepseek' },
-    { model: 'gpt-4o-mini', provider: 'openai' }
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
   ],
   'o1': [
-    { model: 'deepseek-chat', provider: 'deepseek' },
-    { model: 'gpt-4o-mini', provider: 'openai' },
-    { model: 'gpt-4o', provider: 'openai' },
-    { model: 'claude-3-5-sonnet', provider: 'anthropic' }
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
   ],
   'o3': [
-    { model: 'deepseek-chat', provider: 'deepseek' },
-    { model: 'gpt-4o-mini', provider: 'openai' },
-    { model: 'gpt-4o', provider: 'openai' },
-    { model: 'claude-3-5-sonnet', provider: 'anthropic' }
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'deepseek-v4-pro', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
+  ],
+  'gemini-3.1-pro-preview': [
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
   ],
   'moonshotai/kimi-k3': [
-    { model: 'deepseek-chat', provider: 'deepseek' },
-    { model: 'gpt-4o-mini', provider: 'openai' },
-    { model: 'claude-3-5-haiku', provider: 'anthropic' }
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
   ],
   'kimi-k3': [
-    { model: 'deepseek-chat', provider: 'deepseek' },
-    { model: 'gpt-4o-mini', provider: 'openai' },
-    { model: 'claude-3-5-haiku', provider: 'anthropic' }
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'kimi-k2.6', provider: 'moonshot' },
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
   ]
 };
 
 /**
- * Resolves suggested cheaper model, filtering strictly by configured providers for org.
- * Returns null if no cheaper candidate is available on the org's active providers.
+ * Resolves suggested cheaper model based on task complexity or category,
+ * filtering strictly by configured providers for org.
  */
-export function getSuggestedModel(category, actualModel, configuredProviders) {
+export function getSuggestedModel(categoryOrComplexity, actualModel, configuredProviders) {
   if (!actualModel || !configuredProviders || configuredProviders.size === 0) {
     return null;
   }
 
+  // If complexity is high (4 or 5), do NOT auto-route to cheap models
+  if (typeof categoryOrComplexity === 'number' && categoryOrComplexity >= 4) {
+    return null;
+  }
+
   const modelLower = actualModel.toLowerCase();
-  let key = Object.keys(CHEAPER_MODEL_CANDIDATES).find(k => modelLower.includes(k));
+  
+  // Exact match key lookup first
+  let key = Object.keys(CHEAPER_MODEL_CANDIDATES).find(k => k === modelLower);
 
   if (!key) {
-    if (modelLower.includes('sonnet')) key = 'claude-3-5-sonnet';
-    else if (modelLower.includes('gpt-4o') && !modelLower.includes('mini')) key = 'gpt-4o';
+    if (modelLower.includes('opus')) key = 'claude-opus-5';
+    else if (modelLower.includes('sol')) key = 'gpt-5.6-sol';
+    else if (modelLower.includes('sonnet')) key = 'claude-sonnet-5';
+    else if (modelLower === 'gpt-4o') key = 'gpt-4o';
     else if (modelLower.startsWith('o1') || modelLower.startsWith('o3')) key = 'o1';
-    else if (modelLower.includes('kimi') || modelLower.includes('modal')) key = 'moonshotai/kimi-k3';
+    else if (modelLower.includes('kimi') || modelLower.includes('moonshot')) key = 'moonshotai/kimi-k3';
   }
 
   if (!key || !CHEAPER_MODEL_CANDIDATES[key]) {
@@ -112,8 +178,8 @@ export function getSuggestedModel(category, actualModel, configuredProviders) {
 
   const candidates = CHEAPER_MODEL_CANDIDATES[key];
 
-  // Filter candidates to ONLY providers configured for this org
-  const validCandidates = candidates.filter(c => configuredProviders.has(c.provider));
+  // Filter candidates to ONLY providers configured for this org and exclude identical model
+  const validCandidates = candidates.filter(c => configuredProviders.has(c.provider) && c.model !== actualModel);
 
   if (validCandidates.length === 0) {
     return null;
@@ -149,83 +215,385 @@ export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000
 }
 
 /**
- * Non-blocking out-of-band evaluation for model routing suggestions.
- * Never adds synchronous latency to proxy request flow.
+ * Detects initial pre-stream refusal language or explicit upstream failure signals in initial chunk(s).
  */
-export async function evaluateRoutingSuggestion({
+export function detectInitialRefusalOrFailure(initialChunkText, statusCode = 200) {
+  if (statusCode >= 400) {
+    return { isRefusal: true, reason: `http_error_${statusCode}` };
+  }
+
+  if (!initialChunkText || typeof initialChunkText !== 'string') {
+    return { isRefusal: true, reason: 'empty_initial_chunk' };
+  }
+
+  const clean = initialChunkText.trim().toLowerCase();
+
+  if (clean.length === 0) {
+    return { isRefusal: true, reason: 'empty_initial_chunk' };
+  }
+
+  const refusalRegex = /\b(cannot assist|unable to process|as an ai|i apologize, but i cannot|cannot fulfill|unsupported request|i cannot fulfill this|i am unable to help|sorry, but i cannot)\b/i;
+
+  if (refusalRegex.test(clean)) {
+    return { isRefusal: true, reason: 'pre_stream_refusal' };
+  }
+
+  return { isRefusal: false, reason: null };
+}
+
+/**
+ * Post-hoc validation for routed completions after stream completion.
+ * Checks for failures visible only at completion (malformed JSON, unexpected truncation).
+ */
+export function validatePostStreamOutput({ promptText, completionText, finishReason }) {
+  if (!completionText || typeof completionText !== 'string') {
+    return { isMiss: true, missReason: 'empty_completion' };
+  }
+
+  // 1. Truncation check
+  if (finishReason === 'length') {
+    return { isMiss: true, missReason: 'token_limit_truncated' };
+  }
+
+  // 2. Structured output JSON check
+  const expectsJson = /\b(json|schema|format json|output json|return json)\b/i.test(promptText || '');
+  if (expectsJson) {
+    const firstBrace = completionText.indexOf('{');
+    const lastBrace = completionText.lastIndexOf('}');
+    if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+      return { isMiss: true, missReason: 'malformed_json' };
+    }
+    try {
+      JSON.parse(completionText.slice(firstBrace, lastBrace + 1));
+    } catch (e) {
+      return { isMiss: true, missReason: 'malformed_json' };
+    }
+  }
+
+  return { isMiss: false, missReason: null };
+}
+
+/**
+ * Helper to identify model provider string from model name.
+ */
+export function getProviderForModel(modelName) {
+  if (!modelName) return 'openai';
+  const lower = modelName.toLowerCase();
+  if (lower.includes('deepseek')) return 'deepseek';
+  if (lower.includes('claude') || lower.includes('haiku') || lower.includes('sonnet') || lower.includes('opus') || lower.includes('fable')) return 'anthropic';
+  if (lower.includes('glm') || lower.includes('zhipu')) return 'zhipu';
+  if (lower.includes('kimi') || lower.includes('moonshot')) return 'moonshot';
+  if (lower.includes('modal')) return 'modal';
+  if (lower.includes('gemini') || lower.includes('google')) return 'google';
+  return 'openai';
+}
+
+/**
+ * =========================================================================================
+ * DESIGN SPECIFICATION: FUTURE CAPABILITY-TYPE MODEL SCORING ARCHITECTURE
+ * Status: PROPOSED / DEFERRED (Sparse Independent Benchmark Coverage)
+ * =========================================================================================
+ * 
+ * 1. OVERVIEW & CAPABILITY AXES:
+ * Future routing engine iterations will evaluate models along dedicated capability axes:
+ * - Agentic Tool-Use (Tool execution accuracy, multi-step agent trajectory completion)
+ * - Deep Reasoning (Complex mathematics, multi-file architectural synthesis, formal logic)
+ * - Long-Context Retrieval (Large 100k+ token context window comprehension & needle retrieval)
+ * 
+ * 2. PROPOSED SCHEMA EXTENSION (for public.model_benchmark_scores):
+ * - capability_type TEXT ('coding', 'reasoning', 'agentic_tool_use', 'long_context')
+ * - elo_pool_id TEXT NULL (e.g., 'AA-Briefcase', 'GDPval-AA-v2')
+ * - context_length_tok INTEGER NULL (e.g., 128000, 200000, 1000000)
+ * 
+ * 3. STRICT ELO-POOL-ISOLATION RULE:
+ * Model benchmark scores originating from different Elo pools (e.g., AA-Briefcase vs GDPval-AA v2)
+ * MUST NEVER be compared or ranked against one another, even if both report numerical Elo scores.
+ * The scoring engine must enforce exact matching on (capability_type, elo_pool_id) before applying quality floors.
+ * 
+ * 4. RATIONALE FOR DEFERRED ACTIVATION:
+ * Independent-source benchmark coverage across active 2026 models is currently too sparse:
+ * - Only two directly comparable model pairs exist for agentic tool-use, and they belong to non-comparable Elo pools.
+ * - Only one current model has a verified long-context score.
+ * - Zero models currently possess a deep-reasoning score from an allowed independent source.
+ * Attempting capability-type ranking today would force invalid cross-pool comparisons or default to 100% static tiering.
+ * Activation is intentionally deferred until independent evaluator coverage expands.
+ * =========================================================================================
+ */
+
+/**
+ * Benchmark-aware model scoring function.
+ * Ranks candidate models by combining provider availability, category quality floors, and cost savings.
+ * 
+ * NOTE ON COVERAGE: Benchmark coverage in model_benchmark_scores is intentionally partial right now.
+ * If neither the requested model nor any candidate has a benchmark row for a given category/benchmark_type,
+ * this function gracefully falls back to static complexity-tier lookup (complexity-judge-only routing),
+ * NOT to no routing / passthrough.
+ */
+export async function getBenchmarkAwareSuggestedModel({
+  category = 'general',
+  actualModel,
+  configuredProviders,
+  minQualityFloor = 40.0,
+  complexityScore = 2
+}) {
+  // If complexity score is high (4 or 5), do NOT route to cheap model
+  if (typeof complexityScore === 'number' && complexityScore >= 4) {
+    return null;
+  }
+
+  if (!actualModel || !configuredProviders || configuredProviders.size === 0) {
+    return null;
+  }
+
+  // Determine target benchmark_type based on task category
+  const codingCategories = new Set(['debugging', 'database', 'api', 'frontend-ui']);
+  const targetBenchmarkType = codingCategories.has(category) ? 'SWE-bench Pro' : 'GPQA';
+
+  let allBenchmarkScores = getBenchmarkScoresCached();
+
+  if (!allBenchmarkScores) {
+    try {
+      const res = await query(
+        `SELECT model, task_category, benchmark_type, benchmark_score, cost_per_1m_input, cost_per_1m_output, benchmark_source, benchmark_source_url
+         FROM public.model_benchmark_scores`
+      );
+      allBenchmarkScores = res.rows || [];
+      setBenchmarkScoresCached(allBenchmarkScores);
+    } catch (err) {
+      console.error('[Model Routing Benchmark] DB fetch failed, falling back to static tier lookup:', err.message);
+      allBenchmarkScores = [];
+    }
+  }
+
+  // Filter benchmark scores for category and target benchmark_type
+  const categoryScores = (allBenchmarkScores || []).filter(s =>
+    s.task_category === category && s.benchmark_type === targetBenchmarkType
+  );
+
+  // Partial Coverage Fallback: If DB contains zero benchmark rows for this category/benchmark_type,
+  // gracefully fall back to static complexity-tier lookup (getSuggestedModel), not no-routing.
+  if (categoryScores.length === 0) {
+    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders);
+    if (!staticModel) return null;
+    return {
+      model: staticModel,
+      benchmarkScore: null,
+      benchmarkType: targetBenchmarkType,
+      savingsPct: 0,
+      savingsUsd: 0,
+      isFallbackToStaticTier: true
+    };
+  }
+
+  const actualRates = getModelRates(actualModel);
+  const actualCostPer1k = (1000 * actualRates.inputRate) + (500 * actualRates.outputRate);
+
+  const eligibleCandidates = [];
+
+  let providerPassedCount = 0;
+
+  for (const candidate of categoryScores) {
+    if (candidate.model === actualModel) continue;
+
+    const provider = getProviderForModel(candidate.model);
+
+    // Rule A: Must clear provider availability filter
+    if (!configuredProviders.has(provider)) continue;
+
+    // Calculate candidate cost (input_1m / 1000 * 1 + output_1m / 1000 * 0.5)
+    const candidateInputRate = parseFloat(candidate.cost_per_1m_input) / 1000000;
+    const candidateOutputRate = parseFloat(candidate.cost_per_1m_output) / 1000000;
+    const candidateCostPer1k = (1000 * candidateInputRate) + (500 * candidateOutputRate);
+
+    // Rule C: Must offer cost savings vs. requested model (or when actual model cost is known)
+    if (actualCostPer1k > 0 && candidateCostPer1k >= actualCostPer1k) continue;
+
+    providerPassedCount++;
+
+    // Rule B: Must clear category benchmark quality floor
+    const scoreVal = parseFloat(candidate.benchmark_score);
+    if (scoreVal < minQualityFloor) continue;
+
+    const savingsUsd = actualCostPer1k > 0 ? actualCostPer1k - candidateCostPer1k : 0;
+    const savingsPct = actualCostPer1k > 0 ? ((savingsUsd / actualCostPer1k) * 100) : 0;
+
+    eligibleCandidates.push({
+      model: candidate.model,
+      provider,
+      benchmarkScore: scoreVal,
+      benchmarkType: candidate.benchmark_type,
+      savingsPct: Number(savingsPct.toFixed(2)),
+      savingsUsd: Number(savingsUsd.toFixed(6)),
+      candidateCostPer1k
+    });
+  }
+
+  if (eligibleCandidates.length === 0) {
+    // If models exist for the provider in DB, but ALL failed the quality floor, return null (do NOT route to sub-floor models)
+    if (providerPassedCount > 0) {
+      return null;
+    }
+
+    // If no DB candidate passed the provider filter, fall back to static tier lookup (e.g. for OpenAI-only orgs)
+    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders);
+    if (staticModel && staticModel !== actualModel) {
+      return {
+        model: staticModel,
+        benchmarkScore: null,
+        benchmarkType: targetBenchmarkType,
+        savingsPct: 0,
+        savingsUsd: 0,
+        isFallbackToStaticTier: true
+      };
+    }
+    return null;
+  }
+
+  // Rule D: Rank eligible candidates clearing the benchmark floor by cost savings descending
+  eligibleCandidates.sort((a, b) => b.savingsUsd - a.savingsUsd);
+
+  return eligibleCandidates[0];
+}
+
+/**
+ * Main evaluation entry point called before forwarding proxy requests.
+ * Inspects model_routing_preferences, runs complexity & benchmark-aware scoring, and returns routing decision.
+ */
+export async function resolveModelRouting({
+  orgId,
+  developerKeyId,
+  promptText,
+  actualModel,
+  options = {}
+}) {
+  try {
+    // Check global model_routing_preferences toggle for dev key
+    const prefsRes = await query(
+      `SELECT enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
+      [developerKeyId]
+    );
+
+    const isEnabled = prefsRes.rows.length > 0 ? Boolean(prefsRes.rows[0].enabled) : false;
+
+    if (!isEnabled) {
+      return {
+        shouldRoute: false,
+        originalModel: actualModel,
+        targetModel: actualModel,
+        complexityScore: null,
+        category: null,
+        method: 'disabled'
+      };
+    }
+
+    // 1. Run complexity classifier (0ms heuristic or max 200ms LLM judge)
+    const complexityRes = await classifyComplexity(promptText, options);
+
+    // 2. Fetch active providers for org
+    const configuredProviders = await getAvailableProvidersForOrg(orgId);
+
+    // 3. Resolve benchmark-aware cheaper model target
+    const benchmarkTarget = await getBenchmarkAwareSuggestedModel({
+      category: complexityRes.category,
+      actualModel,
+      configuredProviders,
+      minQualityFloor: options.minQualityFloor || 40.0,
+      complexityScore: complexityRes.complexityScore
+    });
+
+    let targetModel = benchmarkTarget ? benchmarkTarget.model : null;
+    let isBenchmarkRouted = Boolean(benchmarkTarget && !benchmarkTarget.isFallbackToStaticTier);
+    let benchmarkScore = benchmarkTarget ? benchmarkTarget.benchmarkScore : null;
+    let benchmarkType = benchmarkTarget ? benchmarkTarget.benchmarkType : null;
+
+    if (targetModel && targetModel !== actualModel) {
+      return {
+        shouldRoute: true,
+        originalModel: actualModel,
+        targetModel,
+        complexityScore: complexityRes.complexityScore,
+        category: complexityRes.category,
+        method: isBenchmarkRouted ? `benchmark-aware-${benchmarkType}` : complexityRes.method,
+        benchmarkScore,
+        benchmarkType,
+        savingsPct: benchmarkTarget ? benchmarkTarget.savingsPct : 0,
+        savingsUsd: benchmarkTarget ? benchmarkTarget.savingsUsd : 0
+      };
+    }
+
+    return {
+      shouldRoute: false,
+      originalModel: actualModel,
+      targetModel: actualModel,
+      complexityScore: complexityRes.complexityScore,
+      category: complexityRes.category,
+      method: complexityRes.method
+    };
+  } catch (err) {
+    console.error('[Model Routing] Pre-forward resolution error (falling back to passthrough):', err.message);
+    return {
+      shouldRoute: false,
+      originalModel: actualModel,
+      targetModel: actualModel,
+      complexityScore: null,
+      category: null,
+      method: 'error-fallback'
+    };
+  }
+}
+
+/**
+ * Asynchronous out-of-band logging for routing decisions and routing miss tracking.
+ */
+export async function logRoutingDecisionAsync({
   orgId,
   developerKeyId,
   sessionId,
-  promptText,
-  model: actualModel,
+  category,
+  originalModel,
+  finalModel,
+  wasAutoRouted,
+  complexityScore = 1,
   inputTokens = 1000,
-  outputTokens = 500
+  outputTokens = 500,
+  routingMiss = false,
+  escalatedToOriginal = false,
+  missReason = null,
+  wastedCheapCostUsd = 0.0,
+  wastedCheapTokens = 0
 }) {
   try {
-    // 1. Check if model routing is enabled for this developer key
-    const prefRes = await query(
-      `SELECT enabled, accepted_categories FROM public.model_routing_preferences WHERE developer_key_id = $1 AND org_id = $2`,
-      [developerKeyId, orgId]
-    );
+    const { savingsPct, savingsUsd } = calculateSavings(originalModel, finalModel, inputTokens, outputTokens);
 
-    const isEnabled = prefRes.rows.length > 0 ? prefRes.rows[0].enabled : false;
-    const acceptedCategories = prefRes.rows.length > 0 ? (prefRes.rows[0].accepted_categories || {}) : {};
-
-    if (!isEnabled) {
-      return null; // Routing disabled for this developer
-    }
-
-    // 2. Classify task category
-    const category = classifyTaskCategory(promptText);
-
-    // 3. Query active configured providers for org
-    const configuredProviders = await getAvailableProvidersForOrg(orgId);
-
-    // 4. Get suggested model filtered by active providers
-    const suggestedModel = getSuggestedModel(category, actualModel, configuredProviders);
-
-    if (!suggestedModel) {
-      return null; // No cheaper model available on org's configured providers
-    }
-
-    // 5. Calculate estimated savings
-    const { savingsPct, savingsUsd } = calculateSavings(actualModel, suggestedModel, inputTokens, outputTokens);
-
-    if (savingsPct <= 0 || savingsUsd <= 0) {
-      return null; // No cost benefit
-    }
-
-    const userAccepted = Boolean(acceptedCategories[category]);
-
-    // 6. Log routing suggestion out-of-band
     await query(
       `INSERT INTO public.routing_suggestions_log (
         org_id, developer_key_id, session_id, category, actual_model, suggested_model,
-        estimated_savings_pct, estimated_savings_usd, user_accepted
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        estimated_savings_pct, estimated_savings_usd, user_accepted, complexity_score,
+        original_model, final_model, was_auto_routed, routing_miss, escalated_to_original,
+        miss_reason, wasted_cheap_cost_usd, wasted_cheap_tokens
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
       [
         orgId,
         developerKeyId,
         sessionId,
-        category,
-        actualModel,
-        suggestedModel,
+        category || 'general',
+        originalModel,
+        finalModel,
         savingsPct,
         savingsUsd,
-        userAccepted
+        wasAutoRouted,
+        complexityScore,
+        originalModel,
+        finalModel,
+        wasAutoRouted,
+        routingMiss,
+        escalatedToOriginal,
+        missReason,
+        wastedCheapCostUsd,
+        wastedCheapTokens
       ]
     );
-
-    return {
-      category,
-      actualModel,
-      suggestedModel,
-      savingsPct,
-      savingsUsd,
-      userAccepted
-    };
   } catch (err) {
-    console.error('[Model Routing] Non-blocking evaluation warning:', err.message);
-    return null;
+    console.error('[Model Routing] Out-of-band decision logging ERROR:', err);
   }
 }

@@ -60,6 +60,35 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [latestRoutingSuggestion, setLatestRoutingSuggestion] = useState(null);
   const [routingToast, setRoutingToast] = useState('');
 
+  // Real-Time Skill Suggestions State
+  const [skillSuggestions, setSkillSuggestions] = useState([]);
+
+  const fetchSkillSuggestions = async () => {
+    try {
+      const res = await fetch('/api/developer/skill-suggestions', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSkillSuggestions(data.suggestions || []);
+      }
+    } catch (err) {
+      console.error('Error fetching skill suggestions:', err);
+    }
+  };
+
+  const handleAcknowledgeSkillSuggestion = async (id) => {
+    try {
+      await fetch(`/api/developer/skill-suggestions/${id}/acknowledge`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      setSkillSuggestions(prev => prev.filter(s => s.id !== id));
+    } catch (err) {
+      console.error('Error acknowledging skill suggestion:', err);
+    }
+  };
+
   const fetchRoutingPreferences = async () => {
     try {
       const res = await fetch('/api/routing/preferences', {
@@ -152,13 +181,14 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
-  // Initial Fetch of Key Details, Profile, Routing
+  // Initial Fetch of Key Details, Profile, Routing, Skill Suggestions
   useEffect(() => {
     fetchKeyDetails();
     if (token) {
       fetchUserProfile();
       fetchRoutingPreferences();
       fetchLatestRoutingSuggestion();
+      fetchSkillSuggestions();
     }
   }, [token]);
 
@@ -417,7 +447,35 @@ export default function DeveloperPortal({ token, onLogout }) {
       </header>
 
       {/* Main Content Area */}
-      <div className="flex-1 max-w-6xl w-full mx-auto p-6 flex flex-col gap-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {/* Real-Time Skill Suggestions Banner */}
+        {skillSuggestions.length > 0 && (
+          <div className="space-y-2">
+            {skillSuggestions.map(s => (
+              <div key={s.id} className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center justify-between shadow-sm animate-fade-in">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400">
+                    <BookOpen className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+                      <span>Real-Time Skill Recommendation (Turn {s.turn_count})</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 uppercase font-mono">{s.category}</span>
+                    </div>
+                    <p className="text-xs text-foreground mt-0.5">{s.suggestion_text}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleAcknowledgeSkillSuggestion(s.id)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-all cursor-pointer flex items-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Acknowledge</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* KEY SWITCHER BAR (If multiple keys assigned) */}
         {keysList.length > 1 && (
@@ -605,10 +663,10 @@ export default function DeveloperPortal({ token, onLogout }) {
                     <div>
                       <div className="flex items-center gap-2">
                         <Zap className="w-4 h-4 text-emerald-400" />
-                        <h2 className="text-base font-bold text-foreground">Model Routing Suggestions</h2>
+                        <h2 className="text-base font-bold text-foreground">Model Auto-Routing</h2>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Classify task complexity and surface cheaper model recommendations (Never auto-switches models)
+                        Classify task complexity and automatically route requests to lower-cost models when available
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">

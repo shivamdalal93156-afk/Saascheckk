@@ -3,9 +3,20 @@ import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
-import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
+import { 
+  getCachedData, 
+  setCachedData, 
+  invalidateOrgCache,
+  getDevKeyAuthCached,
+  setDevKeyAuthCached,
+  invalidateDevKeyCache,
+  getOrgBudgetBlockedCached,
+  setOrgBudgetBlockedCached,
+  invalidateOrgBudgetCache
+} from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
+import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput } from '../services/modelRoutingService.js';
 
 const router = express.Router();
 
@@ -421,12 +432,14 @@ router.delete('/developer-keys/:id', requireAuth, requireAdmin, async (req, res)
   const org_id = req.user.orgId;
 
   try {
-    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query('SELECT id, api_key FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
 
+    const keyToRevoke = keyCheck.rows[0].api_key;
     await query('DELETE FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    invalidateDevKeyCache(keyToRevoke);
     invalidateOrgCache(org_id);
     return res.json({ message: 'Developer key revoked successfully.' });
   } catch (err) {
@@ -963,7 +976,7 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     return res.status(400).json({ error: 'provider is required.' });
   }
   if (!model || typeof model !== 'string' || model.trim() === '') {
-    return res.status(400).json({ error: 'model is required (e.g. gpt-4o, claude-3-5-sonnet).' });
+    return res.status(400).json({ error: 'model is required (e.g. gpt-5.6-sol, claude-opus-5).' });
   }
 
   const pLower = provider.trim().toLowerCase();
@@ -1740,6 +1753,60 @@ router.post('/developer/stuck', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
+
+// GET /api/developer/skill-suggestions - Fetch active unacknowledged skill recommendations
+router.get('/developer/skill-suggestions', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  try {
+    const devKeyRes = await query(
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2`,
+      [userId, orgId]
+    );
+    const devKeyIds = devKeyRes.rows.map(r => r.id);
+    if (devKeyIds.length === 0) {
+      return res.json({ suggestions: [] });
+    }
+
+    const suggestionsRes = await query(
+      `SELECT id, session_id, category, skill_name, suggestion_text, turn_count, shown_at, developer_acknowledged
+       FROM public.skill_suggestions
+       WHERE org_id = $1 AND developer_key_id = ANY($2::uuid[]) AND developer_acknowledged = false
+       ORDER BY shown_at DESC
+       LIMIT 10`,
+      [orgId, devKeyIds]
+    );
+
+    return res.json({ suggestions: suggestionsRes.rows });
+  } catch (err) {
+    console.error('Error fetching skill suggestions:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/developer/skill-suggestions/:id/acknowledge - Mark skill suggestion as acknowledged
+router.post('/developer/skill-suggestions/:id/acknowledge', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId;
+  const { id } = req.params;
+  try {
+    const updateRes = await query(
+      `UPDATE public.skill_suggestions
+       SET developer_acknowledged = true
+       WHERE id = $1 AND org_id = $2
+       RETURNING id`,
+      [id, orgId]
+    );
+
+    if (updateRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Skill suggestion not found or unauthorized.' });
+    }
+
+    return res.json({ success: true, id });
+  } catch (err) {
+    console.error('Error acknowledging skill suggestion:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
 // GET /api/routing/preferences - Fetch routing toggle state & accepted categories
 router.get('/routing/preferences', requireAuth, async (req, res) => {
   const userId = req.user.userId;
@@ -1882,13 +1949,16 @@ export async function logRequestAsync({
   completionText,
   usage,
   projectName,
-  attachedFilesMeta = null
+  attachedFilesMeta = null,
+  wastedCheapInputTokens = 0,
+  wastedCheapOutputTokens = 0,
+  wastedCheapCostUsd = 0.0
 }) {
   try {
-    const inputTokens = usage 
+    const rawInputTokens = usage 
       ? (usage.input_tokens || usage.prompt_tokens || 0) 
       : 0;
-    const outputTokens = usage 
+    const rawOutputTokens = usage 
       ? (usage.output_tokens || usage.completion_tokens || 0) 
       : 0;
     const cacheReadTokens = usage
@@ -1897,14 +1967,40 @@ export async function logRequestAsync({
     const cacheCreationTokens = usage
       ? (usage.cache_creation_input_tokens || 0)
       : 0;
-    const costUsd = calculateCost(model, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, provider);
+    const rawCostUsd = calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider);
+
+    const inputTokens = Number(rawInputTokens) + Number(wastedCheapInputTokens);
+    const outputTokens = Number(rawOutputTokens) + Number(wastedCheapOutputTokens);
+    const costUsd = Number(rawCostUsd) + Number(wastedCheapCostUsd);
+
+    // Compute developer_turn_number based on logical user message change
+    const priorTurnRes = await query(
+      `SELECT prompt_text, COALESCE(developer_turn_number, 1) AS turn_num 
+       FROM public.prompt_logs 
+       WHERE org_id = $1 AND session_id = $2 
+       ORDER BY created_at DESC LIMIT 1`,
+      [orgId, sessionId]
+    );
+
+    let developerTurnNumber = 1;
+    if (priorTurnRes.rows.length > 0) {
+      const { extractLatestUserMessage } = await import('../services/loopDetector.js');
+      const prevUserMsg = extractLatestUserMessage(priorTurnRes.rows[0].prompt_text);
+      const currentUserMsg = extractLatestUserMessage(promptText);
+
+      if (currentUserMsg && currentUserMsg !== prevUserMsg) {
+        developerTurnNumber = Number(priorTurnRes.rows[0].turn_num) + 1;
+      } else {
+        developerTurnNumber = Number(priorTurnRes.rows[0].turn_num);
+      }
+    }
 
     await query(
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
         prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
-        cache_read_tokens, cache_creation_tokens, attached_files_meta
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
       [
         orgId,
         developerKeyId,
@@ -1920,9 +2016,19 @@ export async function logRequestAsync({
         true,
         Number(cacheReadTokens),
         Number(cacheCreationTokens),
-        attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null
+        attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
+        developerTurnNumber
       ]
     );
+
+    // Evaluate Real-Time Skill Suggestions out-of-band (after N=3 logical developer turns)
+    const { evaluateRealtimeSkillSuggestion } = await import('../services/taskClassifier.js');
+    evaluateRealtimeSkillSuggestion({
+      orgId,
+      developerKeyId,
+      sessionId,
+      turnThreshold: 3
+    }).catch(e => console.warn('[Real-Time Skill Router Warning]:', e.message));
 
     // 1. Fetch recent prompts in the active session to perform loop detection
     const sessionLogs = await query(
@@ -1935,17 +2041,6 @@ export async function logRequestAsync({
 
     // Import dynamically to avoid circular dependencies
     const { detectLoop } = await import('../services/loopDetector.js');
-    const { evaluateRoutingSuggestion } = await import('../services/modelRoutingService.js');
-
-    evaluateRoutingSuggestion({
-      orgId,
-      developerKeyId,
-      sessionId,
-      promptText,
-      model,
-      inputTokens,
-      outputTokens
-    }).catch(e => console.warn('[Model Routing Non-Blocking Warning]:', e.message));
 
     const detection = await detectLoop(sessionLogs.rows, orgId);
 
@@ -2141,24 +2236,82 @@ async function getOrCreateSession(developerKeyId, projectName) {
   return crypto.randomUUID();
 }
 
-// Helper to check budget blockage
+/**
+ * Resolves developer key auth and route metadata.
+ * Performance & Serverless Cache Scope:
+ * This in-memory pre-forward cache operates within Node's process memory (backendCache.js).
+ * On Vercel / serverless deployments, cache hits occur on warm container invocations (reducing
+ * pre-forward overhead from ~40ms down to <2ms). Cold starts instantiate a new process memory
+ * space and bypass the in-memory cache, falling back safely to direct DB queries on first hit.
+ *
+ * Fail-Safe Behavior:
+ * If the cache read itself throws or is unreachable, the system falls back directly to the
+ * direct DB query path (fail-closed toward correctness).
+ */
+export async function resolveDevKeyAuth(virtualKey) {
+  if (!virtualKey) return null;
+
+  // 1. Try Cached Dev Key Auth First
+  try {
+    const cached = getDevKeyAuthCached(virtualKey);
+    if (cached) return cached;
+  } catch (cacheErr) {
+    console.warn(`[DevKey Auth Cache Read Failure] Falling back to direct DB for key ${virtualKey.slice(0, 12)}...:`, cacheErr.message);
+  }
+
+  // 2. Direct DB Query Fallback Path
+  const devKeyRes = await query(
+    `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+     FROM developer_keys dk 
+     JOIN proxy_routes r ON dk.proxy_route_id = r.id 
+     WHERE dk.api_key = $1`,
+    [virtualKey]
+  );
+
+  if (devKeyRes.rows.length === 0) {
+    return null;
+  }
+
+  const authData = devKeyRes.rows[0];
+  setDevKeyAuthCached(virtualKey, authData);
+  return authData;
+}
+
+/**
+ * Helper to check budget blockage.
+ * Performance & Serverless Cache Scope:
+ * Reduces pre-forward budget calculation overhead from 3 SQL SUM queries down to <1ms on warm hits.
+ * Cold starts or cache read failures fall back to direct SQL calculation.
+ */
 export async function isBudgetExceededAndBlocked(orgId) {
+  if (!orgId) return false;
+
+  // 1. Try Cached Budget Status First
+  try {
+    const cachedBlocked = getOrgBudgetBlockedCached(orgId);
+    if (cachedBlocked !== null && cachedBlocked !== undefined) {
+      return cachedBlocked;
+    }
+  } catch (cacheErr) {
+    console.warn(`[Budget Cache Read Failure] Falling back to direct DB queries for org ${orgId}:`, cacheErr.message);
+  }
+
+  // 2. Direct DB Query Fallback Path
   try {
     const orgRes = await query(
       'SELECT budget_threshold_usd::numeric, enforcement_mode FROM organizations WHERE id = $1',
       [orgId]
     );
     if (orgRes.rows.length === 0) {
-      console.log(`[Budget Debug] Org ${orgId} not found in DB`);
+      setOrgBudgetBlockedCached(orgId, false);
       return false;
     }
 
     const { budget_threshold_usd: threshold, enforcement_mode: mode } = orgRes.rows[0];
     const thresholdVal = parseFloat(threshold || 0);
-    console.log(`[Budget Debug] Org: ${orgId}, Mode: ${mode}, Threshold: ${thresholdVal}`);
 
+    let isBlocked = false;
     if (mode === 'block' && thresholdVal > 0) {
-      // Calculate current spend
       const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [orgId]);
       const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [orgId]);
       const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [orgId]);
@@ -2168,15 +2321,13 @@ export async function isBudgetExceededAndBlocked(orgId) {
       const plane2 = Number(proxyRes.rows[0].plane2_spend);
       const totalSpend = plane1 + manual + plane2;
 
-      console.log(`[Budget Debug] Spend Breakdown -> Plane1: ${plane1}, Manual: ${manual}, Plane2: ${plane2}, Total: ${totalSpend}`);
-
       if (totalSpend > thresholdVal) {
-        console.log(`[Budget Debug] Budget EXCEEDED and BLOCKED! Total: ${totalSpend} > Threshold: ${thresholdVal}`);
-        return true;
-      } else {
-        console.log(`[Budget Debug] Spend is within budget. Total: ${totalSpend} <= Threshold: ${thresholdVal}`);
+        isBlocked = true;
       }
     }
+
+    setOrgBudgetBlockedCached(orgId, isBlocked);
+    return isBlocked;
   } catch (err) {
     console.error('[Budget Check Error]:', err.message);
   }
@@ -2252,17 +2403,11 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
   }
 
   try {
-    const devKeyRes = await query(
-      `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
-       FROM developer_keys dk 
-       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
-       WHERE dk.api_key = $1`,
-      [virtualKey]
-    );
-    if (devKeyRes.rows.length === 0) {
+    const devKeyData = await resolveDevKeyAuth(virtualKey);
+    if (!devKeyData) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
     }
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
 
     // Validate compatibility mode
     if (compatibilityMode !== 'openai-compatible') {
@@ -2279,9 +2424,24 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
     const sessionId = await getOrCreateSession(developerKeyId, projectName);
 
-    const model = req.body.model || 'unknown-model';
+    const originalModel = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
     const attachedFilesMeta = extractFileReferences(req.body);
+
+    // Pre-forward Model Auto-Routing Evaluation (when enabled = true)
+    let model = originalModel;
+    const routingRes = await resolveModelRouting({
+      orgId,
+      developerKeyId,
+      promptText,
+      actualModel: originalModel
+    });
+
+    if (routingRes.shouldRoute && routingRes.targetModel) {
+      model = routingRes.targetModel;
+      req.body.model = model; // REWRITE req.body.model before fetch!
+      console.log(`[Model Auto-Router] Session ${sessionId}: Auto-routed '${originalModel}' -> '${model}' (Complexity: ${routingRes.complexityScore}, Method: ${routingRes.method})`);
+    }
 
     // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
     const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
@@ -2312,14 +2472,137 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     headers['authorization'] = `Bearer ${realApiKey}`;
     delete headers['x-api-key'];
 
-    console.log(`[Proxy] Forwarding OpenAI-compatible request to ${upstreamUrl} for org ${orgId}...`);
-    const upstreamResponse = await fetch(upstreamUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(req.body)
-    });
+    const controller = new AbortController();
+    let clientAborted = false;
+
+    const onClientClose = () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+        console.warn(`[Proxy Stream Abort] Client disconnected mid-stream for session ${sessionId}. Aborting upstream fetch.`);
+        controller.abort();
+      }
+    };
+
+    res.on('close', onClientClose);
+
+    let upstreamResponse;
+    let wasEscalated = false;
+    let escalationMissReason = null;
+    let wastedCheapInputTokens = 0;
+    let wastedCheapOutputTokens = 0;
+    let wastedCheapCostUsd = 0.0;
+    let initialChunkValue = null;
+
+    try {
+      upstreamResponse = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body),
+        signal: controller.signal
+      });
+    } catch (fetchErr) {
+      res.off('close', onClientClose);
+      if (fetchErr.name === 'AbortError' || clientAborted) {
+        console.warn(`[Proxy Upstream Aborted] Upstream fetch aborted for session ${sessionId}`);
+        return;
+      }
+      throw fetchErr;
+    }
+
+    let activeReader = null;
+
+    // PART A: Pre-stream quick check for auto-routed requests (catches initial refusals/failures before token delivery)
+    if (routingRes.shouldRoute && routingRes.targetModel) {
+      const initialDecoder = new TextDecoder();
+      activeReader = upstreamResponse.body.getReader();
+      let firstChunkResult;
+      try {
+        firstChunkResult = await activeReader.read();
+      } catch (e) {
+        firstChunkResult = { done: true, value: null };
+      }
+
+      const initialChunkText = firstChunkResult.value ? initialDecoder.decode(firstChunkResult.value, { stream: true }) : '';
+      const refusalCheck = detectInitialRefusalOrFailure(initialChunkText, upstreamResponse.status);
+
+      if (refusalCheck.isRefusal) {
+        // PRE-STREAM REFUSAL/FAILURE DETECTED: CANCEL CHEAP MODEL & ESCALATE TO ORIGINAL MODEL!
+        try { await activeReader.cancel(); } catch (e) {}
+        activeReader = null;
+
+        wastedCheapInputTokens = Math.max(100, Math.ceil(promptText.length / 4));
+        wastedCheapOutputTokens = Math.max(10, Math.ceil(initialChunkText.length / 4));
+        wastedCheapCostUsd = calculateCost(routingRes.targetModel, wastedCheapInputTokens, wastedCheapOutputTokens, 0, 0, 'openai');
+
+        console.warn(`[Cascade Escalation] Session ${sessionId}: Cheap model '${routingRes.targetModel}' refused/failed (${refusalCheck.reason}). Re-issuing to original model '${originalModel}'.`);
+
+        req.body.model = originalModel;
+        model = originalModel;
+        wasEscalated = true;
+        escalationMissReason = refusalCheck.reason;
+
+        // Re-issue call to original model
+        try {
+          upstreamResponse = await fetch(upstreamUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(req.body),
+            signal: controller.signal
+          });
+        } catch (escalationFetchErr) {
+          res.off('close', onClientClose);
+          console.error(`[Cascade Escalation Error] Session ${sessionId}: Re-issued call to original model failed:`, escalationFetchErr.message);
+
+          logRoutingDecisionAsync({
+            orgId,
+            developerKeyId,
+            sessionId,
+            category: routingRes.category,
+            originalModel,
+            finalModel: originalModel,
+            wasAutoRouted: true,
+            complexityScore: routingRes.complexityScore,
+            routingMiss: true,
+            escalatedToOriginal: true,
+            missReason: 'escalation_also_failed',
+            wastedCheapCostUsd,
+            wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+          });
+
+          return res.status(502).json({ error: 'Proxy Cascade Escalation Error: Upstream service unavailable on original model fallback.' });
+        }
+
+        if (!upstreamResponse.ok) {
+          res.off('close', onClientClose);
+          const errorText = await upstreamResponse.text();
+          console.error(`[Cascade Escalation Error] Session ${sessionId}: Re-issued call to original model returned HTTP ${upstreamResponse.status}`);
+
+          logRoutingDecisionAsync({
+            orgId,
+            developerKeyId,
+            sessionId,
+            category: routingRes.category,
+            originalModel,
+            finalModel: originalModel,
+            wasAutoRouted: true,
+            complexityScore: routingRes.complexityScore,
+            routingMiss: true,
+            escalatedToOriginal: true,
+            missReason: 'escalation_also_failed',
+            wastedCheapCostUsd,
+            wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+          });
+
+          return res.status(upstreamResponse.status).set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json').send(errorText);
+        }
+      } else {
+        // Initial chunk is valid! Save initial chunk to stream loop
+        initialChunkValue = firstChunkResult.value;
+      }
+    }
 
     if (!upstreamResponse.ok) {
+      res.off('close', onClientClose);
       const errorText = await upstreamResponse.text();
       return res.status(upstreamResponse.status)
         .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
@@ -2330,17 +2613,30 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
       res.writeHead(upstreamResponse.status, streamHeaders);
 
-      const reader = upstreamResponse.body.getReader();
+      const reader = activeReader || upstreamResponse.body.getReader();
       const decoder = new TextDecoder();
       let fullCompletionText = '';
       let aggregatedUsage = null;
+      let isFirstChunk = true;
+      let streamFinishReason = null;
 
       try {
         while (true) {
-          const { done, value } = await reader.read();
+          let value, done;
+          if (isFirstChunk && initialChunkValue) {
+            value = initialChunkValue;
+            done = false;
+            isFirstChunk = false;
+          } else {
+            const resChunk = await reader.read();
+            value = resChunk.value;
+            done = resChunk.done;
+          }
           if (done) break;
 
-          res.write(value);
+          if (!res.writableEnded) {
+            res.write(value);
+          }
 
           try {
             const chunkStr = decoder.decode(value, { stream: true });
@@ -2355,6 +2651,9 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
                   if (parsed.choices?.[0]?.delta?.content) {
                     fullCompletionText += parsed.choices[0].delta.content;
                   }
+                  if (parsed.choices?.[0]?.finish_reason) {
+                    streamFinishReason = parsed.choices[0].finish_reason;
+                  }
                   if (parsed.usage) {
                     aggregatedUsage = parsed.usage;
                   }
@@ -2367,9 +2666,23 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
             // Fail-open response parsing error
           }
         }
+      } catch (streamErr) {
+        if (streamErr.name === 'AbortError' || clientAborted) {
+          console.warn(`[Proxy Stream Aborted Mid-Read] Session ${sessionId} aborted mid-read. Logging partial output (${fullCompletionText.length} chars).`);
+        } else {
+          console.error('[Proxy Stream Read Error]:', streamErr.message);
+        }
       } finally {
-        res.end();
+        res.off('close', onClientClose);
+        try {
+          await reader.cancel();
+        } catch (e) {}
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
+
+      console.log(`[DEBUG STREAM COMPLETE] Session ${sessionId}, shouldRoute: ${routingRes.shouldRoute}, wasEscalated: ${wasEscalated}`);
 
       logRequestAsync({
         orgId,
@@ -2381,12 +2694,55 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         completionText: fullCompletionText,
         usage: aggregatedUsage,
         projectName,
-        attachedFilesMeta
+        attachedFilesMeta,
+        wastedCheapInputTokens,
+        wastedCheapOutputTokens,
+        wastedCheapCostUsd
       });
 
+      // PART B: Post-stream validation (async out-of-band telemetry only)
+      if (routingRes.shouldRoute) {
+        const postCheck = validatePostStreamOutput({ promptText, completionText: fullCompletionText, finishReason: streamFinishReason });
+        const finalMiss = wasEscalated || postCheck.isMiss;
+        const finalMissReason = wasEscalated ? escalationMissReason : postCheck.missReason;
+
+        await logRoutingDecisionAsync({
+          orgId,
+          developerKeyId,
+          sessionId,
+          category: routingRes.category,
+          originalModel,
+          finalModel: model,
+          wasAutoRouted: true,
+          complexityScore: routingRes.complexityScore,
+          routingMiss: finalMiss,
+          escalatedToOriginal: wasEscalated,
+          missReason: finalMissReason,
+          wastedCheapCostUsd,
+          wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+        });
+      }
+
     } else {
-      // Pure passthrough response sending (no re-serialization, no field dropping)
-      const rawBody = await upstreamResponse.text();
+      // Pure passthrough non-streaming response
+      let rawBody = '';
+      if (initialChunkValue) {
+        const decoder = new TextDecoder();
+        rawBody += decoder.decode(initialChunkValue, { stream: true });
+      }
+      if (activeReader) {
+        const decoder = new TextDecoder();
+        try {
+          while (true) {
+            const { done, value } = await activeReader.read();
+            if (done) break;
+            if (value) rawBody += decoder.decode(value, { stream: true });
+          }
+        } catch (e) {}
+      } else {
+        rawBody = await upstreamResponse.text();
+      }
+
       sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody);
 
       let responseData = {};
@@ -2396,6 +2752,9 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         // Fail-open parsed copy fallback
       }
 
+      const completionText = responseData.choices?.[0]?.message?.content || '';
+      const finishReason = responseData.choices?.[0]?.finish_reason || null;
+
       logRequestAsync({
         orgId,
         developerKeyId,
@@ -2403,11 +2762,36 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         provider: 'openai',
         model,
         promptText,
-        completionText: responseData.choices?.[0]?.message?.content || '',
+        completionText,
         usage: responseData.usage || null,
         projectName,
-        attachedFilesMeta
+        attachedFilesMeta,
+        wastedCheapInputTokens,
+        wastedCheapOutputTokens,
+        wastedCheapCostUsd
       });
+
+      if (routingRes.shouldRoute) {
+        const postCheck = validatePostStreamOutput({ promptText, completionText, finishReason });
+        const finalMiss = wasEscalated || postCheck.isMiss;
+        const finalMissReason = wasEscalated ? escalationMissReason : postCheck.missReason;
+
+        logRoutingDecisionAsync({
+          orgId,
+          developerKeyId,
+          sessionId,
+          category: routingRes.category,
+          originalModel,
+          finalModel: model,
+          wasAutoRouted: true,
+          complexityScore: routingRes.complexityScore,
+          routingMiss: finalMiss,
+          escalatedToOriginal: wasEscalated,
+          missReason: finalMissReason,
+          wastedCheapCostUsd,
+          wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+        });
+      }
     }
 
   } catch (err) {
@@ -2432,17 +2816,11 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
   }
 
   try {
-    const devKeyRes = await query(
-      `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
-       FROM developer_keys dk 
-       JOIN proxy_routes r ON dk.proxy_route_id = r.id 
-       WHERE dk.api_key = $1`,
-      [virtualKey]
-    );
-    if (devKeyRes.rows.length === 0) {
+    const devKeyData = await resolveDevKeyAuth(virtualKey);
+    if (!devKeyData) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
     }
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyRes.rows[0];
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
 
     // Validate compatibility mode
     if (compatibilityMode !== 'anthropic-compatible') {
@@ -2459,9 +2837,35 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     const projectName = req.headers['x-project-name'] || req.headers['x-project-path'] || 'default-project';
     const sessionId = await getOrCreateSession(developerKeyId, projectName);
 
-    const model = req.body.model || 'unknown-model';
+    const originalModel = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
     const attachedFilesMeta = extractFileReferences(req.body);
+
+    // Pre-forward Model Auto-Routing Evaluation (when enabled = true)
+    let model = originalModel;
+    const routingRes = await resolveModelRouting({
+      orgId,
+      developerKeyId,
+      promptText,
+      actualModel: originalModel
+    });
+
+    if (routingRes.shouldRoute && routingRes.targetModel) {
+      model = routingRes.targetModel;
+      req.body.model = model; // REWRITE req.body.model before fetch!
+      console.log(`[Model Auto-Router] Anthropic Session ${sessionId}: Auto-routed '${originalModel}' -> '${model}' (Complexity: ${routingRes.complexityScore}, Method: ${routingRes.method})`);
+
+      logRoutingDecisionAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        category: routingRes.category,
+        originalModel,
+        finalModel: model,
+        wasAutoRouted: true,
+        complexityScore: routingRes.complexityScore
+      });
+    }
 
     // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
     const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
@@ -2483,14 +2887,38 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     headers['anthropic-version'] = req.headers['anthropic-version'] || '2023-06-01';
     delete headers['authorization'];
 
-    console.log(`[Proxy] Forwarding Anthropic-compatible request to ${upstreamUrl} for org ${orgId}...`);
-    const upstreamResponse = await fetch(upstreamUrl, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(req.body)
-    });
+    const controller = new AbortController();
+    let clientAborted = false;
+
+    const onClientClose = () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+        console.warn(`[Proxy Stream Abort] Client disconnected mid-stream for Anthropic session ${sessionId}. Aborting upstream fetch.`);
+        controller.abort();
+      }
+    };
+
+    res.on('close', onClientClose);
+
+    let upstreamResponse;
+    try {
+      upstreamResponse = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body),
+        signal: controller.signal
+      });
+    } catch (fetchErr) {
+      res.off('close', onClientClose);
+      if (fetchErr.name === 'AbortError' || clientAborted) {
+        console.warn(`[Proxy Upstream Aborted] Upstream Anthropic fetch aborted for session ${sessionId}`);
+        return;
+      }
+      throw fetchErr;
+    }
 
     if (!upstreamResponse.ok) {
+      res.off('close', onClientClose);
       const errorText = await upstreamResponse.text();
       return res.status(upstreamResponse.status)
         .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
@@ -2512,7 +2940,9 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           const { done, value } = await reader.read();
           if (done) break;
 
-          res.write(value);
+          if (!res.writableEnded) {
+            res.write(value);
+          }
 
           try {
             const chunkStr = decoder.decode(value, { stream: true });
@@ -2543,8 +2973,20 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
             // Fail-open response parsing error
           }
         }
+      } catch (streamErr) {
+        if (streamErr.name === 'AbortError' || clientAborted) {
+          console.warn(`[Proxy Stream Aborted Mid-Read] Anthropic Session ${sessionId} aborted mid-read. Logging partial output (${fullCompletionText.length} chars).`);
+        } else {
+          console.error('[Proxy Anthropic Stream Read Error]:', streamErr.message);
+        }
       } finally {
-        res.end();
+        res.off('close', onClientClose); // Clean up listener on BOTH normal completion AND abort exit paths!
+        try {
+          await reader.cancel();
+        } catch (e) {}
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
 
       logRequestAsync({

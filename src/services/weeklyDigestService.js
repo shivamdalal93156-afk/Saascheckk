@@ -386,7 +386,7 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
               'Authorization': `Bearer ${apiKey}`
             },
             body: JSON.stringify({
-              model: 'gpt-4o-mini',
+              model: 'gpt-5.6-luna',
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userMessageText }
@@ -409,7 +409,7 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
               'Authorization': `Bearer ${apiKey}`
             },
             body: JSON.stringify({
-              model: 'deepseek-chat',
+              model: 'deepseek-v4-flash',
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userMessageText }
@@ -564,12 +564,9 @@ export async function getLatestWeeklyInsights(orgId) {
  * Priority order (highest to lowest): Debugging > Database Schema > API Integration > Data Analysis > PDF/Document > Frontend UI > Generic.
  * First match wins.
  */
-import { classifyTaskCategory, getSkillRecommendationForCategory } from './taskClassifier.js';
+import { classifyTaskCategory, getSkillRecommendationForCategory, classifyTaskAndRecommendSkill } from './taskClassifier.js';
 
-export function classifyTaskAndRecommendSkill(fullText, turnCount) {
-  const category = classifyTaskCategory(fullText);
-  return getSkillRecommendationForCategory(category, turnCount);
-}
+export { classifyTaskAndRecommendSkill };
 
 /**
  * Generates the Daily Before/After Prompt-Comparison Digest Report for Founders and Developers.

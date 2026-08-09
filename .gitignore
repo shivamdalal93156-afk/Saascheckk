@@ -48,3 +48,6 @@ scripts/test-refinement-real.js
 
 # Local fact databases
 database/fact_store.json
+
+# Reference codebases
+reference/

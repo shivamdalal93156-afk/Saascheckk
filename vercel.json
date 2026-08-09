@@ -15,6 +15,32 @@
   ],
   "routes": [
     {
+      "src": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "saascheckk.vercel.app"
+        }
+      ],
+      "status": 301,
+      "headers": {
+        "Location": "https://www.saascheck.software/$1"
+      }
+    },
+    {
+      "src": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "saascheck.software"
+        }
+      ],
+      "status": 301,
+      "headers": {
+        "Location": "https://www.saascheck.software/$1"
+      }
+    },
+    {
       "src": "/api/(.*)",
       "dest": "api/index.js"
     },
@@ -23,11 +49,19 @@
       "dest": "api/index.js"
     },
     {
+      "src": "/sitemap.xml",
+      "dest": "frontend/sitemap.xml"
+    },
+    {
+      "src": "/robots.txt",
+      "dest": "frontend/robots.txt"
+    },
+    {
       "src": "/assets/(.*)",
       "dest": "frontend/assets/$1"
     },
     {
-      "src": "/([^/]+\\.(png|ico|jpg|svg|json))",
+      "src": "/([^/]+\\.(png|ico|jpg|svg|json|xml|txt))",
       "dest": "frontend/$1"
     },
     {

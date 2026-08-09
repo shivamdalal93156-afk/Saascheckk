@@ -1738,6 +1738,8 @@ router.post('/developer/stuck', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Error handling manual stuck trigger:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
 // GET /api/routing/preferences - Fetch routing toggle state & accepted categories
 router.get('/routing/preferences', requireAuth, async (req, res) => {
   const userId = req.user.userId;

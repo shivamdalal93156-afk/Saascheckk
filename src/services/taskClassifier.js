@@ -10,12 +10,36 @@ import { query } from '../config/db.js';
  */
 
 export const CATEGORY_SKILL_MAP = {
-  'debugging': 'debug-investigation',
-  'database': 'db-schema-migrations',
-  'api': 'api-contract-spec',
-  'data-analysis': 'data-analysis-rules',
-  'document-generation': 'pdf-document-formatting',
-  'frontend-ui': 'frontend-design'
+  'debugging': {
+    skill_name: 'debug-investigation',
+    short_description: 'Diagnostic logging and step-by-step bug investigation',
+    verification: 'Error reproduction test passes and root cause log trace is confirmed'
+  },
+  'database': {
+    skill_name: 'db-schema-migrations',
+    short_description: 'PostgreSQL schema design and migration conventions',
+    verification: 'Migration runs cleanly and rollback is tested'
+  },
+  'api': {
+    skill_name: 'api-contract-spec',
+    short_description: 'REST endpoint definitions and request payload contracts',
+    verification: 'Endpoint returns expected 200 payload and matches contract schema'
+  },
+  'data-analysis': {
+    skill_name: 'data-analysis-rules',
+    short_description: 'Data transformation, aggregation, and chart formatting',
+    verification: 'Output data matches target schema and aggregation numbers reconcile'
+  },
+  'document-generation': {
+    skill_name: 'pdf-document-formatting',
+    short_description: 'PDF report layout, styling, and document export rules',
+    verification: 'Document builds without overflow and visual export layout passes'
+  },
+  'frontend-ui': {
+    skill_name: 'frontend-design',
+    short_description: 'React component patterns, Tailwind tokens, and UI styling',
+    verification: 'Component renders without console errors and matches design tokens'
+  }
 };
 
 export function classifyTaskCategory(promptText) {
@@ -211,7 +235,10 @@ export function getSkillRecommendationForCategory(category, turnCount = 1) {
  */
 export function classifyTaskAndRecommendSkill(fullText, turnCount = 1) {
   const category = classifyTaskCategory(fullText);
-  const skillName = CATEGORY_SKILL_MAP[category] || 'general-rules';
+  const entry = CATEGORY_SKILL_MAP[category];
+  const skillName = typeof entry === 'object' ? entry.skill_name : (entry || 'general-rules');
+  const shortDescription = typeof entry === 'object' ? entry.short_description : '';
+  const verification = typeof entry === 'object' ? (entry.verification || '') : '';
   const isMatched = category !== 'general';
 
   const suggestionText = isMatched 
@@ -221,21 +248,90 @@ export function classifyTaskAndRecommendSkill(fullText, turnCount = 1) {
   return {
     category,
     skillName,
+    shortDescription,
+    verification,
     suggestionText,
     isMatched
   };
 }
 
 /**
+ * Lightweight LLM Difficulty / Iteration Judge for Skill Suggestions.
+ * Evaluates whether a multi-turn session has reached genuine difficulty/iteration
+ * (repeated corrections, multi-step troubleshooting, re-prompting on same problem).
+ * Uses DeepSeek/OpenAI out-of-band call with strict timeout cap.
+ */
+export async function judgeSessionDifficulty(fullText, turnCount, options = {}) {
+  const apiKey = options.apiKey || process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    // Signal fallback to turn-count N >= 3 rule when API key is missing
+    return null;
+  }
+
+  const timeoutMs = options.timeoutMs || 400; // 400ms timeout cap for out-of-band judge
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const isDeepSeek = options.isDeepSeek !== undefined ? options.isDeepSeek : Boolean(process.env.DEEPSEEK_API_KEY);
+    const endpoint = options.endpoint || (isDeepSeek 
+      ? 'https://api.deepseek.com/chat/completions'
+      : 'https://api.openai.com/v1/chat/completions');
+
+    const systemPrompt = `You are a Session Difficulty & Iteration Judge for AI coding assistants.
+Analyze the session prompt history and turn count (${turnCount} turns). Determine if the session shows signs of genuine difficulty or iteration (e.g. repeated error corrections, multi-step debugging, re-prompting on same problem, complex multi-turn work).
+Output ONLY raw JSON: {"is_iterative_or_difficult": true|false, "reason": "brief explanation"}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: isDeepSeek ? 'deepseek-v4-flash' : 'gpt-5.6-luna',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: fullText.slice(-2000) }
+        ],
+        max_tokens: 60,
+        temperature: 0.0
+      }),
+      signal: controller.signal
+    });
+
+    clearTimeout(timer);
+
+    if (res.ok) {
+      const data = await res.json();
+      const rawContent = data.choices?.[0]?.message?.content || '';
+      const firstBrace = rawContent.indexOf('{');
+      const lastBrace = rawContent.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace !== -1) {
+        const jsonStr = rawContent.slice(firstBrace, lastBrace + 1);
+        const parsed = JSON.parse(jsonStr);
+        return Boolean(parsed.is_iterative_or_difficult);
+      }
+    }
+    return null; // Fallback
+  } catch (err) {
+    clearTimeout(timer);
+    return null; // Fallback on timeout or error
+  }
+}
+
+/**
  * Low-Latency Per-Session Skill Recommendation Trigger
  * Evaluates session logical turn count based strictly on MAX(developer_turn_number).
- * Triggers after every N=3 logical developer turns (configurable).
+ * Uses turnCount >= 2 as a cheap pre-filter, then runs an out-of-band difficulty/iteration judge.
+ * Falls back to fixed N=3 turn-count behavior if difficulty judge times out or fails.
  */
 export async function evaluateRealtimeSkillSuggestion({
   orgId,
   developerKeyId,
   sessionId,
-  turnThreshold = 3
+  turnThreshold = 3,
+  judgeOptions = {}
 }) {
   try {
     // 1. Grouped logical turn count query (MAX developer_turn_number)
@@ -248,12 +344,12 @@ export async function evaluateRealtimeSkillSuggestion({
 
     const turnCount = turnRes.rows.length > 0 ? (Number(turnRes.rows[0].max_turn) || 0) : 0;
 
-    // Trigger evaluation ONLY on multiples of N=3 logical developer turns
-    if (turnCount < turnThreshold || turnCount % turnThreshold !== 0) {
+    // Cheap Pre-filter: Don't evaluate at all before turn 2 (avoids wasting calls on trivial turn 1 sessions)
+    if (turnCount < 2) {
       return { suggested: false, reason: 'turn-threshold-not-met', turnCount };
     }
 
-    // 2. Fetch aggregated session text for category classification
+    // 2. Fetch aggregated session text for category classification & difficulty judgment
     const logsRes = await query(
       `SELECT prompt_text FROM public.prompt_logs
        WHERE org_id = $1 AND session_id = $2
@@ -269,7 +365,25 @@ export async function evaluateRealtimeSkillSuggestion({
       return { suggested: false, reason: 'generic-category', turnCount };
     }
 
-    // 3. Log recommendation idempotently to skill_suggestions
+    // 3. Out-of-band Difficulty / Iteration Judgment
+    let isWarranted = false;
+    const difficultyResult = await judgeSessionDifficulty(fullText, turnCount, judgeOptions);
+
+    if (difficultyResult !== null) {
+      // Difficulty judge succeeded
+      isWarranted = difficultyResult;
+      console.log(`[Real-Time Skill Router Debug] Session: ${sessionId}, Turn: ${turnCount}, LLM Difficulty Judge Result: ${isWarranted}`);
+    } else {
+      // Fallback discipline: Fall back to fixed turn-count rule (turnCount >= turnThreshold && turnCount % turnThreshold === 0)
+      isWarranted = (turnCount >= turnThreshold && turnCount % turnThreshold === 0);
+      console.log(`[Real-Time Skill Router Debug] Session: ${sessionId}, Turn: ${turnCount}, Fallback Turn-Count Result: ${isWarranted}`);
+    }
+
+    if (!isWarranted) {
+      return { suggested: false, reason: 'session-not-iterative-or-difficult', turnCount };
+    }
+
+    // 4. Log recommendation idempotently to skill_suggestions
     await query(
       `INSERT INTO public.skill_suggestions (
          org_id, developer_key_id, session_id, category, skill_name, suggestion_text, turn_count

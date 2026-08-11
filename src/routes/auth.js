@@ -20,15 +20,16 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || 'dummy_key
 
 // Resend Email Helper
 async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
+  const baseUrl = process.env.APP_BASE_URL || 'https://www.saascheck.software';
   if (!process.env.RESEND_API_KEY || !process.env.RESEND_API_KEY.trim()) {
-    console.log(`[Resend Email Mock]: RESEND_API_KEY missing in process.env. Invite link for ${email}: https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`);
+    console.log(`[Resend Email Mock]: RESEND_API_KEY missing in process.env. Invite link for ${email}: ${baseUrl}/signup?invite_token=${inviteToken}`);
     return { success: true, mock: true };
   }
 
   try {
     const apiKey = process.env.RESEND_API_KEY.trim();
     const resend = new Resend(apiKey);
-    const inviteLink = `https://saascheckk.vercel.app/signup?invite_token=${inviteToken}`;
+    const inviteLink = `${baseUrl}/signup?invite_token=${inviteToken}`;
     
     console.log(`[Resend Invoking]: Attempting to send invite email to ${email} (Key prefix: ${apiKey.slice(0, 7)}...)`);
 

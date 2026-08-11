@@ -463,6 +463,26 @@ export default function DeveloperPortal({ token, onLogout }) {
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 uppercase font-mono">{s.category}</span>
                     </div>
                     <p className="text-xs text-foreground mt-0.5">{s.suggestion_text}</p>
+                    {(s.verification || {
+                      'debugging': 'Error reproduction test passes and root cause log trace is confirmed',
+                      'database': 'Migration runs cleanly and rollback is tested',
+                      'api': 'Endpoint returns expected 200 payload and matches contract schema',
+                      'data-analysis': 'Output data matches target schema and aggregation numbers reconcile',
+                      'document-generation': 'Document builds without overflow and visual export layout passes',
+                      'frontend-ui': 'Component renders without console errors and matches design tokens'
+                    }[s.category]) && (
+                      <p className="text-[11px] text-emerald-400 font-mono mt-1 flex items-center gap-1.5">
+                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span>Verification Step: {s.verification || {
+                          'debugging': 'Error reproduction test passes and root cause log trace is confirmed',
+                          'database': 'Migration runs cleanly and rollback is tested',
+                          'api': 'Endpoint returns expected 200 payload and matches contract schema',
+                          'data-analysis': 'Output data matches target schema and aggregation numbers reconcile',
+                          'document-generation': 'Document builds without overflow and visual export layout passes',
+                          'frontend-ui': 'Component renders without console errors and matches design tokens'
+                        }[s.category]}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <button

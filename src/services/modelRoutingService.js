@@ -145,10 +145,33 @@ const CHEAPER_MODEL_CANDIDATES = {
 };
 
 /**
- * Resolves suggested cheaper model based on task complexity or category,
- * filtering strictly by configured providers for org.
+ * Helper to enforce schema shape compatibility between endpoint route mode
+ * and upstream candidate model provider.
+ * Prevents cross-provider schema failures until full translation layer is enabled.
  */
-export function getSuggestedModel(categoryOrComplexity, actualModel, configuredProviders) {
+export function isModelShapeCompatible(candidateModel, compatibilityMode = 'openai-compatible') {
+  const provider = getProviderForModel(candidateModel);
+
+  if (compatibilityMode === 'openai-compatible') {
+    // Reverted to conservative same-shape allow-list per live traffic verification protocol
+    const ALLOWED_OPENAI_SHAPE_PROVIDERS = new Set(['openai', 'deepseek', 'zhipu', 'moonshot', 'modal']);
+    return ALLOWED_OPENAI_SHAPE_PROVIDERS.has(provider);
+  }
+
+  if (compatibilityMode === 'anthropic-compatible') {
+    // Reverted to conservative same-shape allow-list per live traffic verification protocol
+    const ALLOWED_ANTHROPIC_SHAPE_PROVIDERS = new Set(['anthropic']);
+    return ALLOWED_ANTHROPIC_SHAPE_PROVIDERS.has(provider);
+  }
+
+  return true;
+}
+
+/**
+ * Resolves suggested cheaper model based on task complexity or category,
+ * filtering strictly by configured providers for org and request shape compatibility mode.
+ */
+export function getSuggestedModel(categoryOrComplexity, actualModel, configuredProviders, compatibilityMode = 'openai-compatible') {
   if (!actualModel || !configuredProviders || configuredProviders.size === 0) {
     return null;
   }
@@ -178,8 +201,12 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
 
   const candidates = CHEAPER_MODEL_CANDIDATES[key];
 
-  // Filter candidates to ONLY providers configured for this org and exclude identical model
-  const validCandidates = candidates.filter(c => configuredProviders.has(c.provider) && c.model !== actualModel);
+  // Filter candidates to ONLY providers configured for this org, excluding identical model AND non-matching schema shape
+  const validCandidates = candidates.filter(c => 
+    configuredProviders.has(c.provider) && 
+    c.model !== actualModel &&
+    isModelShapeCompatible(c.model, compatibilityMode)
+  );
 
   if (validCandidates.length === 0) {
     return null;
@@ -334,7 +361,8 @@ export async function getBenchmarkAwareSuggestedModel({
   actualModel,
   configuredProviders,
   minQualityFloor = 40.0,
-  complexityScore = 2
+  complexityScore = 2,
+  compatibilityMode = 'openai-compatible'
 }) {
   // If complexity score is high (4 or 5), do NOT route to cheap model
   if (typeof complexityScore === 'number' && complexityScore >= 4) {
@@ -373,7 +401,7 @@ export async function getBenchmarkAwareSuggestedModel({
   // Partial Coverage Fallback: If DB contains zero benchmark rows for this category/benchmark_type,
   // gracefully fall back to static complexity-tier lookup (getSuggestedModel), not no-routing.
   if (categoryScores.length === 0) {
-    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders);
+    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode);
     if (!staticModel) return null;
     return {
       model: staticModel,
@@ -399,6 +427,9 @@ export async function getBenchmarkAwareSuggestedModel({
 
     // Rule A: Must clear provider availability filter
     if (!configuredProviders.has(provider)) continue;
+
+    // Rule A2: Must match schema shape compatibility mode for endpoint
+    if (!isModelShapeCompatible(candidate.model, compatibilityMode)) continue;
 
     // Calculate candidate cost (input_1m / 1000 * 1 + output_1m / 1000 * 0.5)
     const candidateInputRate = parseFloat(candidate.cost_per_1m_input) / 1000000;
@@ -435,7 +466,7 @@ export async function getBenchmarkAwareSuggestedModel({
     }
 
     // If no DB candidate passed the provider filter, fall back to static tier lookup (e.g. for OpenAI-only orgs)
-    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders);
+    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode);
     if (staticModel && staticModel !== actualModel) {
       return {
         model: staticModel,
@@ -464,9 +495,12 @@ export async function resolveModelRouting({
   developerKeyId,
   promptText,
   actualModel,
-  options = {}
+  options = {},
+  compatibilityMode = 'openai-compatible'
 }) {
   try {
+    const activeMode = options.compatibilityMode || compatibilityMode || 'openai-compatible';
+
     // Check global model_routing_preferences toggle for dev key
     const prefsRes = await query(
       `SELECT enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
@@ -498,7 +532,8 @@ export async function resolveModelRouting({
       actualModel,
       configuredProviders,
       minQualityFloor: options.minQualityFloor || 40.0,
-      complexityScore: complexityRes.complexityScore
+      complexityScore: complexityRes.complexityScore,
+      compatibilityMode: activeMode
     });
 
     let targetModel = benchmarkTarget ? benchmarkTarget.model : null;

@@ -1,8 +1,10 @@
 import express from 'express';
+import { Readable } from 'stream';
 import { query, pool } from '../config/db.js';
 import { encrypt, decrypt } from '../config/encrypt.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
+import { extractLatestUserMessage } from '../services/loopDetector.js';
 import { 
   getCachedData, 
   setCachedData, 
@@ -16,7 +18,21 @@ import {
 } from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
-import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput } from '../services/modelRoutingService.js';
+import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel } from '../services/modelRoutingService.js';
+import {
+  anthropicRequestToHub,
+  hubRequestToAnthropic,
+  geminiRequestToHub,
+  hubRequestToGemini,
+  anthropicResponseToHub,
+  hubResponseToAnthropic,
+  geminiResponseToHub,
+  hubResponseToGemini,
+  AnthropicToHubSseTransform,
+  GeminiToHubSseTransform,
+  HubToAnthropicSseTransform,
+  HubToGeminiSseTransform
+} from '../services/schemaTranslationService.js';
 
 const router = express.Router();
 
@@ -1974,25 +1990,33 @@ export async function logRequestAsync({
     const costUsd = Number(rawCostUsd) + Number(wastedCheapCostUsd);
 
     // Compute developer_turn_number based on logical user message change
-    const priorTurnRes = await query(
-      `SELECT prompt_text, COALESCE(developer_turn_number, 1) AS turn_num 
-       FROM public.prompt_logs 
-       WHERE org_id = $1 AND session_id = $2 
-       ORDER BY created_at DESC LIMIT 1`,
-      [orgId, sessionId]
-    );
-
     let developerTurnNumber = 1;
-    if (priorTurnRes.rows.length > 0) {
-      const { extractLatestUserMessage } = await import('../services/loopDetector.js');
-      const prevUserMsg = extractLatestUserMessage(priorTurnRes.rows[0].prompt_text);
-      const currentUserMsg = extractLatestUserMessage(promptText);
+    try {
+      const timeoutPromise = new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('Turn DB Timeout')), 1500);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+      });
+      const queryPromise = query(
+        `SELECT prompt_text, COALESCE(developer_turn_number, 1) AS turn_num 
+         FROM public.prompt_logs 
+         WHERE org_id = $1 AND session_id = $2 
+         ORDER BY created_at DESC LIMIT 1`,
+        [orgId, sessionId]
+      );
+      const priorTurnRes = await Promise.race([queryPromise, timeoutPromise]);
 
-      if (currentUserMsg && currentUserMsg !== prevUserMsg) {
-        developerTurnNumber = Number(priorTurnRes.rows[0].turn_num) + 1;
-      } else {
-        developerTurnNumber = Number(priorTurnRes.rows[0].turn_num);
+      if (priorTurnRes && priorTurnRes.rows && priorTurnRes.rows.length > 0) {
+        const prevUserMsg = extractLatestUserMessage(priorTurnRes.rows[0].prompt_text);
+        const currentUserMsg = extractLatestUserMessage(promptText);
+
+        if (currentUserMsg && currentUserMsg !== prevUserMsg) {
+          developerTurnNumber = Number(priorTurnRes.rows[0].turn_num) + 1;
+        } else {
+          developerTurnNumber = Number(priorTurnRes.rows[0].turn_num);
+        }
       }
+    } catch (err) {
+      // Fail open to default developerTurnNumber = 1
     }
 
     await query(
@@ -2216,14 +2240,20 @@ export function extractFileReferences(body) {
 // Helper to determine session id (30-min window)
 async function getOrCreateSession(developerKeyId, projectName) {
   try {
-    const res = await query(
+    const timeoutPromise = new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('Session DB Timeout')), 1500);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    });
+    const queryPromise = query(
       `SELECT session_id, created_at FROM prompt_logs 
        WHERE developer_key_id = $1 AND project_name = $2 
        ORDER BY created_at DESC LIMIT 1`,
       [developerKeyId, projectName]
     );
 
-    if (res.rows.length > 0) {
+    const res = await Promise.race([queryPromise, timeoutPromise]);
+
+    if (res && res.rows && res.rows.length > 0) {
       const lastCreatedAt = new Date(res.rows[0].created_at).getTime();
       const diffMs = Date.now() - lastCreatedAt;
       if (diffMs < 30 * 60 * 1000) {
@@ -2231,7 +2261,7 @@ async function getOrCreateSession(developerKeyId, projectName) {
       }
     }
   } catch (err) {
-    console.error('[SaaSCheck Proxy Session Resolution Error] Fail-open fallback:', err.message);
+    // Fail-open to new random UUID if DB query stalls or times out
   }
   return crypto.randomUUID();
 }
@@ -2434,7 +2464,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       orgId,
       developerKeyId,
       promptText,
-      actualModel: originalModel
+      actualModel: originalModel,
+      compatibilityMode: compatibilityMode || 'openai-compatible'
     });
 
     if (routingRes.shouldRoute && routingRes.targetModel) {
@@ -2455,22 +2486,45 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     // Normalize base URL (strip trailing /)
     let cleanBase = upstreamBaseUrl.replace(/\/+$/, '');
 
-    // Deduplicate /v1 if present in both cleanBase and cleanPath, or add v1/ if missing from both
     if (cleanBase.endsWith('/v1') && cleanPath.startsWith('v1/')) {
       cleanBase = cleanBase.slice(0, -3);
-    } else if (!cleanBase.endsWith('/v1') && cleanPath.startsWith('chat/completions')) {
+    } else if (cleanBase.includes('generativelanguage.googleapis.com') && cleanBase.endsWith('/openai') && cleanPath.startsWith('v1/')) {
+      cleanPath = cleanPath.slice(3);
+    } else if (!cleanBase.endsWith('/v1') && !cleanBase.endsWith('/openai') && cleanPath.startsWith('chat/completions')) {
       cleanPath = 'v1/' + cleanPath;
     }
 
     const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-    const upstreamUrl = `${cleanBase}/${cleanPath}${queryString}`;
+    let upstreamUrl = `${cleanBase}/${cleanPath}${queryString}`;
 
-    // Forward all incoming client headers as-is, swapping only key and removing conflicting/sensitive headers
-    const headers = { ...req.headers };
-    delete headers.host;
-    delete headers['content-length'];
-    headers['authorization'] = `Bearer ${realApiKey}`;
-    delete headers['x-api-key'];
+    let outgoingBody = req.body;
+    let headers = { 'content-type': 'application/json' };
+    const targetProvider = getProviderForModel(model);
+
+    if (targetProvider === 'anthropic' && !cleanBase.includes('anthropic.com')) {
+      outgoingBody = hubRequestToAnthropic(req.body);
+      headers['x-api-key'] = realApiKey;
+      headers['anthropic-version'] = req.headers['anthropic-version'] || '2023-06-01';
+      if (cleanBase.endsWith('/v1')) {
+        upstreamUrl = `${cleanBase}/messages`;
+      } else {
+        upstreamUrl = `${cleanBase}/v1/messages`;
+      }
+    } else if (targetProvider === 'google' && !cleanBase.endsWith('/openai')) {
+      outgoingBody = hubRequestToGemini(req.body);
+      const streamMethod = req.body.stream ? 'streamGenerateContent' : 'generateContent';
+      const geminiModel = model.replace(/^google\//, '');
+      const sseParam = req.body.stream ? '&alt=sse' : '';
+      upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:${streamMethod}?key=${realApiKey}${sseParam}`;
+    } else {
+      headers = {
+        'content-type': req.headers['content-type'] || 'application/json',
+        'authorization': `Bearer ${realApiKey}`
+      };
+      if (req.headers['anthropic-version']) {
+        headers['anthropic-version'] = req.headers['anthropic-version'];
+      }
+    }
 
     const controller = new AbortController();
     let clientAborted = false;
@@ -2493,11 +2547,13 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     let wastedCheapCostUsd = 0.0;
     let initialChunkValue = null;
 
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    if (timeoutId && typeof timeoutId.unref === 'function') timeoutId.unref();
     try {
       upstreamResponse = await fetch(upstreamUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify(req.body),
+        body: JSON.stringify(outgoingBody),
         signal: controller.signal
       });
     } catch (fetchErr) {
@@ -2507,12 +2563,14 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         return;
       }
       throw fetchErr;
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     let activeReader = null;
 
     // PART A: Pre-stream quick check for auto-routed requests (catches initial refusals/failures before token delivery)
-    if (routingRes.shouldRoute && routingRes.targetModel) {
+    if (routingRes.shouldRoute && routingRes.targetModel && req.body.stream) {
       const initialDecoder = new TextDecoder();
       activeReader = upstreamResponse.body.getReader();
       let firstChunkResult;
@@ -2540,17 +2598,31 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         model = originalModel;
         wasEscalated = true;
         escalationMissReason = refusalCheck.reason;
+        if (activeReader) {
+          try { await activeReader.cancel(); } catch (e) {}
+        }
+        initialChunkValue = null;
+        activeReader = null;
 
-        // Re-issue call to original model
+        // Re-issue call to original model with fresh controller
+        const escalationController = new AbortController();
+        const onEscalationClose = () => escalationController.abort();
+        res.on('close', onEscalationClose);
+
         try {
+          const reqBodyStr = JSON.stringify(req.body);
           upstreamResponse = await fetch(upstreamUrl, {
             method: 'POST',
-            headers,
-            body: JSON.stringify(req.body),
-            signal: controller.signal
+            headers: {
+              'content-type': 'application/json',
+              'content-length': String(Buffer.byteLength(reqBodyStr)),
+              'authorization': `Bearer ${realApiKey}`
+            },
+            body: reqBodyStr,
+            signal: escalationController.signal
           });
         } catch (escalationFetchErr) {
-          res.off('close', onClientClose);
+          res.off('close', onEscalationClose);
           console.error(`[Cascade Escalation Error] Session ${sessionId}: Re-issued call to original model failed:`, escalationFetchErr.message);
 
           logRoutingDecisionAsync({
@@ -2613,73 +2685,143 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
       res.writeHead(upstreamResponse.status, streamHeaders);
 
-      const reader = activeReader || upstreamResponse.body.getReader();
-      const decoder = new TextDecoder();
       let fullCompletionText = '';
       let aggregatedUsage = null;
-      let isFirstChunk = true;
       let streamFinishReason = null;
 
-      try {
-        while (true) {
-          let value, done;
-          if (isFirstChunk && initialChunkValue) {
-            value = initialChunkValue;
-            done = false;
-            isFirstChunk = false;
-          } else {
-            const resChunk = await reader.read();
-            value = resChunk.value;
-            done = resChunk.done;
-          }
-          if (done) break;
+      if (targetProvider === 'google' && upstreamUrl.includes('models/')) {
+        const streamTransform = new GeminiToHubSseTransform();
+        streamTransform.pipe(res);
 
-          if (!res.writableEnded) {
-            res.write(value);
-          }
+        const reader = activeReader || upstreamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let isFirstChunk = true;
 
-          try {
-            const chunkStr = decoder.decode(value, { stream: true });
-            const lines = chunkStr.split('\n');
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (trimmed.startsWith('data: ')) {
-                const dataStr = trimmed.slice(6);
-                if (dataStr === '[DONE]') continue;
-                try {
-                  const parsed = JSON.parse(dataStr);
-                  if (parsed.choices?.[0]?.delta?.content) {
-                    fullCompletionText += parsed.choices[0].delta.content;
+        const endPromise = new Promise(r => {
+          streamTransform.once('end', r);
+          streamTransform.once('finish', r);
+        });
+        try {
+          while (true) {
+            let value, done;
+            if (isFirstChunk && initialChunkValue) {
+              value = initialChunkValue;
+              done = false;
+              isFirstChunk = false;
+            } else {
+              const resChunk = await reader.read();
+              value = resChunk.value;
+              done = resChunk.done;
+            }
+            if (done) break;
+            if (value) streamTransform.write(decoder.decode(value, { stream: true }));
+          }
+        } catch (e) {
+        } finally {
+          streamTransform.end();
+        }
+
+        await endPromise;
+        fullCompletionText = streamTransform.getFullText();
+        aggregatedUsage = streamTransform.getAggregatedUsage();
+      } else if (targetProvider === 'anthropic' && upstreamUrl.includes('messages')) {
+        const streamTransform = new AnthropicToHubSseTransform();
+        streamTransform.pipe(res);
+
+        const reader = activeReader || upstreamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let isFirstChunk = true;
+
+        const endPromise = new Promise(r => {
+          streamTransform.once('end', r);
+          streamTransform.once('finish', r);
+        });
+        try {
+          while (true) {
+            let value, done;
+            if (isFirstChunk && initialChunkValue) {
+              value = initialChunkValue;
+              done = false;
+              isFirstChunk = false;
+            } else {
+              const resChunk = await reader.read();
+              value = resChunk.value;
+              done = resChunk.done;
+            }
+            if (done) break;
+            if (value) streamTransform.write(decoder.decode(value, { stream: true }));
+          }
+        } catch (e) {
+        } finally {
+          streamTransform.end();
+        }
+
+        await endPromise;
+        fullCompletionText = streamTransform.getFullText();
+        aggregatedUsage = streamTransform.getAggregatedUsage();
+      } else {
+        const reader = activeReader || upstreamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let isFirstChunk = true;
+
+        try {
+          while (true) {
+            let value, done;
+            if (isFirstChunk && initialChunkValue) {
+              value = initialChunkValue;
+              done = false;
+              isFirstChunk = false;
+            } else {
+              const resChunk = await reader.read();
+              value = resChunk.value;
+              done = resChunk.done;
+            }
+            if (done) break;
+
+            if (!res.writableEnded) {
+              res.write(value);
+            }
+
+            try {
+              const chunkStr = decoder.decode(value, { stream: true });
+              const lines = chunkStr.split('\n');
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('data: ')) {
+                  const dataStr = trimmed.slice(6);
+                  if (dataStr === '[DONE]') continue;
+                  try {
+                    const parsed = JSON.parse(dataStr);
+                    if (parsed.choices?.[0]?.delta?.content) {
+                      fullCompletionText += parsed.choices[0].delta.content;
+                    }
+                    if (parsed.choices?.[0]?.finish_reason) {
+                      streamFinishReason = parsed.choices[0].finish_reason;
+                    }
+                    if (parsed.usage) {
+                      aggregatedUsage = parsed.usage;
+                    }
+                  } catch (e) {
+                    // Ignore parser issues on partial event chunks
                   }
-                  if (parsed.choices?.[0]?.finish_reason) {
-                    streamFinishReason = parsed.choices[0].finish_reason;
-                  }
-                  if (parsed.usage) {
-                    aggregatedUsage = parsed.usage;
-                  }
-                } catch (e) {
-                  // Ignore parser issues on partial event chunks
                 }
               }
+            } catch (err) {
+              // Fail-open response parsing error
             }
-          } catch (err) {
-            // Fail-open response parsing error
           }
+        } catch (streamErr) {
+          if (streamErr.name === 'AbortError' || clientAborted) {
+            console.warn(`[Proxy Stream Aborted Mid-Read] Session ${sessionId} aborted mid-read. Logging partial output (${fullCompletionText.length} chars).`);
+          } else {
+            console.error('[Proxy Stream Read Error]:', streamErr.message);
+          }
+        } finally {
+          res.off('close', onClientClose);
         }
-      } catch (streamErr) {
-        if (streamErr.name === 'AbortError' || clientAborted) {
-          console.warn(`[Proxy Stream Aborted Mid-Read] Session ${sessionId} aborted mid-read. Logging partial output (${fullCompletionText.length} chars).`);
-        } else {
-          console.error('[Proxy Stream Read Error]:', streamErr.message);
-        }
-      } finally {
-        res.off('close', onClientClose);
-        try {
-          await reader.cancel();
-        } catch (e) {}
-        if (!res.writableEnded) {
-          res.end();
-        }
+      }
+      if (!res.writableEnded) {
+        res.end();
       }
 
       console.log(`[DEBUG STREAM COMPLETE] Session ${sessionId}, shouldRoute: ${routingRes.shouldRoute}, wasEscalated: ${wasEscalated}`);
@@ -2743,14 +2885,22 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         rawBody = await upstreamResponse.text();
       }
 
-      sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody);
-
       let responseData = {};
       try {
         responseData = JSON.parse(rawBody);
       } catch (e) {
         // Fail-open parsed copy fallback
       }
+
+      if (targetProvider === 'anthropic' && upstreamUrl.includes('messages')) {
+        responseData = anthropicResponseToHub(responseData, model);
+        rawBody = JSON.stringify(responseData);
+      } else if (targetProvider === 'google' && upstreamUrl.includes('models/')) {
+        responseData = geminiResponseToHub(responseData, model);
+        rawBody = JSON.stringify(responseData);
+      }
+
+      sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody);
 
       const completionText = responseData.choices?.[0]?.message?.content || '';
       const finishReason = responseData.choices?.[0]?.finish_reason || null;
@@ -2793,7 +2943,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         });
       }
     }
-
   } catch (err) {
     console.error('[OpenAI Proxy Error]:', err.message, err.stack, err.cause);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
@@ -2847,7 +2996,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       orgId,
       developerKeyId,
       promptText,
-      actualModel: originalModel
+      actualModel: originalModel,
+      compatibilityMode: compatibilityMode || 'anthropic-compatible'
     });
 
     if (routingRes.shouldRoute && routingRes.targetModel) {

@@ -12,7 +12,7 @@ if (!connectionString) {
 }
 
 // Serverless-safe pool configuration (Supabase session pool size limit is 15 connections total)
-const maxConnections = parseInt(process.env.DB_POOL_MAX || '3', 10);
+const maxConnections = parseInt(process.env.DB_POOL_MAX || '10', 10);
 const idleTimeout = parseInt(process.env.DB_IDLE_TIMEOUT_MS || '2000', 10);
 
 export const pool = new Pool({

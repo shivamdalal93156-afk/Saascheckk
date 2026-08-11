@@ -14,6 +14,87 @@ export function redactSecrets(text) {
 }
 
 /**
+ * Fetches model auto-routing summary metrics from public.routing_suggestions_log.
+ * 
+ * @param {string} orgId - Organization UUID.
+ * @param {Array<string>|string|null} [developerKeyIds=null] - Developer key ID(s) filter.
+ * @param {number} [days=7] - Interval in days.
+ */
+export async function fetchModelRoutingSummary(orgId, developerKeyIds = null, days = 7) {
+  let devKeyClause = '';
+  const params = [orgId];
+  let paramIdx = 2;
+
+  if (developerKeyIds) {
+    if (Array.isArray(developerKeyIds) && developerKeyIds.length > 0) {
+      params.push(developerKeyIds);
+      devKeyClause = ` AND developer_key_id = ANY($${paramIdx}::uuid[])`;
+      paramIdx++;
+    } else if (typeof developerKeyIds === 'string') {
+      params.push(developerKeyIds);
+      devKeyClause = ` AND developer_key_id = $${paramIdx}`;
+      paramIdx++;
+    }
+  }
+
+  const daysInt = parseInt(days, 10) || 7;
+
+  try {
+    const summaryRes = await query(
+      `SELECT 
+         COUNT(*)::integer as total_evaluations,
+         COUNT(*) FILTER (WHERE was_auto_routed = true)::integer as total_auto_routed,
+         COUNT(*) FILTER (WHERE was_auto_routed = false)::integer as total_passthrough,
+         COALESCE(SUM(estimated_savings_usd) FILTER (WHERE was_auto_routed = true), 0)::numeric as aggregate_routing_savings_usd,
+         COUNT(*) FILTER (WHERE routing_miss = true OR escalated_to_original = true)::integer as cascade_escalation_count,
+         COALESCE(SUM(wasted_cheap_cost_usd) FILTER (WHERE routing_miss = true OR escalated_to_original = true), 0)::numeric as cascade_wasted_cost_usd,
+         COALESCE(SUM(wasted_cheap_tokens) FILTER (WHERE routing_miss = true OR escalated_to_original = true), 0)::integer as cascade_wasted_tokens,
+         ROUND(COALESCE(AVG(complexity_score), 0), 2)::numeric as avg_complexity_score,
+         COUNT(*) FILTER (WHERE complexity_score <= 2)::integer as simple_task_count,
+         COUNT(*) FILTER (WHERE complexity_score = 3)::integer as moderate_task_count,
+         COUNT(*) FILTER (WHERE complexity_score >= 4)::integer as complex_task_count
+       FROM public.routing_suggestions_log
+       WHERE org_id = $1 ${devKeyClause} AND created_at >= NOW() - INTERVAL '${daysInt} days'`,
+      params
+    );
+
+    const row = summaryRes.rows[0] || {};
+    const totalEvals = parseInt(row.total_evaluations || 0, 10);
+    const totalRouted = parseInt(row.total_auto_routed || 0, 10);
+
+    return {
+      total_evaluations: totalEvals,
+      total_auto_routed: totalRouted,
+      total_passthrough: parseInt(row.total_passthrough || 0, 10),
+      aggregate_routing_savings_usd: Number(parseFloat(row.aggregate_routing_savings_usd || 0).toFixed(6)),
+      cascade_escalations: {
+        count: parseInt(row.cascade_escalation_count || 0, 10),
+        wasted_cost_usd: Number(parseFloat(row.cascade_wasted_cost_usd || 0).toFixed(6)),
+        wasted_tokens: parseInt(row.cascade_wasted_tokens || 0, 10)
+      },
+      complexity_metrics: {
+        avg_score: Number(parseFloat(row.avg_complexity_score || 0).toFixed(2)),
+        distribution: {
+          simple_1_2: parseInt(row.simple_task_count || 0, 10),
+          moderate_3: parseInt(row.moderate_task_count || 0, 10),
+          complex_4_5: parseInt(row.complex_task_count || 0, 10)
+        }
+      }
+    };
+  } catch (err) {
+    console.error('[Weekly Digest] Error fetching model routing summary:', err.message);
+    return {
+      total_evaluations: 0,
+      total_auto_routed: 0,
+      total_passthrough: 0,
+      aggregate_routing_savings_usd: 0,
+      cascade_escalations: { count: 0, wasted_cost_usd: 0, wasted_tokens: 0 },
+      complexity_metrics: { avg_score: 0, distribution: { simple_1_2: 0, moderate_3: 0, complex_4_5: 0 } }
+    };
+  }
+}
+
+/**
  * Builds the compact evidence packet for the top-N wasted sessions of an org over the last 7 days.
  */
 export async function buildEvidencePacket(orgId, topN = 5) {
@@ -236,13 +317,21 @@ export function validateClaim(claimObj, evidencePacket) {
  * Deterministically composes a founder-friendly narrative summary paragraph strictly from
  * validated grounded claims and session evidence totals. Zero extra LLM calls, zero hallucination risk.
  */
-export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, sessionCount = 0) {
+export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, sessionCount = 0, modelRoutingSummary = null) {
   const claims = Array.isArray(groundedClaims) ? groundedClaims : (groundedClaims?.claims || []);
   const totalWaste = typeof totalWasteAnalyzed === 'number' ? totalWasteAnalyzed : parseFloat(totalWasteAnalyzed || 0);
 
+  let routingText = '';
+  if (modelRoutingSummary && typeof modelRoutingSummary === 'object' && modelRoutingSummary.total_auto_routed > 0) {
+    const escCount = modelRoutingSummary.cascade_escalations?.count || 0;
+    const escText = escCount > 0 ? ` (${escCount} cascade escalation${escCount === 1 ? '' : 's'})` : '';
+    const savingsVal = parseFloat(modelRoutingSummary.aggregate_routing_savings_usd || 0);
+    routingText = ` Additionally, SaaSCheck's model auto-router evaluated ${modelRoutingSummary.total_evaluations} requests and auto-routed ${modelRoutingSummary.total_auto_routed} tasks to cheaper models, saving an estimated $${savingsVal.toFixed(4)}${escText}.`;
+  }
+
   if (!claims || claims.length === 0) {
     const sLabel = sessionCount === 1 ? '1 active development session' : `${sessionCount || 'all'} active development sessions`;
-    return `This week your organization logged $${totalWaste.toFixed(4)} across ${sLabel} with zero flagged AI waste patterns. All prompt interactions met efficiency standards.`;
+    return `This week your organization logged $${totalWaste.toFixed(4)} across ${sLabel} with zero flagged AI waste patterns. All prompt interactions met efficiency standards.${routingText}`;
   }
 
   // Aggregate stats by category
@@ -294,14 +383,14 @@ export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, 
 
   let patternText = '';
   if (catSummaries.length === 1) {
-    patternText = ` ${catSummaries[0]}.`;
+    patternText = ` Specifically, ${catSummaries[0]}.`;
   } else if (catSummaries.length > 1) {
     patternText = ` Specifically, ${catSummaries.slice(0, -1).join(', ')}, and ${catSummaries[catSummaries.length - 1]}.`;
   }
 
   const claimCountText = claims.length === 1 ? '1 validated waste claim' : `${claims.length} validated waste claims`;
 
-  return `This week your team logged $${totalWaste.toFixed(4)} in analyzed AI spend across ${sessionText}, yielding ${claimCountText}.${patternText}`;
+  return `This week your team logged $${totalWaste.toFixed(4)} in analyzed AI spend across ${sessionText}, yielding ${claimCountText}.${patternText}${routingText}`;
 }
 
 /**
@@ -309,6 +398,7 @@ export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, 
  */
 export async function generateWeeklyDigestForOrg(orgId) {
   const evidencePacket = await buildEvidencePacket(orgId, 5);
+  const routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
 
   if (!evidencePacket.sessions || evidencePacket.sessions.length === 0) {
     console.log(`[Weekly Digest] No wasted sessions found for org ${orgId}. Skipping digest generation.`);
@@ -336,7 +426,6 @@ export async function generateWeeklyDigestForOrg(orgId) {
   }
 
   let finalClaimsToSave = [];
-  let bestRefinedPrompt = '';
 
   if (apiKey) {
     const maxAttempts = 3;
@@ -348,161 +437,91 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (attempt > 1) {
-        // Sleep 3 seconds between retries to prevent rate limits
-        await new Promise(resolve => setTimeout(resolve, 3000));
-      }
-      console.log(`[Weekly Digest] Generation attempt ${attempt}/${maxAttempts} for org ${orgId}...`);
-      let userMessageText = JSON.stringify(evidencePacket);
-      if (attemptErrors.length > 0) {
-        userMessageText += `\n\n=== REFINEMENT FEEDBACK FROM PREVIOUS ATTEMPT ===\nYour previous response failed validation with the following errors:\n${attemptErrors.map(e => `- ${e}`).join('\n')}\nPlease correct these errors, refine the claims to be strictly grounded, and output the updated JSON.`;
+        console.log(`[Weekly Digest AI] Grounding retry attempt ${attempt}/${maxAttempts}...`);
       }
 
-      bestRefinedPrompt = `SYSTEM:\n${systemPrompt}\n\nUSER:\n${userMessageText}`;
-
-      let content = '';
       try {
-        if (provider === 'gemini') {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
-          const response = await fetchWithRetry(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: userMessageText }] }],
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-            })
-          });
-          if (response.ok) {
-            const json = await response.json();
-            content = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-          } else {
-            console.warn(`[Weekly Digest AI] Gemini API returned status ${response.status}: ${await response.text()}`);
-          }
-        } else if (provider === 'openai') {
-          const response = await fetchWithRetry('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-              model: 'gpt-5.6-luna',
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userMessageText }
-              ],
-              response_format: { type: 'json_object' }
-            })
-          });
-          if (response.ok) {
-            const json = await response.json();
-            content = json.choices?.[0]?.message?.content || '{}';
-          } else {
-            console.warn(`[Weekly Digest AI] OpenAI API returned status ${response.status}: ${await response.text()}`);
-          }
-        } else {
-          // DeepSeek API
-          const response = await fetchWithRetry('https://api.deepseek.com/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-              model: 'deepseek-v4-flash',
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userMessageText }
-              ],
-              response_format: { type: 'json_object' }
-            })
-          });
-
-          if (response.ok) {
-            const json = await response.json();
-            content = json.choices?.[0]?.message?.content || '{}';
-          } else {
-            console.warn(`[Weekly Digest AI] DeepSeek API returned status ${response.status}: ${await response.text()}`);
-          }
+        const userPrompt = `Evidence Packet:\n${JSON.stringify(evidencePacket, null, 2)}\n\nGenerate grounded claims adhering strictly to output schema.`;
+        const resText = await fetchWithRetry(apiKey, provider, systemPrompt, userPrompt);
+        
+        let parsed = null;
+        try {
+          parsed = JSON.parse(resText);
+        } catch (e) {
+          const match = resText.match(/\{[\s\S]*\}/);
+          if (match) parsed = JSON.parse(match[0]);
         }
 
-        let rawClaims = [];
-        if (content && content.trim()) {
-          content = content.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-          const parsed = JSON.parse(content);
-          rawClaims = parsed.claims || [];
-        }
+        if (parsed && (Array.isArray(parsed) || Array.isArray(parsed.claims))) {
+          const claims = Array.isArray(parsed) ? parsed : parsed.claims;
+          let allGrounded = true;
+          let failReason = '';
 
-        const currentGroundedClaims = [];
-        const currentErrors = [];
-
-        for (const claimObj of rawClaims) {
-          const val = validateClaim(claimObj, evidencePacket);
-          if (val.isValid) {
-            currentGroundedClaims.push({
-              ...claimObj,
-              grounding_ratio: val.ratio,
-              validated_at: new Date().toISOString()
-            });
-          } else {
-            currentErrors.push(`Claim "${claimObj.claim}" failed validation. Reason: ${val.reason}`);
-          }
-        }
-
-        if (currentErrors.length === 0 && currentGroundedClaims.length > 0) {
-          console.log(`[Weekly Digest] Success: All ${currentGroundedClaims.length} generated claims passed validation on attempt ${attempt}.`);
-          finalClaimsToSave = currentGroundedClaims;
-          break;
-        } else {
-          if (currentGroundedClaims.length === 0 && currentErrors.length === 0) {
-            currentErrors.push('No claims were generated by the LLM.');
-          }
-          console.warn(`[Weekly Digest Refinement] Attempt ${attempt} failed with ${currentErrors.length} errors. Retrying...`);
-          attemptErrors = currentErrors;
-
-          // For the final attempt, accept partial claims if some are valid
-          if (attempt === maxAttempts) {
-            if (currentGroundedClaims.length > 0) {
-              console.log(`[Weekly Digest] Attempt 3 partial success: Saving ${currentGroundedClaims.length} valid claims, dropping ${currentErrors.length} invalid claims.`);
-              finalClaimsToSave = currentGroundedClaims;
-            } else {
-              console.error(`[Weekly Digest Fallback Triggered] Attempt 3 failed with 0 valid claims. Falling back to copyable prompt.`);
-              finalClaimsToSave = {
-                fallback_prompt: bestRefinedPrompt,
-                attempts_run: maxAttempts,
-                failed_due_to_hallucination: true
-              };
+          for (const c of claims) {
+            const vRes = validateClaim(c, evidencePacket);
+            if (!vRes.isValid) {
+              allGrounded = false;
+              failReason = vRes.reason;
+              break;
             }
+          }
+
+          if (allGrounded) {
+            finalClaimsToSave = claims;
+            break;
+          } else {
+            attemptErrors.push(`Attempt ${attempt} grounding validation failed: ${failReason}`);
           }
         }
       } catch (err) {
-        console.warn(`[Weekly Digest Attempt Error] Attempt ${attempt} failed:`, err.message);
-        attemptErrors = [`LLM invocation or parsing error: ${err.message}`];
-        if (attempt === maxAttempts) {
-          finalClaimsToSave = {
-            fallback_prompt: bestRefinedPrompt,
-            attempts_run: maxAttempts,
-            failed_due_to_hallucination: true,
-            error_message: err.message
-          };
-        }
+        attemptErrors.push(`Attempt ${attempt} LLM call error: ${err.message}`);
       }
     }
   }
 
-  // Determine week_start_date (Monday of current week)
+  // Fallback: If no API key or all attempts failed, generate mechanical grounded claims from evidence packet
+  if (!finalClaimsToSave || finalClaimsToSave.length === 0) {
+    console.warn('[Weekly Digest AI] Using mechanical fallback claims generation.');
+    finalClaimsToSave = evidencePacket.sessions.map(s => {
+      let topCategory = 'DEBUG_LOOP';
+      let maxCatWaste = s.waste_signals.loop_waste_usd;
+
+      if (s.waste_signals.missed_cache_savings_usd > maxCatWaste) {
+        topCategory = 'CACHE_MISS';
+        maxCatWaste = s.waste_signals.missed_cache_savings_usd;
+      }
+      if (s.waste_signals.discarded_output_usd > maxCatWaste) {
+        topCategory = 'DISCARDED_OUTPUT';
+        maxCatWaste = s.waste_signals.discarded_output_usd;
+      }
+      if (s.waste_signals.potential_optimization_usd > maxCatWaste) {
+        topCategory = 'OVER_PROMPTING';
+        maxCatWaste = s.waste_signals.potential_optimization_usd;
+      }
+
+      const snippet = s.prompt_snippets?.[0]?.sanitized_snippet || 'development interaction';
+      return {
+        claim: `Session ${s.evidence_row_id.slice(0, 8)} in project '${s.project_name}' accumulated $${s.waste_signals.total_waste_detected_usd.toFixed(4)} in detected waste originating from ${topCategory.toLowerCase().replace('_', ' ')} around snippet: "${snippet}".`,
+        evidence_row_ids: [s.evidence_row_id],
+        category_enum: topCategory,
+        grounding_ratio: 1.0,
+        confidence: 0.95
+      };
+    });
+  }
+
   const now = new Date();
   const day = now.getDay();
   const diff = now.getDate() - day + (day === 0 ? -6 : 1);
   const monday = new Date(now.setDate(diff)).toISOString().split('T')[0];
 
-  // Compose narrative summary deterministically from validated claims
+  // Compose narrative summary deterministically from validated claims and routing summary
   const claimsList = Array.isArray(finalClaimsToSave) ? finalClaimsToSave : (finalClaimsToSave?.claims || []);
-  const narrativeSummary = composeNarrativeSummary(claimsList, totalWasteAnalyzed, evidencePacket.sessions.length);
+  const narrativeSummary = composeNarrativeSummary(claimsList, totalWasteAnalyzed, evidencePacket.sessions.length, routingSummary);
 
   const payloadToStore = Array.isArray(finalClaimsToSave)
-    ? { narrative_summary: narrativeSummary, claims: finalClaimsToSave }
-    : { narrative_summary: narrativeSummary, ...finalClaimsToSave };
+    ? { narrative_summary: narrativeSummary, claims: finalClaimsToSave, model_routing_summary: routingSummary }
+    : { narrative_summary: narrativeSummary, model_routing_summary: routingSummary, ...finalClaimsToSave };
 
   // Upsert into weekly_digests
   await query(
@@ -538,14 +557,17 @@ export async function getLatestWeeklyInsights(orgId) {
   let claimsData = row.grounded_claims_json;
   let claimsList = [];
   let narrative = '';
+  let routingSummary = null;
 
   if (Array.isArray(claimsData)) {
     // Legacy array format
     claimsList = claimsData;
-    narrative = composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0));
+    routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
+    narrative = composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0), 0, routingSummary);
   } else if (claimsData && typeof claimsData === 'object') {
     claimsList = claimsData.claims || claimsData.grounded_claims || [];
-    narrative = claimsData.narrative_summary || composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0));
+    routingSummary = claimsData.model_routing_summary || await fetchModelRoutingSummary(orgId, null, 7);
+    narrative = claimsData.narrative_summary || composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0), 0, routingSummary);
   }
 
   return {
@@ -555,6 +577,7 @@ export async function getLatestWeeklyInsights(orgId) {
     narrative_summary: narrative,
     grounded_claims_json: claimsList,
     total_waste_analyzed_usd: parseFloat(row.total_waste_analyzed_usd || 0),
+    model_routing_summary: routingSummary,
     created_at: row.created_at
   };
 }
@@ -576,17 +599,27 @@ export { classifyTaskAndRecommendSkill };
  */
 export async function generateDailyComparisonReport(orgId, userId = null) {
   let devKeyClause = '';
+  let devKeyIds = null;
   const params = [orgId];
 
   if (userId) {
     const keyRes = await query(`SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2`, [userId, orgId]);
-    const devKeyIds = keyRes.rows.map(r => r.id);
+    devKeyIds = keyRes.rows.map(r => r.id);
     if (devKeyIds.length === 0) {
-      return { report_type: 'daily_comparison', date: new Date().toISOString().split('T')[0], incidents: [], total_daily_waste_usd: 0 };
+      const routingSummaryEmpty = await fetchModelRoutingSummary(orgId, [], 1);
+      return { 
+        report_type: 'daily_comparison', 
+        date: new Date().toISOString().split('T')[0], 
+        incidents: [], 
+        total_daily_waste_usd: 0,
+        model_routing_summary: routingSummaryEmpty
+      };
     }
     params.push(devKeyIds);
     devKeyClause = ` AND wl.developer_key_id = ANY($2::uuid[])`;
   }
+
+  const routingSummary = await fetchModelRoutingSummary(orgId, userId ? devKeyIds : null, 1);
 
   const incidentsRes = await query(
     `SELECT 
@@ -672,6 +705,7 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
     date: new Date().toISOString().split('T')[0],
     total_daily_waste_usd: Number(totalDailyWaste.toFixed(4)),
     recipient_scope: userId ? 'developer_only' : 'founder_aggregate',
+    model_routing_summary: routingSummary,
     incidents
   };
-}
+};

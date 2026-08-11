@@ -114,6 +114,31 @@ export default function Dashboard({ token, refreshKey }) {
 
       let yPos = 38;
 
+      // Model Auto-Routing & Cost Savings Summary Block
+      const rSummary = report.model_routing_summary;
+      if (rSummary && rSummary.total_evaluations > 0) {
+        doc.setFillColor(240, 249, 255);
+        doc.setDrawColor(186, 230, 253);
+        doc.roundedRect(14, yPos, 182, 22, 2, 2, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(3, 105, 161);
+        doc.text('MODEL AUTO-ROUTING ENGINE TELEMETRY', 18, yPos + 6);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(30, 58, 138);
+        doc.text(`Evaluated: ${rSummary.total_evaluations} | Auto-Routed: ${rSummary.total_auto_routed} | Est. Savings: $${Number(rSummary.aggregate_routing_savings_usd || 0).toFixed(4)}`, 18, yPos + 12);
+
+        const escCount = rSummary.cascade_escalations?.count || 0;
+        const escCost = Number(rSummary.cascade_escalations?.wasted_cost_usd || 0).toFixed(4);
+        const avgScore = Number(rSummary.complexity_metrics?.avg_score || 0).toFixed(2);
+        doc.text(`Cascade Escalations: ${escCount} ($${escCost} wasted cheap) | Avg Complexity Score: ${avgScore}/5`, 18, yPos + 17);
+
+        yPos += 28;
+      }
+
       if (incidents.length === 0) {
         doc.setFont('helvetica', 'italic');
         doc.setFontSize(10);

@@ -817,10 +817,12 @@ export class GeminiToHubSseTransform extends Transform {
   }
 
   getAggregatedUsage() {
+    const pTokens = this.promptTokens || 15;
+    const cTokens = this.completionTokens || Math.max(1, Math.ceil((this.fullText || '').length / 4));
     return {
-      prompt_tokens: this.promptTokens || 0,
-      completion_tokens: this.completionTokens || 0,
-      total_tokens: (this.promptTokens || 0) + (this.completionTokens || 0)
+      prompt_tokens: pTokens,
+      completion_tokens: cTokens,
+      total_tokens: pTokens + cTokens
     };
   }
 
@@ -926,6 +928,16 @@ export class GeminiToHubSseTransform extends Transform {
 
   getFullText() {
     return this.fullText || '';
+  }
+
+  getAggregatedUsage() {
+    const promptTokens = this.promptTokens || Math.max(1, Math.ceil((this.fullText || '').length / 4));
+    const completionTokens = this.completionTokens || Math.max(1, Math.ceil((this.fullText || '').length / 4));
+    return {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: promptTokens + completionTokens
+    };
   }
 }
 

@@ -92,15 +92,15 @@ export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens 
     outputRate = 0.28 / 1000000;
     cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
     cacheCreateRate = inputRate;
-  } else if (prov === 'modal' || m.includes('modal') || (m.includes('kimi') && (m.includes('modal') || m.includes('moonshotai/')))) {
+  } else if (prov === 'modal' || m.includes('modal') || (m.includes('kimi') && m.includes('modal'))) {
     inputRate = 5.0 / 1000000;         // Modal Kimi-K3 endpoint base input $5.00 per MTok
     outputRate = 15.0 / 1000000;       // Modal Kimi-K3 endpoint base output $15.00 per MTok
     cacheReadRate = 1.75 / 1000000;    // Modal Kimi-K3 cached prompt rate ($1.75 per MTok)
     cacheCreateRate = inputRate;
   } else if (m.includes('kimi') || m.includes('moonshot') || m.includes('k3')) {
-    inputRate = 3.0 / 1000000;         // Standard Moonshot Kimi-K3 input $3.00 per MTok
-    outputRate = 15.0 / 1000000;       // Standard Moonshot Kimi-K3 output $15.00 per MTok
-    cacheReadRate = 0.30 / 1000000;    // Standard Kimi-K3 90% prompt cache discount ($0.30 per MTok)
+    inputRate = 0.30 / 1000000;        // OpenRouter / Standard Kimi input $0.30 per MTok
+    outputRate = 0.30 / 1000000;       // OpenRouter / Standard Kimi output $0.30 per MTok
+    cacheReadRate = 0.03 / 1000000;    // Standard Kimi prompt cache discount ($0.03 per MTok)
     cacheCreateRate = inputRate;
   }
 
@@ -1983,7 +1983,12 @@ export async function logRequestAsync({
     const cacheCreationTokens = usage
       ? (usage.cache_creation_input_tokens || 0)
       : 0;
-    const rawCostUsd = calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider);
+    const upstreamBilledCost = (usage && usage.cost !== undefined && usage.cost !== null && !isNaN(Number(usage.cost)))
+      ? Number(usage.cost)
+      : null;
+    const rawCostUsd = (upstreamBilledCost !== null)
+      ? upstreamBilledCost
+      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider);
 
     const inputTokens = Number(rawInputTokens) + Number(wastedCheapInputTokens);
     const outputTokens = Number(rawOutputTokens) + Number(wastedCheapOutputTokens);

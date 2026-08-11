@@ -19,6 +19,7 @@ import {
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel } from '../services/modelRoutingService.js';
+import { fetchModelRoutingSummary } from '../services/weeklyDigestService.js';
 import {
   anthropicRequestToHub,
   hubRequestToAnthropic,
@@ -715,7 +716,7 @@ router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (
 
 // GET /api/dashboard/rollup - Org-wide spend rollup (Admin Only)
 router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
-  const org_id = req.user.orgId;
+  const org_id = req.user?.orgId || req.user?.org_id;
   const cacheKey = `${org_id}:dashboard:rollup`;
   const cached = getCachedData(cacheKey);
   if (cached) return res.json(cached);
@@ -744,6 +745,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
     const totalSpend = saasSpend + apiSpend;
 
+    const routingSummary = await fetchModelRoutingSummary(org_id, null, 7);
+
     const result = {
       total_spend: Number(totalSpend.toFixed(6)),
       saas_spend: Number(saasSpend.toFixed(6)),
@@ -751,7 +754,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       plane1_spend: Number(Number(row.plane1_spend || 0).toFixed(6)),
       plane2_spend: Number(Number(row.plane2_spend || 0).toFixed(6)),
       routes_count: Number(row.routes_count || 0),
-      teams_count: Number(row.teams_count || 0)
+      teams_count: Number(row.teams_count || 0),
+      model_routing_summary: routingSummary
     };
 
     setCachedData(cacheKey, result);

@@ -34,12 +34,8 @@ export async function getAvailableProvidersForOrg(orgId) {
       if (url.includes('moonshot') || url.includes('kimi')) {
         providers.add('moonshot');
       }
-      if (url.includes('modal')) {
-        providers.add('modal');
-      }
-
-      if (mode === 'openai-compatible') {
-        providers.add('openai');
+      if (url.includes('google') || url.includes('gemini') || url.includes('generativelanguage')) {
+        providers.add('google');
       }
     }
 
@@ -153,18 +149,16 @@ export function isModelShapeCompatible(candidateModel, compatibilityMode = 'open
   const provider = getProviderForModel(candidateModel);
 
   if (compatibilityMode === 'openai-compatible') {
-    // Reverted to conservative same-shape allow-list per live traffic verification protocol
-    const ALLOWED_OPENAI_SHAPE_PROVIDERS = new Set(['openai', 'deepseek', 'zhipu', 'moonshot', 'modal']);
+    const ALLOWED_OPENAI_SHAPE_PROVIDERS = new Set(['openai', 'deepseek', 'zhipu', 'moonshot', 'google', 'anthropic']);
     return ALLOWED_OPENAI_SHAPE_PROVIDERS.has(provider);
   }
 
   if (compatibilityMode === 'anthropic-compatible') {
-    // Reverted to conservative same-shape allow-list per live traffic verification protocol
-    const ALLOWED_ANTHROPIC_SHAPE_PROVIDERS = new Set(['anthropic']);
+    const ALLOWED_ANTHROPIC_SHAPE_PROVIDERS = new Set(['anthropic', 'openai', 'deepseek', 'zhipu', 'moonshot', 'google']);
     return ALLOWED_ANTHROPIC_SHAPE_PROVIDERS.has(provider);
   }
 
-  return true;
+  return provider === 'openai' || provider === 'anthropic';
 }
 
 /**

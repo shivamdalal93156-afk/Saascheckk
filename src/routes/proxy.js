@@ -662,16 +662,39 @@ router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (
 // GET /api/dashboard/rollup - Org-wide spend rollup (Admin Only)
 router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user?.orgId || req.user?.org_id;
-  const cacheKey = `${org_id}:dashboard:rollup`;
+  const timeframe = req.query.timeframe || 'all';
+  const cacheKey = `${org_id}:dashboard:rollup:${timeframe}`;
   const cached = getCachedData(cacheKey);
   if (cached) return res.json(cached);
 
   try {
+    let infraTimeframeClause = '';
+    let manualTimeframeClause = '';
+    let proxyTimeframeClause = '';
+    let days = 3650;
+
+    if (timeframe === 'today' || timeframe === '1d') {
+      infraTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '1 day'";
+      manualTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '1 day'";
+      proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '1 day'";
+      days = 1;
+    } else if (timeframe === 'week' || timeframe === '7d') {
+      infraTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '7 days'";
+      manualTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '7 days'";
+      proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '7 days'";
+      days = 7;
+    } else if (timeframe === 'month' || timeframe === '30d') {
+      infraTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '30 days'";
+      manualTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '30 days'";
+      proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '30 days'";
+      days = 30;
+    }
+
     const rollupRes = await query(
       `WITH 
-         infra AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1),
-         manual AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1),
-         proxy AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1),
+         infra AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1 ${infraTimeframeClause}),
+         manual AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1 ${manualTimeframeClause}),
+         proxy AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1 ${proxyTimeframeClause}),
          routes AS (SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1),
          teams AS (SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1)
        SELECT 
@@ -690,7 +713,7 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
     const totalSpend = saasSpend + apiSpend;
 
-    const routingSummary = await fetchModelRoutingSummary(org_id, null, 7);
+    const routingSummary = await fetchModelRoutingSummary(org_id, null, days);
 
     const result = {
       total_spend: Number(totalSpend.toFixed(6)),
@@ -700,6 +723,7 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       plane2_spend: Number(Number(row.plane2_spend || 0).toFixed(6)),
       routes_count: Number(row.routes_count || 0),
       teams_count: Number(row.teams_count || 0),
+      timeframe: timeframe,
       model_routing_summary: routingSummary
     };
 

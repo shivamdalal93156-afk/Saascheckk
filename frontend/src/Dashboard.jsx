@@ -60,7 +60,7 @@ export default function Dashboard({ token, refreshKey }) {
       setError(null);
       try {
         const [rollupData, teamsData, wasteData, insightsData] = await Promise.all([
-          cachedFetch('/api/dashboard/rollup', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setRollup(data); }),
+          cachedFetch(`/api/dashboard/rollup?timeframe=${timeframe}`, token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setRollup(data); }),
           cachedFetch('/api/teams/spend-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
           cachedFetch(`/api/organization/waste-summary?timeframe=${timeframe}`, token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
           cachedFetch('/api/organization/weekly-insights', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })

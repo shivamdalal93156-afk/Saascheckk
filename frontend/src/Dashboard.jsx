@@ -384,10 +384,89 @@ export default function Dashboard({ token, refreshKey }) {
         </div>
       </div>
 
-      {/* SECONDARY ROW: Founder-Facing 3 Waste Buckets (Build Spec §6 Redesign) */}
+      {/* SECONDARY ROW: Primary Savings & Audit Stat Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
-        {/* BUCKET 1: Waste Detected (Headline Audit Bucket) */}
+        {/* CARD 1: Model Auto-Routing Savings (Flagship Verified Savings Card) */}
+        <div 
+          onMouseEnter={() => setHoveredCard('routing')}
+          onMouseLeave={() => setHoveredCard(null)}
+          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${
+            isCardActive('routing')
+              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
+              : 'bg-card border border-emerald-500/40 shadow-sm'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles className={`w-4 h-4 ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500'}`} />
+              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
+                Auto-Routing Savings
+              </span>
+            </div>
+            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+              isCardActive('routing') 
+                ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' 
+                : 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+            }`}>
+              Verified Impact
+            </div>
+          </div>
+
+          <div>
+            {(rollup?.model_routing_summary?.total_evaluations || 0) > 0 ? (
+              <>
+                <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500'}`}>
+                  {formatUsd(rollup?.model_routing_summary?.aggregate_routing_savings_usd || 0)}
+                </div>
+                <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                  Aggregate dollar savings achieved by routing simpler prompts to lightweight models.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className={`text-2xl font-bold tracking-tight ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
+                  Not Yet Used
+                </div>
+                <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                  No auto-routed requests this period. Proxy inference traffic will evaluate routing automatically.
+                </p>
+              </>
+            )}
+          </div>
+
+          {/* Telemetry Detail Grid */}
+          <div className={`pt-2 border-t space-y-1.5 ${isCardActive('routing') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
+            <div className="flex justify-between items-center text-xs">
+              <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Evaluated Requests</span>
+              <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
+                {rollup?.model_routing_summary?.total_evaluations || 0}
+              </span>
+            </div>
+
+            <div className="flex justify-between items-center text-xs">
+              <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Routed vs Passthrough</span>
+              <span className={`font-mono font-semibold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                {rollup?.model_routing_summary?.total_auto_routed || 0} routed / {rollup?.model_routing_summary?.total_passthrough || 0} pass
+              </span>
+            </div>
+
+            <div className="flex justify-between items-center text-xs">
+              <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Cascade Escalations</span>
+              <span className={`font-mono text-[11px] ${
+                (rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0 
+                  ? (isCardActive('routing') ? 'text-amber-200 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold')
+                  : (isCardActive('routing') ? 'text-primary-foreground/70' : 'text-muted-foreground')
+              }`}>
+                {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0 
+                  ? `${rollup.model_routing_summary.cascade_escalations.count} (${formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)})` 
+                  : '0 escalations'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* CARD 2: Waste Detected (Headline Audit Bucket) */}
         <div 
           onMouseEnter={() => setHoveredCard('waste')}
           onMouseLeave={() => setHoveredCard(null)}
@@ -480,46 +559,7 @@ export default function Dashboard({ token, refreshKey }) {
           </div>
         </div>
 
-        {/* BUCKET 2: Structural Overhead (Informational Inherent Bucket - Calm Styling, NOT RED/AMBER) */}
-        <div 
-          onMouseEnter={() => setHoveredCard('overhead')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${
-            isCardActive('overhead')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-              : 'bg-card border border-slate-200 shadow-sm'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Layers className={`w-4 h-4 ${isCardActive('overhead') ? 'text-primary-foreground' : 'text-slate-500'}`} />
-              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('overhead') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Structural Overhead</span>
-            </div>
-            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-              isCardActive('overhead') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-slate-100 border border-slate-200 text-slate-600'
-            }`}>
-              Informational
-            </div>
-          </div>
-
-          <div>
-            <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('overhead') ? 'text-primary-foreground' : 'text-slate-700'}`}>
-              {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
-            </div>
-            <p className={`text-[11px] mt-1 ${isCardActive('overhead') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-              Cost of resending earlier conversation history that's too small to qualify for your provider's discount.
-            </p>
-          </div>
-
-          <div className={`p-2.5 rounded-lg text-[11px] flex items-start gap-2 ${
-            isCardActive('overhead') ? 'bg-primary-foreground/10 border border-primary-foreground/20 text-primary-foreground/95' : 'bg-slate-50 border border-slate-200/80 text-slate-600'
-          }`}>
-            <Info className={`w-4 h-4 shrink-0 mt-0.5 ${isCardActive('overhead') ? 'text-primary-foreground/80' : 'text-slate-400'}`} />
-            <span>Unavoidable cost of passing conversation history & system prompts. Not counted as waste.</span>
-          </div>
-        </div>
-
-        {/* BUCKET 3: Potential Optimization (Hedge-Labeled Compression Opportunity) */}
+        {/* CARD 3: Potential Optimization (Hedge-Labeled Compression Opportunity) */}
         <div 
           onMouseEnter={() => setHoveredCard('optimization')}
           onMouseLeave={() => setHoveredCard(null)}
@@ -558,6 +598,29 @@ export default function Dashboard({ token, refreshKey }) {
           </div>
         </div>
 
+      </div>
+
+      {/* SECONDARY INFORMATIONAL PANEL: Relocated Structural Overhead Detail */}
+      <div className="bg-secondary/40 border border-border/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center shrink-0">
+            <Layers className="w-4 h-4 text-muted-foreground" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-foreground uppercase tracking-wider text-[11px]">Secondary Context: Structural Overhead</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-200/60 dark:bg-slate-800 text-muted-foreground font-semibold">
+                Informational • Excluded from Waste
+              </span>
+            </div>
+            <p className="text-muted-foreground text-[11px] mt-0.5">
+              Unavoidable cost of resending conversation context below provider discount thresholds ({formatUsd(wasteSummary?.structural_overhead_usd || 0)} calculated).
+            </p>
+          </div>
+        </div>
+        <div className="font-mono font-bold text-foreground text-sm self-start sm:self-center px-3 py-1 bg-background rounded-md border border-border shrink-0">
+          {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
+        </div>
       </div>
 
       {/* TEAM USAGE CHART */}

@@ -12,14 +12,14 @@ if (!connectionString) {
 }
 
 // Serverless-safe pool configuration (Supabase session pool size limit is 15 connections total)
-const maxConnections = parseInt(process.env.DB_POOL_MAX || '10', 10);
-const idleTimeout = parseInt(process.env.DB_IDLE_TIMEOUT_MS || '2000', 10);
+const maxConnections = parseInt(process.env.DB_POOL_MAX || '20', 10);
+const idleTimeout = parseInt(process.env.DB_IDLE_TIMEOUT_MS || '5000', 10);
 
 export const pool = new Pool({
   connectionString,
-  max: maxConnections, // Default 3 connections max per Node instance (fits within Supabase 15 connection cap)
-  idleTimeoutMillis: idleTimeout, // Close idle connections quickly (2s)
-  connectionTimeoutMillis: 5000, // Fast fail (5s) if connection pool exhausted
+  max: maxConnections, // Allow up to 20 connections for concurrent proxy batching
+  idleTimeoutMillis: idleTimeout,
+  connectionTimeoutMillis: 15000, // 15s connection timeout for concurrent bursts
   ssl: {
     rejectUnauthorized: false // Required for Supabase / AWS RDS hosted instances
   }

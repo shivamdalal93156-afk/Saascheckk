@@ -102,6 +102,20 @@ const CHEAPER_MODEL_CANDIDATES = {
     { model: 'kimi-k2.6', provider: 'moonshot' },
     { model: 'gpt-5.6-luna', provider: 'openai' }
   ],
+  'gemini-3.0-pro': [
+    { model: 'gpt-4o-mini', provider: 'openai' },
+    { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'glm-5.2', provider: 'zhipu' },
+    { model: 'claude-sonnet-5', provider: 'anthropic' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'kimi-k2.7-code', provider: 'moonshot' },
+    { model: 'gpt-5.6-luna', provider: 'openai' }
+  ],
+  'gemini-1.5-pro': [
+    { model: 'gpt-4o-mini', provider: 'openai' },
+    { model: 'gemini-3.6-flash', provider: 'google' },
+    { model: 'claude-sonnet-5', provider: 'anthropic' }
+  ],
   'o1': [
     { model: 'deepseek-v4-flash', provider: 'deepseek' },
     { model: 'deepseek-v4-pro', provider: 'deepseek' },
@@ -158,6 +172,11 @@ export function isModelShapeCompatible(candidateModel, compatibilityMode = 'open
     return ALLOWED_ANTHROPIC_SHAPE_PROVIDERS.has(provider);
   }
 
+  if (compatibilityMode === 'gemini-compatible') {
+    const ALLOWED_GEMINI_SHAPE_PROVIDERS = new Set(['google', 'openai', 'anthropic', 'deepseek', 'zhipu', 'moonshot']);
+    return ALLOWED_GEMINI_SHAPE_PROVIDERS.has(provider);
+  }
+
   return provider === 'openai' || provider === 'anthropic';
 }
 
@@ -187,6 +206,7 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
     else if (modelLower === 'gpt-4o') key = 'gpt-4o';
     else if (modelLower.startsWith('o1') || modelLower.startsWith('o3')) key = 'o1';
     else if (modelLower.includes('kimi') || modelLower.includes('moonshot')) key = 'moonshotai/kimi-k3';
+    else if (modelLower.includes('gemini') && (modelLower.includes('pro') || modelLower.includes('ultra'))) key = 'gemini-3.0-pro';
   }
 
   if (!key || !CHEAPER_MODEL_CANDIDATES[key]) {

@@ -172,8 +172,8 @@ router.post('/proxy-routes', requireAuth, requireAdmin, async (req, res) => {
   if (!upstream_api_key || typeof upstream_api_key !== 'string' || upstream_api_key.trim() === '') {
     return res.status(400).json({ error: 'upstream_api_key is required.' });
   }
-  if (!compatibility_mode || !['openai-compatible', 'anthropic-compatible'].includes(compatibility_mode)) {
-    return res.status(400).json({ error: 'compatibility_mode must be either "openai-compatible" or "anthropic-compatible".' });
+  if (!compatibility_mode || !['openai-compatible', 'anthropic-compatible', 'gemini-compatible'].includes(compatibility_mode)) {
+    return res.status(400).json({ error: 'compatibility_mode must be "openai-compatible", "anthropic-compatible", or "gemini-compatible".' });
   }
 
   try {
@@ -3432,6 +3432,504 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
   } catch (err) {
     console.error('[Anthropic Proxy Error]:', err.message);
+    return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
+  }
+});
+
+// ============================================================================
+// NATIVE GEMINI-COMPATIBLE PROXY ROUTE (/api/proxy/gemini-compatible/*)
+// ============================================================================
+router.all('/proxy/gemini-compatible/*', async (req, res) => {
+  try {
+    // 1. Extract API Key (Header x-api-key, Query key, or Bearer Authorization)
+    let rawDevKey = req.headers['x-api-key'] || req.query.key;
+    if (!rawDevKey && req.headers['authorization']) {
+      const authHeader = req.headers['authorization'];
+      if (authHeader.startsWith('Bearer ')) {
+        rawDevKey = authHeader.slice(7).trim();
+      }
+    }
+
+    if (!rawDevKey) {
+      return res.status(401).json({
+        error: {
+          code: 401,
+          message: 'API key not valid. Please pass a valid API key.',
+          status: 'UNAUTHENTICATED'
+        }
+      });
+    }
+
+    // 2. Dev Key Auth Cache & Validation
+    let authData = getDevKeyAuthCached(rawDevKey);
+    if (!authData) {
+      const keyRes = await query(
+        `SELECT dk.id as developer_key_id, dk.org_id, pr.encrypted_upstream_api_key, pr.upstream_base_url, pr.compatibility_mode
+         FROM public.developer_keys dk
+         JOIN public.proxy_routes pr ON dk.proxy_route_id = pr.id
+         WHERE dk.api_key = $1`,
+        [rawDevKey]
+      );
+      if (keyRes.rows.length === 0) {
+        return res.status(401).json({
+          error: {
+            code: 401,
+            message: 'Invalid developer API key.',
+            status: 'UNAUTHENTICATED'
+          }
+        });
+      }
+      authData = keyRes.rows[0];
+      setDevKeyAuthCached(rawDevKey, authData);
+    }
+
+    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key, upstream_base_url } = authData;
+
+    // 3. Org Budget Limit Cache Check
+    const isBudgetBlocked = await getOrgBudgetBlockedCached(orgId);
+    if (isBudgetBlocked) {
+      return res.status(429).json({
+        error: {
+          code: 429,
+          message: 'Organization budget limit exceeded.',
+          status: 'RESOURCE_EXHAUSTED'
+        }
+      });
+    }
+
+    // 4. Model Extraction & Method Parsing
+    const match = req.path.match(/\/models\/(.+?):(generateContent|streamGenerateContent)/);
+    const originalModel = match ? match[1] : (req.body?.model || 'gemini-2.5-flash');
+    const method = match ? match[2] : (req.body?.stream ? 'streamGenerateContent' : 'generateContent');
+    const isStream = method === 'streamGenerateContent' || req.query.alt === 'sse' || req.body?.stream === true;
+
+    // 5. Inbound Gemini REST Request to Hub Conversion
+    const hubReq = geminiRequestToHub(req.body || {});
+    let model = originalModel;
+    const promptText = extractLatestUserMessage(hubReq.messages?.[hubReq.messages.length - 1]?.content || '');
+
+    // Extract Attached Files Metadata if present
+    const attachedFilesMeta = hubReq.messages?.reduce((acc, m) => {
+      if (Array.isArray(m.content)) {
+        m.content.forEach(c => {
+          if (c.type === 'file' || c.file_name) {
+            acc.push({ name: c.file_name || 'attached_file', size: c.file_size || 0 });
+          }
+        });
+      }
+      return acc;
+    }, []) || [];
+
+    // 6. Model Auto-Routing Decision
+    const routingRes = await resolveModelRouting({
+      orgId,
+      developerKeyId,
+      promptText,
+      actualModel: originalModel,
+      compatibilityMode: 'gemini-compatible'
+    });
+
+    let effectiveBaseUrl = (upstream_base_url || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+    let effectiveApiKey = decrypt(encrypted_upstream_api_key);
+
+    let targetProvider;
+    if (routingRes.shouldRoute && routingRes.targetModel) {
+      model = routingRes.targetModel;
+      targetProvider = getProviderForModel(model);
+
+      const targetRouteRes = await query(
+        `SELECT upstream_base_url, encrypted_upstream_api_key
+         FROM public.proxy_routes
+         WHERE org_id = $1 AND (LOWER(compatibility_mode) LIKE $2 OR LOWER(upstream_base_url) LIKE $2 OR LOWER(label) LIKE $2)
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [orgId, `%${targetProvider}%`]
+      );
+
+      if (targetRouteRes.rows.length > 0) {
+        effectiveBaseUrl = targetRouteRes.rows[0].upstream_base_url.replace(/\/+$/, '');
+        effectiveApiKey = decrypt(targetRouteRes.rows[0].encrypted_upstream_api_key);
+      }
+    } else {
+      targetProvider = getProviderForModel(originalModel);
+    }
+
+    const sessionId = req.headers['x-session-id'] || crypto.randomUUID();
+    const projectName = req.headers['x-project-name'] || 'default';
+
+    let outgoingBody;
+    let upstreamUrl;
+    let headers;
+
+    const buildUpstreamConfig = (prov, mod, baseUri, apiKey) => {
+      if (prov === 'google') {
+        outgoingBody = req.body || {};
+        if (baseUri.includes('127.0.0.1') || baseUri.includes('localhost')) {
+          upstreamUrl = `${baseUri}${req.path}?key=${encodeURIComponent(apiKey)}`;
+        } else {
+          upstreamUrl = `https://generativelanguage.googleapis.com${req.path}?key=${encodeURIComponent(apiKey)}`;
+        }
+        if (isStream && !upstreamUrl.includes('alt=sse')) {
+          upstreamUrl += '&alt=sse';
+        }
+        headers = { 'content-type': 'application/json' };
+      } else if (prov === 'openai' || prov === 'deepseek' || prov === 'zhipu' || prov === 'moonshot') {
+        outgoingBody = JSON.parse(JSON.stringify(hubReq));
+        outgoingBody.model = mod.replace(/^(openai|deepseek|zhipu|moonshot)\//, '');
+        if (isStream) outgoingBody.stream = true;
+        upstreamUrl = baseUri.includes('127.0.0.1') || baseUri.includes('localhost')
+          ? `${baseUri}/v1/chat/completions`
+          : 'https://api.openai.com/v1/chat/completions';
+        headers = {
+          'content-type': 'application/json',
+          'authorization': `Bearer ${apiKey}`
+        };
+      } else if (prov === 'anthropic') {
+        outgoingBody = hubRequestToAnthropic(hubReq);
+        outgoingBody.model = mod.replace(/^anthropic\//, '');
+        if (isStream) outgoingBody.stream = true;
+        upstreamUrl = baseUri.includes('127.0.0.1') || baseUri.includes('localhost')
+          ? `${baseUri}/v1/messages`
+          : 'https://api.anthropic.com/v1/messages';
+        headers = {
+          'content-type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': req.headers['anthropic-version'] || '2023-06-01'
+        };
+      }
+    };
+
+    buildUpstreamConfig(targetProvider, model, effectiveBaseUrl, effectiveApiKey);
+
+    // 7. Client-Disconnect AbortController Setup
+    let controller = new AbortController();
+    let clientAborted = false;
+    const onClientClose = () => {
+      clientAborted = true;
+      controller.abort();
+    };
+    res.on('close', onClientClose);
+
+    let upstreamResponse;
+    let wasEscalated = false;
+    let escalationMissReason = null;
+    let wastedCheapInputTokens = 0;
+    let wastedCheapOutputTokens = 0;
+    let wastedCheapCostUsd = 0.0;
+    let initialChunkValue = null;
+
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    if (timeoutId && typeof timeoutId.unref === 'function') timeoutId.unref();
+
+    try {
+      upstreamResponse = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(outgoingBody),
+        signal: controller.signal
+      });
+    } catch (fetchErr) {
+      res.off('close', onClientClose);
+      if (fetchErr.name === 'AbortError' || clientAborted) {
+        console.warn(`[Proxy Upstream Aborted] Upstream Gemini fetch aborted for session ${sessionId}`);
+        return;
+      }
+      throw fetchErr;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    let activeReader = null;
+
+    // 8. Pre-Stream Refusal Interception & Cascade Escalation
+    if (routingRes.shouldRoute && routingRes.targetModel && isStream) {
+      const initialDecoder = new TextDecoder();
+      activeReader = upstreamResponse.body.getReader();
+      const firstChunkRes = await activeReader.read();
+
+      if (!firstChunkRes.done && firstChunkRes.value) {
+        initialChunkValue = firstChunkRes.value;
+        const initialChunkStr = initialDecoder.decode(firstChunkRes.value, { stream: true });
+        const refusalCheck = detectInitialRefusalOrFailure(initialChunkStr, upstreamResponse.status);
+
+        if (refusalCheck.isRefusal || refusalCheck.isRefusalOrError) {
+          console.warn(`[Pre-Stream Refusal Intercepted] Session ${sessionId}: cheap model '${model}' refused/failed. Escalating to original model '${originalModel}'...`);
+          try {
+            await activeReader.cancel();
+          } catch (e) {}
+
+          wasEscalated = true;
+          escalationMissReason = refusalCheck.reason;
+          wastedCheapInputTokens = Math.max(10, Math.ceil(promptText.length / 4));
+          wastedCheapOutputTokens = Math.max(5, Math.ceil(initialChunkStr.length / 4));
+          wastedCheapCostUsd = calculateCost(routingRes.targetModel, wastedCheapInputTokens, wastedCheapOutputTokens, 0, 0, targetProvider);
+
+          initialChunkValue = null;
+          activeReader = null;
+
+          model = originalModel;
+          targetProvider = getProviderForModel(originalModel);
+          buildUpstreamConfig(targetProvider, model, (upstream_base_url || 'https://generativelanguage.googleapis.com').replace(/\/+$/, ''), decrypt(encrypted_upstream_api_key));
+
+          controller = new AbortController();
+          const escalationTimeoutId = setTimeout(() => controller.abort(), 30000);
+          if (escalationTimeoutId && typeof escalationTimeoutId.unref === 'function') escalationTimeoutId.unref();
+
+          try {
+            upstreamResponse = await fetch(upstreamUrl, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(outgoingBody),
+              signal: controller.signal
+            });
+          } catch (escErr) {
+            res.off('close', onClientClose);
+            throw escErr;
+          } finally {
+            clearTimeout(escalationTimeoutId);
+          }
+        }
+      }
+    }
+
+    if (!upstreamResponse.ok) {
+      res.off('close', onClientClose);
+      const errorText = await upstreamResponse.text();
+      return res.status(upstreamResponse.status)
+        .set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json')
+        .send(errorText);
+    }
+
+    // 9. Response Delivery & Output Translation
+    if (isStream) {
+      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
+      streamHeaders['content-type'] = 'text/event-stream';
+      res.writeHead(upstreamResponse.status, streamHeaders);
+
+      let fullCompletionText = '';
+      let aggregatedUsage = null;
+
+      if (targetProvider === 'openai' || targetProvider === 'deepseek' || targetProvider === 'zhipu' || targetProvider === 'moonshot') {
+        const streamTransform = new HubToGeminiSseTransform();
+        streamTransform.pipe(res);
+
+        const reader = activeReader || upstreamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let isFirstChunk = true;
+
+        const endPromise = new Promise(r => {
+          streamTransform.once('end', r);
+          streamTransform.once('finish', r);
+        });
+
+        try {
+          while (true) {
+            let value, done;
+            if (isFirstChunk && initialChunkValue) {
+              value = initialChunkValue;
+              done = false;
+              isFirstChunk = false;
+            } else {
+              const resChunk = await reader.read();
+              value = resChunk.value;
+              done = resChunk.done;
+            }
+            if (done) break;
+            if (value) streamTransform.write(decoder.decode(value, { stream: true }));
+          }
+        } catch (e) {
+        } finally {
+          streamTransform.end();
+        }
+
+        await endPromise;
+        fullCompletionText = streamTransform.firstChunk?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        aggregatedUsage = streamTransform.getAggregatedUsage();
+
+      } else if (targetProvider === 'anthropic') {
+        const anthropicToHubTransform = new AnthropicToHubSseTransform();
+        const hubToGeminiTransform = new HubToGeminiSseTransform();
+        anthropicToHubTransform.pipe(hubToGeminiTransform);
+        hubToGeminiTransform.pipe(res);
+
+        const reader = activeReader || upstreamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let isFirstChunk = true;
+
+        const endPromise = new Promise(r => {
+          hubToGeminiTransform.once('end', r);
+          hubToGeminiTransform.once('finish', r);
+        });
+
+        try {
+          while (true) {
+            let value, done;
+            if (isFirstChunk && initialChunkValue) {
+              value = initialChunkValue;
+              done = false;
+              isFirstChunk = false;
+            } else {
+              const resChunk = await reader.read();
+              value = resChunk.value;
+              done = resChunk.done;
+            }
+            if (done) break;
+            if (value) anthropicToHubTransform.write(decoder.decode(value, { stream: true }));
+          }
+        } catch (e) {
+        } finally {
+          anthropicToHubTransform.end();
+        }
+
+        await endPromise;
+        fullCompletionText = hubToGeminiTransform.firstChunk?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        aggregatedUsage = hubToGeminiTransform.getAggregatedUsage();
+
+      } else {
+        // Native Gemini SSE Passthrough
+        const reader = activeReader || upstreamResponse.body.getReader();
+        const decoder = new TextDecoder();
+        let isFirstChunk = true;
+
+        try {
+          while (true) {
+            let value, done;
+            if (isFirstChunk && initialChunkValue) {
+              value = initialChunkValue;
+              done = false;
+              isFirstChunk = false;
+            } else {
+              const resChunk = await reader.read();
+              value = resChunk.value;
+              done = resChunk.done;
+            }
+            if (done) break;
+
+            if (!res.writableEnded) {
+              res.write(value);
+            }
+
+            try {
+              const chunkStr = decoder.decode(value, { stream: true });
+              const lines = chunkStr.split('\n');
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('data: ')) {
+                  const dataStr = trimmed.slice(6);
+                  if (dataStr === '[DONE]') continue;
+                  try {
+                    const parsed = JSON.parse(dataStr);
+                    const partText = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (partText) fullCompletionText += partText;
+                    if (parsed.usageMetadata) {
+                      aggregatedUsage = {
+                        prompt_tokens: parsed.usageMetadata.promptTokenCount || 0,
+                        completion_tokens: parsed.usageMetadata.candidatesTokenCount || 0,
+                        total_tokens: parsed.usageMetadata.totalTokenCount || 0
+                      };
+                    }
+                  } catch (e) {}
+                }
+              }
+            } catch (err) {}
+          }
+        } catch (streamErr) {
+          if (streamErr.name === 'AbortError' || clientAborted) {
+            console.warn(`[Proxy Stream Aborted Mid-Read] Gemini Session ${sessionId} aborted mid-read.`);
+          } else {
+            console.error('[Proxy Gemini Stream Read Error]:', streamErr.message);
+          }
+        } finally {
+          res.off('close', onClientClose);
+          if (!res.writableEnded) {
+            res.end();
+          }
+        }
+      }
+
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'google',
+        model,
+        promptText,
+        completionText: fullCompletionText,
+        usage: aggregatedUsage,
+        projectName,
+        attachedFilesMeta,
+        wastedCheapInputTokens,
+        wastedCheapOutputTokens,
+        wastedCheapCostUsd
+      });
+
+    } else {
+      // Non-Streaming Response Path
+      const rawBody = await upstreamResponse.text();
+      let responseData = {};
+      try { responseData = JSON.parse(rawBody); } catch (e) {}
+
+      if (targetProvider === 'openai' || targetProvider === 'deepseek' || targetProvider === 'zhipu' || targetProvider === 'moonshot') {
+        responseData = hubResponseToGemini(responseData, model);
+      } else if (targetProvider === 'anthropic') {
+        const hubResp = anthropicResponseToHub(responseData, model);
+        responseData = hubResponseToGemini(hubResp, model);
+      }
+
+      const finalBody = JSON.stringify(responseData);
+      sendSanitizedUpstreamResponse(res, upstreamResponse, finalBody);
+
+      let textContent = '';
+      if (responseData.candidates?.[0]?.content?.parts) {
+        for (const part of responseData.candidates[0].content.parts) {
+          if (part.text) textContent += part.text;
+        }
+      }
+
+      const usage = responseData.usageMetadata ? {
+        prompt_tokens: responseData.usageMetadata.promptTokenCount || 0,
+        completion_tokens: responseData.usageMetadata.candidatesTokenCount || 0,
+        total_tokens: responseData.usageMetadata.totalTokenCount || 0
+      } : null;
+
+      logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        provider: 'google',
+        model,
+        promptText,
+        completionText: textContent,
+        usage,
+        projectName,
+        attachedFilesMeta,
+        wastedCheapInputTokens,
+        wastedCheapOutputTokens,
+        wastedCheapCostUsd
+      });
+    }
+
+    // 10. Log Out-of-band Routing Decision if Auto-Routed or Escalated
+    if (routingRes.shouldRoute || wasEscalated) {
+      logRoutingDecisionAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        category: routingRes.category || 'general',
+        originalModel,
+        finalModel: wasEscalated ? originalModel : model,
+        wasAutoRouted: !wasEscalated,
+        complexityScore: routingRes.complexityScore || 1,
+        routingMiss: wasEscalated,
+        escalatedToOriginal: wasEscalated,
+        missReason: escalationMissReason,
+        wastedCheapCostUsd,
+        wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+      });
+    }
+
+  } catch (err) {
+    console.error('[Gemini Proxy Error]:', err.message);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
   }
 });

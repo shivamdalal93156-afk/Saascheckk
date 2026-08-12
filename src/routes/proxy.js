@@ -20,6 +20,7 @@ import { generateManualStuckResolution } from '../services/suggestionGenerator.j
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel } from '../services/modelRoutingService.js';
 import { fetchModelRoutingSummary } from '../services/weeklyDigestService.js';
+import { getModelRates } from '../services/wasteLedgerService.js';
 import {
   anthropicRequestToHub,
   hubRequestToAnthropic,
@@ -39,81 +40,25 @@ const router = express.Router();
 
 // Helper to calculate exact invoice token cost accounting for provider prompt caching
 export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens = 0, cacheCreationTokens = 0, provider = 'openai') {
-  const m = (model || '').toLowerCase();
+  const { inputRate, outputRate, cacheReadRate, cacheCreateRate } = getModelRates(model, provider);
   const prov = (provider || '').toLowerCase();
-
-  let inputRate = 5 / 1000000;   // $5 per MTok default
-  let outputRate = 15 / 1000000; // $15 per MTok default
-  let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
-  let cacheCreateRate = inputRate * 1.25; // Anthropic prompt cache creation rate (125%)
-
-  if (m.includes('gemini')) {
-    inputRate = 0.075 / 1000000;      // Gemini 1.5/2.5 Flash $0.075 per MTok
-    outputRate = 0.30 / 1000000;      // Gemini 1.5/2.5 Flash $0.30 per MTok
-    cacheReadRate = 0.01875 / 1000000; // Gemini 75% cache discount
-    cacheCreateRate = inputRate;
-  } else if (m.includes('glm') || m.includes('z-ai')) {
-    // TODO: Free tier testing rate ($0.00) — update with production paid tier pricing before launch.
-    inputRate = 0.0 / 1000000;
-    outputRate = 0.0 / 1000000;
-    cacheReadRate = 0.0;
-    cacheCreateRate = 0.0;
-  } else if (m.includes('haiku')) {
-    inputRate = 1 / 1000000;
-    outputRate = 5 / 1000000;
-    cacheReadRate = 0.10 / 1000000;   // Anthropic Haiku 10% cache read ($0.10/MTok)
-    cacheCreateRate = 1.25 / 1000000; // Anthropic Haiku 125% cache creation
-  } else if (m.includes('sonnet')) {
-    inputRate = 3 / 1000000;
-    outputRate = 15 / 1000000;
-    cacheReadRate = 0.30 / 1000000;   // Anthropic Sonnet 10% cache read ($0.30/MTok)
-    cacheCreateRate = 3.75 / 1000000; // Anthropic Sonnet 125% cache creation ($3.75/MTok)
-  } else if (m.includes('opus')) {
-    inputRate = 15 / 1000000;
-    outputRate = 75 / 1000000;
-    cacheReadRate = 1.50 / 1000000;   // Anthropic Opus 10% cache read ($1.50/MTok)
-    cacheCreateRate = 18.75 / 1000000;
-  } else if (m.includes('gpt-4o-mini')) {
-    inputRate = 0.15 / 1000000;
-    outputRate = 0.6 / 1000000;
-    cacheReadRate = 0.075 / 1000000;  // OpenAI gpt-4o-mini 50% cache read ($0.075/MTok)
-    cacheCreateRate = inputRate;
-  } else if (m.includes('gpt-4o')) {
-    inputRate = 2.50 / 1000000;
-    outputRate = 10.0 / 1000000;
-    cacheReadRate = 1.25 / 1000000;   // OpenAI gpt-4o 50% cache read ($1.25/MTok)
-    cacheCreateRate = inputRate;
-  } else if (m.includes('o1') || m.includes('o3')) {
-    inputRate = 15 / 1000000;
-    outputRate = 60 / 1000000;
-    cacheReadRate = 7.50 / 1000000;   // OpenAI o1 50% cache read ($7.50/MTok)
-    cacheCreateRate = inputRate;
-  } else if (m.includes('deepseek')) {
-    inputRate = 0.14 / 1000000;
-    outputRate = 0.28 / 1000000;
-    cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
-    cacheCreateRate = inputRate;
-  } else if (prov === 'modal' || m.includes('modal') || (m.includes('kimi') && m.includes('modal'))) {
-    inputRate = 5.0 / 1000000;         // Modal Kimi-K3 endpoint base input $5.00 per MTok
-    outputRate = 15.0 / 1000000;       // Modal Kimi-K3 endpoint base output $15.00 per MTok
-    cacheReadRate = 1.75 / 1000000;    // Modal Kimi-K3 cached prompt rate ($1.75 per MTok)
-    cacheCreateRate = inputRate;
-  } else if (m.includes('kimi') || m.includes('moonshot') || m.includes('k3')) {
-    inputRate = 0.30 / 1000000;        // OpenRouter / Standard Kimi input $0.30 per MTok
-    outputRate = 0.30 / 1000000;       // OpenRouter / Standard Kimi output $0.30 per MTok
-    cacheReadRate = 0.03 / 1000000;    // Standard Kimi prompt cache discount ($0.03 per MTok)
-    cacheCreateRate = inputRate;
-  }
 
   // Calculate uncached base prompt tokens
   // Anthropic's input_tokens response field already excludes cached tokens, while OpenAI includes them.
   const isAnthropic = prov === 'anthropic';
-  const uncachedInput = isAnthropic ? inputTokens : Math.max(0, inputTokens - cacheReadTokens);
+  const totalRawInputTokens = inputTokens || 0;
+  const totalRawOutputTokens = outputTokens || 0;
+  const readTokens = cacheReadTokens || 0;
+  const createTokens = cacheCreationTokens || 0;
 
-  const cost = (uncachedInput * inputRate) + 
-               (cacheReadTokens * cacheReadRate) + 
-               (cacheCreationTokens * cacheCreateRate) + 
-               (outputTokens * outputRate);
+  const baseInputTokens = isAnthropic 
+    ? totalRawInputTokens 
+    : Math.max(0, totalRawInputTokens - readTokens);
+
+  const cost = (baseInputTokens * inputRate) +
+               (totalRawOutputTokens * outputRate) +
+               (readTokens * cacheReadRate) +
+               (createTokens * cacheCreateRate);
 
   return Number(cost.toFixed(8));
 }

@@ -456,10 +456,29 @@ export function getModelRates(model, provider) {
   let cacheReadRate = inputRate * 0.5; // OpenAI default 50% discount
   let cacheCreateRate = inputRate * 1.25; // Anthropic prompt cache creation rate (125%)
 
-  if (m.includes('gemini')) {
-    inputRate = 0.075 / 1000000;      // Gemini 1.5/2.5 Flash $0.075 per MTok
-    outputRate = 0.30 / 1000000;      // Gemini 1.5/2.5 Flash $0.30 per MTok
-    cacheReadRate = 0.01875 / 1000000; // Gemini 75% cache discount
+  if (m.includes('ultra')) {
+    // Official Google Vertex AI Pricing: Gemini 1.0 Ultra ($7.00/1M input, $21.00/1M output)
+    inputRate = 7.0 / 1000000;
+    outputRate = 21.0 / 1000000;
+    cacheReadRate = 1.75 / 1000000;
+    cacheCreateRate = inputRate;
+  } else if (m.includes('pro') || m.includes('gemini-1.5-pro') || m.includes('gemini-2.0-pro') || m.includes('gemini-3.0-pro')) {
+    // Official Google AI Studio / Vertex AI Pricing: Gemini Pro Tier 1.5/2.0/3.0 ($1.25/1M input, $5.00/1M output <= 128k prompt)
+    inputRate = 1.25 / 1000000;
+    outputRate = 5.00 / 1000000;
+    cacheReadRate = 0.3125 / 1000000;
+    cacheCreateRate = inputRate;
+  } else if (m.includes('flash-8b') || m.includes('flash-lite')) {
+    // Official Google AI Studio / Vertex AI Pricing: Gemini 1.5 Flash-8B / 2.0 Flash-Lite ($0.0375/1M input, $0.15/1M output <= 128k prompt)
+    inputRate = 0.0375 / 1000000;
+    outputRate = 0.15 / 1000000;
+    cacheReadRate = 0.009375 / 1000000;
+    cacheCreateRate = inputRate;
+  } else if (m.includes('gemini') || m.includes('flash')) {
+    // Official Google AI Studio / Vertex AI Pricing: Gemini Flash Tier 1.5/2.0/2.5/3.6 ($0.075/1M input, $0.30/1M output <= 128k prompt)
+    inputRate = 0.075 / 1000000;
+    outputRate = 0.30 / 1000000;
+    cacheReadRate = 0.01875 / 1000000;
     cacheCreateRate = inputRate;
   } else if (m.includes('glm') || m.includes('z-ai')) {
     // TODO: Free tier testing rate ($0.00) — update with production paid tier pricing before launch.

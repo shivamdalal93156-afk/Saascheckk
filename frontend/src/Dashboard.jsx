@@ -348,7 +348,7 @@ export default function Dashboard({ token, refreshKey }) {
             {formatUsd(apiSpend)}
           </div>
           <div className={`flex items-center gap-1.5 text-xs ${isCardActive('api') ? 'opacity-85' : 'text-muted-foreground'}`}>
-            <span className={`font-semibold ${isCardActive('api') ? 'text-primary-foreground' : 'text-emerald-400'}`}>Proxy Gateway:</span>
+            <span className={`font-semibold ${isCardActive('api') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`}>Proxy Gateway:</span>
             <span>AI model inference token usage</span>
           </div>
         </div>
@@ -394,12 +394,12 @@ export default function Dashboard({ token, refreshKey }) {
           className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${
             isCardActive('routing')
               ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-              : 'bg-card border border-emerald-500/40 shadow-sm'
+              : 'bg-card border border-emerald-500/40 dark:border-sky-500/40 shadow-sm'
           }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles className={`w-4 h-4 ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500'}`} />
+              <Sparkles className={`w-4 h-4 ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`} />
               <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
                 Auto-Routing Savings
               </span>
@@ -407,7 +407,7 @@ export default function Dashboard({ token, refreshKey }) {
             <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
               isCardActive('routing') 
                 ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' 
-                : 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                : 'bg-emerald-500/10 dark:bg-sky-500/10 border border-emerald-500/30 dark:border-sky-500/30 text-emerald-600 dark:text-sky-400'
             }`}>
               Verified Impact
             </div>
@@ -416,7 +416,7 @@ export default function Dashboard({ token, refreshKey }) {
           <div>
             {(rollup?.model_routing_summary?.total_evaluations || 0) > 0 ? (
               <>
-                <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500'}`}>
+                <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`}>
                   {formatUsd(rollup?.model_routing_summary?.aggregate_routing_savings_usd || 0)}
                 </div>
                 <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>

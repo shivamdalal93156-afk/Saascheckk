@@ -9,7 +9,6 @@ import {
   Loader2,
   CheckCircle2,
   RefreshCw,
-  Layers,
   Copy,
   Check,
   UserPlus,
@@ -19,7 +18,9 @@ import {
   DollarSign,
   Activity,
   CreditCard,
-  HelpCircle
+  Building2,
+  Search,
+  ExternalLink
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 
@@ -27,12 +28,13 @@ export default function TeamMembersTab({ token }) {
   const [members, setMembers] = useState([]);
   const [teams, setTeams] = useState([]);
   const [unassigned, setUnassigned] = useState({ assigned_keys: [], assigned_subscriptions: [] });
-  const [expandedTeams, setExpandedTeams] = useState({});
-  const [expandedMembers, setExpandedMembers] = useState({});
-  const [expandUnassigned, setExpandUnassigned] = useState(false);
+  const [subTab, setSubTab] = useState('members'); // 'members' | 'teams' | 'unassigned'
+  const [expandedRow, setExpandedRow] = useState(null);
+  const [expandedTeam, setExpandedTeam] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [searchFilter, setSearchFilter] = useState('');
 
   // Invite Member state
   const [inviteEmail, setInviteEmail] = useState('');
@@ -181,6 +183,14 @@ export default function TeamMembersTab({ token }) {
     setTimeout(() => setCopiedUrl(false), 2000);
   };
 
+  // Filter members by search query
+  const filteredMembers = members.filter(m => 
+    !searchFilter || 
+    m.email.toLowerCase().includes(searchFilter.toLowerCase()) || 
+    (m.name && m.name.toLowerCase().includes(searchFilter.toLowerCase())) ||
+    m.role.toLowerCase().includes(searchFilter.toLowerCase())
+  );
+
   if (loading) {
     return (
       <div className="h-64 flex flex-col items-center justify-center gap-3">
@@ -191,7 +201,7 @@ export default function TeamMembersTab({ token }) {
   }
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
 
       {/* Notifications */}
       {error && (
@@ -200,13 +210,13 @@ export default function TeamMembersTab({ token }) {
         </div>
       )}
       {successMsg && (
-        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2 font-bold">
+        <div className="p-3 rounded-lg bg-emerald-500/10 dark:bg-sky-500/10 border border-emerald-500/20 dark:border-sky-500/20 text-emerald-600 dark:text-sky-400 text-xs flex items-center gap-2 font-bold">
           <CheckCircle2 className="w-4 h-4" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Invite Modal Banner if invite generated */}
+      {/* Invite Token Link Banner */}
       {generatedInviteUrl && (
         <div className="p-4 rounded-xl bg-card border-2 border-primary/40 shadow-xl space-y-3">
           <div className="flex items-center justify-between">
@@ -216,7 +226,7 @@ export default function TeamMembersTab({ token }) {
             </span>
             <button
               onClick={() => setGeneratedInviteUrl('')}
-              className="text-xs text-muted-foreground hover:text-foreground"
+              className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
             >
               Dismiss
             </button>
@@ -230,7 +240,7 @@ export default function TeamMembersTab({ token }) {
             />
             <button
               onClick={() => copyToClipboard(generatedInviteUrl)}
-              className="h-9 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5"
+              className="h-9 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedUrl ? 'Copied Link' : 'Copy Link'}</span>
@@ -239,64 +249,53 @@ export default function TeamMembersTab({ token }) {
         </div>
       )}
 
-      {/* TOP CONTROLS: Invite Member & Create Team forms */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
+      {/* TOP CONTROLS: Invite & Team Creation Bar */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Invite Member */}
-        <div className="bg-card border border-border rounded-xl p-5 shadow-md space-y-4">
-          <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-primary" />
-            <span>Invite Team Member</span>
-          </h4>
-          <form onSubmit={handleSendInvite} className="space-y-3">
+        <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-primary" />
+              <span>Invite Member</span>
+            </h4>
+          </div>
+          <form onSubmit={handleSendInvite} className="flex flex-col sm:flex-row items-center gap-2">
             <input
               type="email"
-              placeholder="Developer or admin email address"
+              placeholder="Email address"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+              className="w-full sm:flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
             />
-            <div className="flex flex-col sm:flex-row items-center gap-2.5">
-              <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value)}
-                className="w-full sm:w-auto h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
-              >
-                <option value="developer">Developer Role</option>
-                <option value="admin">Admin Role</option>
-              </select>
-              <select
-                value={inviteTeamId}
-                onChange={(e) => setInviteTeamId(e.target.value)}
-                className="w-full sm:flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
-              >
-                <option value="">Assign to Team (Optional)</option>
-                {teams.map(t => (
-                  <option key={t.team_id} value={t.team_id}>{t.team_name}</option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                disabled={inviting}
-                className="w-full sm:w-auto h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50 shrink-0"
-              >
-                {inviting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlusCircle className="w-3.5 h-3.5" />}
-                <span>{inviting ? 'Generating...' : 'Send Invite'}</span>
-              </button>
-            </div>
+            <select
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value)}
+              className="w-full sm:w-auto h-9 px-2.5 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
+            >
+              <option value="developer">Developer</option>
+              <option value="admin">Admin</option>
+            </select>
+            <button
+              type="submit"
+              disabled={inviting}
+              className="w-full sm:w-auto h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all disabled:opacity-50 shrink-0 cursor-pointer"
+            >
+              {inviting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlusCircle className="w-3.5 h-3.5" />}
+              <span>Invite</span>
+            </button>
           </form>
         </div>
 
         {/* Create Team */}
-        <div className="bg-card border border-border rounded-xl p-5 shadow-md space-y-4">
+        <div className="bg-card border border-border rounded-xl p-4 shadow-sm space-y-3">
           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
             <FolderPlus className="w-4 h-4 text-primary" />
-            <span>Create New Team</span>
+            <span>Create Team</span>
           </h4>
-          <form onSubmit={handleCreateTeam} className="flex items-center gap-3 mt-3">
+          <form onSubmit={handleCreateTeam} className="flex items-center gap-2">
             <input
               type="text"
-              placeholder="Team name (e.g. Backend Engineering, QA)"
+              placeholder="Team name (e.g. Frontend, QA, Core)"
               value={teamName}
               onChange={(e) => setTeamName(e.target.value)}
               className="flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
@@ -304,516 +303,450 @@ export default function TeamMembersTab({ token }) {
             <button
               type="submit"
               disabled={creatingTeam}
-              className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-50"
+              className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50 shrink-0 cursor-pointer"
             >
               {creatingTeam ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlusCircle className="w-3.5 h-3.5" />}
-              <span>{creatingTeam ? 'Creating...' : 'Create Team'}</span>
+              <span>Create</span>
             </button>
           </form>
         </div>
-
       </div>
 
-      {/* SECTION 1: UNIFIED TEAMS DIRECTORY */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div>
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <Users className="w-4 h-4 text-primary" />
-              <span>Teams Spend & Assignments Directory ({teams.length})</span>
-            </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Unified spend audit of shared team API keys and logged team SaaS subscriptions.</p>
-          </div>
-          <button onClick={fetchDirectory} className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground" title="Refresh Directory">
-            <RefreshCw className="w-3.5 h-3.5" />
+      {/* VIEW SELECTOR & SEARCH HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-sm">
+        {/* Navigation Tabs */}
+        <div className="inline-flex p-1 bg-secondary/80 border border-border rounded-lg gap-1">
+          <button
+            onClick={() => setSubTab('members')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+              subTab === 'members'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+            }`}
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>Member Spend Directory ({members.length})</span>
+          </button>
+          <button
+            onClick={() => setSubTab('teams')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+              subTab === 'teams'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>Teams Structure ({teams.length})</span>
+          </button>
+          <button
+            onClick={() => setSubTab('unassigned')}
+            className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+              subTab === 'unassigned'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>Unassigned Assets ({unassigned.assigned_keys.length + unassigned.assigned_subscriptions.length})</span>
           </button>
         </div>
 
-        {teams.length === 0 ? (
-          <div className="py-8 text-center text-xs text-muted-foreground italic">
-            No teams created yet. Use the panel above to create your first workspace team.
+        {/* Search & Refresh */}
+        <div className="flex items-center gap-2">
+          {subTab === 'members' && (
+            <div className="relative flex-1 sm:w-56">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Filter members..."
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                className="w-full h-8 pl-8 pr-3 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+          )}
+          <button
+            onClick={fetchDirectory}
+            className="p-2 rounded-lg bg-secondary hover:bg-secondary/80 border border-border text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title="Refresh Directory"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* VIEW 1: INDIVIDUAL MEMBERS SPEND DIRECTORY (COMPACT DATA TABLE) */}
+      {subTab === 'members' && (
+        <div className="bg-card border border-border rounded-xl shadow-md overflow-hidden">
+          <div className="p-4 border-b border-border flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <User className="w-4 h-4 text-primary" />
+                <span>Individual Member Spend Accountability</span>
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Scannable directory of member roles, assigned developer API keys, SaaS subscriptions, and total cost.</p>
+            </div>
           </div>
-        ) : (
-          <div className="space-y-3">
-            {teams.map((t) => {
-              const isOpen = !!expandedTeams[t.team_id];
-              const totalKeysCost = t.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
-              const totalSubsCost = t.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
 
-              return (
-                <div key={t.team_id} className="border border-border rounded-xl overflow-hidden bg-secondary/15 transition-all">
-                  {/* Summary Header */}
-                  <div
-                    onClick={() => setExpandedTeams(prev => ({ ...prev, [t.team_id]: !isOpen }))}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-secondary/45 transition-colors select-none"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-                        <Users className="w-4.5 h-4.5" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-extrabold text-foreground">{t.team_name}</h4>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">
-                          Created {t.created_at ? new Date(t.created_at).toLocaleDateString() : 'N/A'}
-                        </p>
-                      </div>
-                    </div>
+          {filteredMembers.length === 0 ? (
+            <div className="py-12 text-center text-xs text-muted-foreground italic">
+              No members found matching your search.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border bg-secondary/40 text-muted-foreground uppercase text-[10px] font-extrabold tracking-wider">
+                    <th className="py-3 px-4">Member</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Assigned Team</th>
+                    <th className="py-3 px-4 text-right">API Keys & Spend</th>
+                    <th className="py-3 px-4 text-right">SaaS Subs Cost</th>
+                    <th className="py-3 px-4 text-right">Total Direct Cost</th>
+                    <th className="py-3 px-4 text-center">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {filteredMembers.map((m) => {
+                    const keysCost = m.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
+                    const subsCost = m.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
+                    const totalMemberCost = keysCost + subsCost;
+                    const isExpanded = expandedRow === m.user_id;
 
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-3 text-right">
-                        <div className="hidden sm:block">
-                          <span className="text-[10px] font-bold text-foreground">
-                            {(t.members || []).length} Member{(t.members || []).length !== 1 ? 's' : ''}
-                          </span>
-                          <span className="text-[9px] text-muted-foreground block font-mono">
-                            Assigned
-                          </span>
+                    // Find team membership
+                    const memberTeam = teams.find(t => (t.members || []).some(tm => tm.user_id === m.user_id));
+
+                    return (
+                      <React.Fragment key={m.user_id}>
+                        <tr 
+                          onClick={() => setExpandedRow(isExpanded ? null : m.user_id)}
+                          className="hover:bg-secondary/30 transition-colors cursor-pointer"
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary shrink-0">
+                                {m.email.slice(0, 2).toUpperCase()}
+                              </div>
+                              <div>
+                                <span className="font-bold text-foreground block">{m.email}</span>
+                                {m.name && <span className="text-[10px] text-muted-foreground">{m.name}</span>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              m.role === 'admin' 
+                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' 
+                                : 'bg-primary/10 text-primary border border-primary/20'
+                            }`}>
+                              {m.role}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            {memberTeam ? (
+                              <span className="px-2 py-0.5 rounded bg-secondary text-foreground text-[11px] font-semibold border border-border">
+                                {memberTeam.team_name}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground italic">No team</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono">
+                            <div className="font-bold text-foreground">${keysCost < 0.01 && keysCost > 0 ? keysCost.toFixed(4) : keysCost.toFixed(2)}</div>
+                            <div className="text-[10px] text-muted-foreground">{m.assigned_keys.length} key{m.assigned_keys.length !== 1 ? 's' : ''}</div>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono">
+                            <div className="font-bold text-foreground">${subsCost.toFixed(2)}</div>
+                            <div className="text-[10px] text-muted-foreground">{m.assigned_subscriptions.length} sub{m.assigned_subscriptions.length !== 1 ? 's' : ''}</div>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono">
+                            <div className="font-extrabold text-primary text-xs">
+                              ${totalMemberCost < 0.01 && totalMemberCost > 0 ? totalMemberCost.toFixed(4) : totalMemberCost.toFixed(2)}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-center text-muted-foreground">
+                            {isExpanded ? <ChevronUp className="w-4 h-4 mx-auto" /> : <ChevronDown className="w-4 h-4 mx-auto" />}
+                          </td>
+                        </tr>
+
+                        {/* Inline Detail Drawer */}
+                        {isExpanded && (
+                          <tr className="bg-secondary/20">
+                            <td colSpan={7} className="p-4 border-t border-b border-border">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
+                                
+                                {/* API Keys assigned */}
+                                <div className="space-y-2">
+                                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                    <Key className="w-3.5 h-3.5 text-amber-500" />
+                                    <span>Assigned Virtual Keys ({m.assigned_keys.length})</span>
+                                  </h5>
+                                  {m.assigned_keys.length === 0 ? (
+                                    <p className="text-[11px] text-muted-foreground italic">No virtual API keys assigned to this member.</p>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      {m.assigned_keys.map(k => (
+                                        <div key={k.id} className="p-2.5 rounded-lg bg-background border border-border text-xs flex flex-col gap-1">
+                                          <div className="flex items-center justify-between font-semibold">
+                                            <span>{k.key_label}</span>
+                                            <span className="text-[10px] font-mono text-muted-foreground">{k.proxy_route_label}</span>
+                                          </div>
+                                          <code className="text-emerald-600 dark:text-sky-400 font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded truncate select-all">
+                                            {k.virtual_key}
+                                          </code>
+                                          <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1">
+                                            <span>{k.request_count} reqs</span>
+                                            <span className="font-bold text-foreground">${parseFloat(k.total_cost || 0).toFixed(4)}</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* SaaS Subscriptions assigned */}
+                                <div className="space-y-2">
+                                  <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                    <CreditCard className="w-3.5 h-3.5 text-primary" />
+                                    <span>Assigned SaaS Subscriptions ({m.assigned_subscriptions.length})</span>
+                                  </h5>
+                                  {m.assigned_subscriptions.length === 0 ? (
+                                    <p className="text-[11px] text-muted-foreground italic">No SaaS subscriptions logged for this member.</p>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      {m.assigned_subscriptions.map(s => (
+                                        <div key={s.id} className="p-2.5 rounded-lg bg-background border border-border text-xs flex items-center justify-between">
+                                          <div>
+                                            <span className="font-bold text-foreground capitalize block">{s.provider}</span>
+                                            {s.description && <span className="text-[10px] text-muted-foreground italic">{s.description}</span>}
+                                          </div>
+                                          <span className="font-mono font-bold text-primary text-xs">
+                                            ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VIEW 2: TEAMS STRUCTURE DIRECTORY */}
+      {subTab === 'teams' && (
+        <div className="bg-card border border-border rounded-xl p-5 shadow-md space-y-4">
+          <div className="flex items-center justify-between border-b border-border/60 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-primary" />
+                <span>Teams Structure & Aggregated Roster</span>
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Manage workspace teams, member assignments, and team-level budget usage.</p>
+            </div>
+          </div>
+
+          {teams.length === 0 ? (
+            <div className="py-8 text-center text-xs text-muted-foreground italic">
+              No teams created yet. Use the Create Team bar above.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {teams.map((t) => {
+                const totalKeysCost = t.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
+                const totalSubsCost = t.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
+                const totalTeamCost = totalKeysCost + totalSubsCost;
+                const isExpanded = expandedTeam === t.team_id;
+
+                return (
+                  <div key={t.team_id} className="border border-border rounded-xl bg-secondary/15 overflow-hidden">
+                    <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-secondary/30">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                          <Building2 className="w-5 h-5" />
                         </div>
-                        <div className="h-6 w-px bg-border hidden sm:block" />
-                        <div className="hidden sm:block">
-                          <span className="text-[10px] font-bold text-foreground">
-                            {t.assigned_keys.length} API Key{t.assigned_keys.length !== 1 ? 's' : ''}
-                          </span>
-                          <span className="text-[9px] text-muted-foreground block font-mono">
-                            Spend: ${totalKeysCost < 0.01 && totalKeysCost > 0 ? totalKeysCost.toFixed(4) : totalKeysCost.toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="h-6 w-px bg-border hidden sm:block" />
                         <div>
-                          <span className="text-[10px] font-bold text-foreground">
-                            {t.assigned_subscriptions.length} Subscription{t.assigned_subscriptions.length !== 1 ? 's' : ''}
-                          </span>
-                          <span className="text-[9px] text-muted-foreground block font-mono">
-                            Cost: ${totalSubsCost.toFixed(2)}/mo
+                          <h4 className="text-xs font-extrabold text-foreground">{t.team_name}</h4>
+                          <span className="text-[10px] text-muted-foreground">
+                            {(t.members || []).length} Member{(t.members || []).length !== 1 ? 's' : ''} assigned
                           </span>
                         </div>
                       </div>
-                      <div className="text-muted-foreground">
-                        {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                      </div>
-                    </div>
-                  </div>
 
-                  {/* Expanded Assignments Details */}
-                  {isOpen && (
-                    <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
-                      
-                      {/* Top Action: Add Member to Team */}
-                      <div className="md:col-span-2 pb-3 border-b border-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <UserPlus className="w-3.5 h-3.5 text-primary" />
-                          <span className="text-xs font-bold text-foreground">Add Member to {t.team_name}</span>
+                      <div className="flex items-center gap-4">
+                        <div className="text-right font-mono">
+                          <div className="text-xs font-extrabold text-primary">${totalTeamCost.toFixed(2)} total</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            Keys: ${totalKeysCost.toFixed(2)} • SaaS: ${totalSubsCost.toFixed(2)}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={selectedTeamMember[t.team_id] || ''}
-                            onChange={(e) => setSelectedTeamMember(prev => ({ ...prev, [t.team_id]: e.target.value }))}
-                            className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
-                          >
-                            <option value="">Select workspace member...</option>
-                            {members.map(m => (
-                              <option key={m.user_id} value={m.user_id}>
-                                {m.email} ({m.role})
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="button"
-                            disabled={addingMemberTeamId === t.team_id}
-                            onClick={() => handleAddMemberToTeam(t.team_id, t.team_name)}
-                            className="h-8 px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1 shrink-0 shadow-sm disabled:opacity-50"
-                          >
-                            {addingMemberTeamId === t.team_id ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlusCircle className="w-3 h-3" />}
-                            <span>Add</span>
-                          </button>
+                        <button
+                          onClick={() => setExpandedTeam(isExpanded ? null : t.team_id)}
+                          className="px-3 py-1.5 rounded-lg bg-background border border-border text-xs font-bold text-foreground flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>Manage Roster</span>
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Team Roster & Add Member Section */}
+                    {isExpanded && (
+                      <div className="p-4 border-t border-border bg-card/60 space-y-4 animate-fade-in">
+                        
+                        {/* Add Member Dropdown */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg bg-secondary/40 border border-border/70">
+                          <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                            <UserPlus className="w-3.5 h-3.5 text-primary" />
+                            <span>Add Member to {t.team_name}</span>
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={selectedTeamMember[t.team_id] || ''}
+                              onChange={(e) => setSelectedTeamMember(prev => ({ ...prev, [t.team_id]: e.target.value }))}
+                              className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+                            >
+                              <option value="">Select workspace member...</option>
+                              {members.map(m => (
+                                <option key={m.user_id} value={m.user_id}>
+                                  {m.email} ({m.role})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={addingMemberTeamId === t.team_id}
+                              onClick={() => handleAddMemberToTeam(t.team_id, t.team_name)}
+                              className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-bold flex items-center gap-1 shrink-0 shadow-xs cursor-pointer disabled:opacity-50"
+                            >
+                              {addingMemberTeamId === t.team_id ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlusCircle className="w-3 h-3" />}
+                              <span>Add</span>
+                            </button>
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Team Members List */}
-                      <div className="md:col-span-2 space-y-2 pb-3 border-b border-border/50">
-                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                          <Users className="w-3.5 h-3.5 text-primary" />
-                          <span>Assigned Team Members ({(t.members || []).length})</span>
-                        </h5>
-                        {(t.members || []).length === 0 ? (
-                          <p className="text-[11px] text-muted-foreground italic py-1">No members added to this team yet. Use the dropdown above to add workspace members.</p>
-                        ) : (
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            {t.members.map(m => (
-                              <div key={m.user_id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background border border-border text-xs shadow-xs">
-                                <span className="font-bold text-foreground">{m.name || m.email}</span>
-                                <span className="text-[10px] text-muted-foreground font-mono">({m.email})</span>
-                                <span className="text-[9px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold uppercase">{m.role}</span>
-                                <button
-                                  type="button"
-                                  title="Remove from team"
-                                  onClick={async () => {
-                                    try {
-                                      const res = await fetch(`/api/teams/${t.team_id}/members/${m.user_id}`, {
-                                        method: 'DELETE',
-                                        headers: { 'Authorization': `Bearer ${token}` }
-                                      });
-                                      if (!res.ok) throw new Error('Failed to remove member.');
-                                      invalidateClientCache();
-                                      setSuccessMsg(`Removed ${m.name || m.email} from ${t.team_name}`);
-                                      fetchDirectory();
-                                    } catch (err) {
-                                      setError(err.message);
-                                    }
-                                  }}
-                                  className="text-muted-foreground hover:text-destructive text-xs ml-1 font-bold transition-colors"
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Left half: AI Keys */}
-                      <div className="space-y-3">
-                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                          <Key className="w-3.5 h-3.5 text-amber-500" />
-                          <span>AI Developer Keys ({t.assigned_keys.length})</span>
-                        </h5>
-
-                        {t.assigned_keys.length === 0 ? (
-                          <p className="text-[11px] text-muted-foreground italic py-2">No developer keys assigned to this team.</p>
-                        ) : (
-                          <div className="space-y-2">
-                            {t.assigned_keys.map(k => (
-                              <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-bold text-foreground">{k.key_label}</span>
-                                  <span className="text-[9px] bg-secondary px-1.5 py-0.5 rounded text-muted-foreground font-mono">
-                                    {k.proxy_route_label}
-                                  </span>
-                                </div>
-                                <code className="text-emerald-400 font-mono text-[11px] select-all bg-secondary/40 px-2 py-0.5 rounded block truncate">
-                                  {k.virtual_key}
-                                </code>
-                                <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1 border-t border-border/40 font-mono">
-                                  <span className="flex items-center gap-1">
-                                    <Activity className="w-3 h-3 text-primary" /> {k.request_count} reqs
-                                  </span>
-                                  <span className="flex items-center gap-1">
-                                    <DollarSign className="w-3 h-3 text-amber-500" /> ${parseFloat(k.total_cost || 0).toFixed(4)}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Right half: SaaS Subscriptions */}
-                      <div className="space-y-3">
-                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                          <CreditCard className="w-3.5 h-3.5 text-primary" />
-                          <span>SaaS Subscriptions ({t.assigned_subscriptions.length})</span>
-                        </h5>
-
-                        {t.assigned_subscriptions.length === 0 ? (
-                          <p className="text-[11px] text-muted-foreground italic py-2">No SaaS subscriptions logged for this team.</p>
-                        ) : (
-                          <div className="space-y-2">
-                            {t.assigned_subscriptions.map(s => (
-                              <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5 text-left">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-bold text-foreground capitalize">{s.provider}</span>
-                                  <span className="text-xs font-extrabold text-primary font-mono">
-                                    ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
-                                  </span>
-                                </div>
-                                {s.description && (
-                                  <p className="text-[11px] text-muted-foreground italic leading-relaxed">{s.description}</p>
-                                )}
-                                <div className="text-[9px] text-muted-foreground font-mono">
-                                  Logged: {new Date(s.date_bucket).toLocaleDateString()}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* SECTION 2: UNIFIED MEMBERS DIRECTORY */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div>
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <User className="w-4 h-4 text-primary" />
-              <span>Workspace Members Spend & Assignments ({members.length})</span>
-            </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Audit of individual developer keys usage and assigned SaaS subscriptions.</p>
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          {members.map((m) => {
-            const isOpen = !!expandedMembers[m.user_id];
-            const totalKeysCost = m.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
-            const totalSubsCost = m.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
-
-            return (
-              <div key={m.user_id} className="border border-border rounded-xl overflow-hidden bg-secondary/15 transition-all">
-                {/* Summary Header */}
-                <div
-                  onClick={() => setExpandedMembers(prev => ({ ...prev, [m.user_id]: !isOpen }))}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-secondary/45 transition-colors select-none"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary">
-                      {m.email.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-xs font-extrabold text-foreground">{m.email}</h4>
-                        <span className="px-1.5 py-0.2 rounded text-[8px] font-extrabold uppercase bg-primary/10 text-primary border border-primary/20">
-                          {m.role}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground mt-0.5">User ID: {m.user_id.slice(0, 8)}...</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-3 text-right">
-                      <div className="hidden sm:block">
-                        <span className="text-[10px] font-bold text-foreground">
-                          {m.assigned_keys.length} API Key{m.assigned_keys.length !== 1 ? 's' : ''}
-                        </span>
-                        <span className="text-[9px] text-muted-foreground block font-mono">
-                          Spend: ${totalKeysCost < 0.01 && totalKeysCost > 0 ? totalKeysCost.toFixed(4) : totalKeysCost.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="h-6 w-px bg-border hidden sm:block" />
-                      <div>
-                        <span className="text-[10px] font-bold text-foreground">
-                          {m.assigned_subscriptions.length} Subscription{m.assigned_subscriptions.length !== 1 ? 's' : ''}
-                        </span>
-                        <span className="text-[9px] text-muted-foreground block font-mono">
-                          Cost: ${totalSubsCost.toFixed(2)}/mo
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-muted-foreground">
-                      {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Expanded Assignments Details */}
-                {isOpen && (
-                  <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
-                    {/* Left half: AI Keys */}
-                    <div className="space-y-3">
-                      <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                        <Key className="w-3.5 h-3.5 text-amber-500" />
-                        <span>AI Developer Keys ({m.assigned_keys.length})</span>
-                      </h5>
-
-                      {m.assigned_keys.length === 0 ? (
-                        <p className="text-[11px] text-muted-foreground italic py-2">No developer keys assigned to this member.</p>
-                      ) : (
+                        {/* Members Pills */}
                         <div className="space-y-2">
-                          {m.assigned_keys.map(k => (
-                            <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold text-foreground">{k.key_label}</span>
-                                <span className="text-[9px] bg-secondary px-1.5 py-0.5 rounded text-muted-foreground font-mono">
-                                  {k.proxy_route_label}
-                                </span>
-                              </div>
-                              <code className="text-emerald-400 font-mono text-[11px] select-all bg-secondary/40 px-2 py-0.5 rounded block truncate">
-                                {k.virtual_key}
-                              </code>
-                              <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1 border-t border-border/40 font-mono">
-                                <span className="flex items-center gap-1">
-                                  <Activity className="w-3 h-3 text-primary" /> {k.request_count} reqs
-                                </span>
-                                <span className="flex items-center gap-1">
-                                  <DollarSign className="w-3 h-3 text-amber-500" /> ${parseFloat(k.total_cost || 0).toFixed(4)}
-                                </span>
-                              </div>
+                          <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Team Roster ({(t.members || []).length})</h5>
+                          {(t.members || []).length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground italic">No members assigned to this team yet.</p>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {t.members.map(m => (
+                                <div key={m.user_id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-background border border-border text-xs shadow-2xs">
+                                  <span className="font-bold text-foreground">{m.name || m.email}</span>
+                                  <span className="text-[9px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold uppercase">{m.role}</span>
+                                  <button
+                                    type="button"
+                                    title="Remove from team"
+                                    onClick={async () => {
+                                      try {
+                                        const res = await fetch(`/api/teams/${t.team_id}/members/${m.user_id}`, {
+                                          method: 'DELETE',
+                                          headers: { 'Authorization': `Bearer ${token}` }
+                                        });
+                                        if (!res.ok) throw new Error('Failed to remove member.');
+                                        invalidateClientCache();
+                                        setSuccessMsg(`Removed ${m.name || m.email} from ${t.team_name}`);
+                                        fetchDirectory();
+                                      } catch (err) {
+                                        setError(err.message);
+                                      }
+                                    }}
+                                    className="text-muted-foreground hover:text-destructive text-xs ml-1 font-bold cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          )}
                         </div>
-                      )}
-                    </div>
 
-                    {/* Right half: SaaS Subscriptions */}
-                    <div className="space-y-3">
-                      <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                        <CreditCard className="w-3.5 h-3.5 text-primary" />
-                        <span>SaaS Subscriptions ({m.assigned_subscriptions.length})</span>
-                      </h5>
-
-                      {m.assigned_subscriptions.length === 0 ? (
-                        <p className="text-[11px] text-muted-foreground italic py-2">No SaaS subscriptions logged for this member.</p>
-                      ) : (
-                        <div className="space-y-2">
-                          {m.assigned_subscriptions.map(s => (
-                            <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5 text-left">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold text-foreground capitalize">{s.provider}</span>
-                                <span className="text-xs font-extrabold text-primary font-mono">
-                                  ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
-                                </span>
-                              </div>
-                              {s.description && (
-                                <p className="text-[11px] text-muted-foreground italic leading-relaxed">{s.description}</p>
-                              )}
-                              <div className="text-[9px] text-muted-foreground font-mono">
-                                Logged: {new Date(s.date_bucket).toLocaleDateString()}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
-      {/* SECTION 3: UNASSIGNED RESOURCES DIRECTORY */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div>
+      {/* VIEW 3: UNASSIGNED ASSETS DIRECTORY */}
+      {subTab === 'unassigned' && (
+        <div className="bg-card border border-border rounded-xl p-5 shadow-md space-y-4">
+          <div className="border-b border-border pb-3">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Shield className="w-4 h-4 text-primary" />
               <span>Unassigned Workspace Assets ({unassigned.assigned_keys.length + unassigned.assigned_subscriptions.length})</span>
             </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Audit developer keys and SaaS subscriptions that have not been assigned to any team or individual.</p>
-          </div>
-        </div>
-
-        <div className="border border-border rounded-xl overflow-hidden bg-secondary/15 transition-all">
-          <div
-            onClick={() => setExpandUnassigned(prev => !prev)}
-            className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-secondary/45 transition-colors select-none"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center text-yellow-500">
-                <Shield className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <h4 className="text-xs font-extrabold text-foreground">Unassigned / Global Resources</h4>
-                <p className="text-[10px] text-muted-foreground mt-0.5">System-wide assets without user or team ownership</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-3 text-right">
-                <div className="hidden sm:block">
-                  <span className="text-[10px] font-bold text-foreground">
-                    {unassigned.assigned_keys.length} API Key{unassigned.assigned_keys.length !== 1 ? 's' : ''}
-                  </span>
-                  <span className="text-[9px] text-muted-foreground block font-mono">
-                    Spend: ${unassigned.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0).toFixed(2)}
-                  </span>
-                </div>
-                <div className="h-6 w-px bg-border hidden sm:block" />
-                <div>
-                  <span className="text-[10px] font-bold text-foreground">
-                    {unassigned.assigned_subscriptions.length} Subscription{unassigned.assigned_subscriptions.length !== 1 ? 's' : ''}
-                  </span>
-                  <span className="text-[9px] text-muted-foreground block font-mono">
-                    Cost: ${unassigned.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0).toFixed(2)}/mo
-                  </span>
-                </div>
-              </div>
-              <div className="text-muted-foreground">
-                {expandUnassigned ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </div>
-            </div>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Developer keys and SaaS subscriptions that have not been assigned to a team or member.</p>
           </div>
 
-          {expandUnassigned && (
-            <div className="p-4 border-t border-border bg-card/45 grid grid-cols-1 md:grid-cols-2 gap-4 animate-fade-in">
-              {/* Left half: AI Keys */}
-              <div className="space-y-3">
-                <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <Key className="w-3.5 h-3.5 text-amber-500" />
-                  <span>AI Developer Keys ({unassigned.assigned_keys.length})</span>
-                </h5>
-
-                {unassigned.assigned_keys.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground italic py-2">No unassigned developer keys.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {unassigned.assigned_keys.map(k => (
-                      <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-foreground">{k.key_label}</span>
-                          <span className="text-[9px] bg-secondary px-1.5 py-0.5 rounded text-muted-foreground font-mono">
-                            {k.proxy_route_label}
-                          </span>
-                        </div>
-                        <code className="text-emerald-400 font-mono text-[11px] select-all bg-secondary/40 px-2 py-0.5 rounded block truncate">
-                          {k.virtual_key}
-                        </code>
-                        <div className="flex items-center gap-3 text-[10px] text-muted-foreground pt-1 border-t border-border/40 font-mono">
-                          <span className="flex items-center gap-1">
-                            <Activity className="w-3 h-3 text-primary" /> {k.request_count} reqs
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <DollarSign className="w-3 h-3 text-amber-500" /> ${parseFloat(k.total_cost || 0).toFixed(4)}
-                          </span>
-                        </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Keys */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <Key className="w-3.5 h-3.5 text-amber-500" />
+                <span>Unassigned API Keys ({unassigned.assigned_keys.length})</span>
+              </h4>
+              {unassigned.assigned_keys.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground italic py-3">No unassigned API keys.</p>
+              ) : (
+                <div className="space-y-2">
+                  {unassigned.assigned_keys.map(k => (
+                    <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span>{k.key_label}</span>
+                        <span className="font-mono text-muted-foreground text-[10px]">{k.proxy_route_label}</span>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Right half: SaaS Subscriptions */}
-              <div className="space-y-3">
-                <h5 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <CreditCard className="w-3.5 h-3.5 text-primary" />
-                  <span>SaaS Subscriptions ({unassigned.assigned_subscriptions.length})</span>
-                </h5>
-
-                {unassigned.assigned_subscriptions.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground italic py-2">No unassigned SaaS subscriptions logged.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {unassigned.assigned_subscriptions.map(s => (
-                      <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5 text-left">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-foreground capitalize">{s.provider}</span>
-                          <span className="text-xs font-extrabold text-primary font-mono">
-                            ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
-                          </span>
-                        </div>
-                        {s.description && (
-                          <p className="text-[11px] text-muted-foreground italic leading-relaxed">{s.description}</p>
-                        )}
-                        <div className="text-[9px] text-muted-foreground font-mono">
-                          Logged: {new Date(s.date_bucket).toLocaleDateString()}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                      <code className="text-emerald-600 dark:text-sky-400 font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded truncate select-all">
+                        {k.virtual_key}
+                      </code>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+
+            {/* Subscriptions */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-primary" />
+                <span>Unassigned Subscriptions ({unassigned.assigned_subscriptions.length})</span>
+              </h4>
+              {unassigned.assigned_subscriptions.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground italic py-3">No unassigned subscriptions.</p>
+              ) : (
+                <div className="space-y-2">
+                  {unassigned.assigned_subscriptions.map(s => (
+                    <div key={s.id} className="p-3 rounded-lg bg-background border border-border flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-bold text-foreground capitalize block">{s.provider}</span>
+                        {s.description && <span className="text-[10px] text-muted-foreground italic">{s.description}</span>}
+                      </div>
+                      <span className="font-mono font-bold text-primary text-xs">
+                        ${parseFloat(s.cost_usd || 0).toFixed(2)}/mo
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
     </div>
   );

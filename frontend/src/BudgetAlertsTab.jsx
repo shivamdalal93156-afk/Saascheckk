@@ -192,7 +192,7 @@ export default function BudgetAlertsTab({ token }) {
         </div>
       )}
       {successMsg && (
-        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2 font-bold">
+        <div className="p-3 rounded-lg bg-emerald-500/10 dark:bg-sky-500/10 border border-emerald-500/20 dark:border-sky-500/20 text-emerald-600 dark:text-sky-400 text-xs flex items-center gap-2 font-bold">
           <CheckCircle2 className="w-4 h-4" />
           <span>{successMsg}</span>
         </div>
@@ -301,7 +301,7 @@ export default function BudgetAlertsTab({ token }) {
 
         {loops.length === 0 ? (
           <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border flex flex-col items-center gap-2">
-            <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+            <CheckCircle2 className="w-8 h-8 text-emerald-500 dark:text-sky-400" />
             <span className="font-bold text-foreground">No active loop alerts detected!</span>
             <span>Your AI prompt executions are operating cleanly with no infinite loops flagged.</span>
           </div>

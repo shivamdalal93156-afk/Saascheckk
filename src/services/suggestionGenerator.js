@@ -1,6 +1,6 @@
 import { query } from '../config/db.js';
 import { decrypt } from '../config/encrypt.js';
-import { verifyGrounding } from './groundingCheck.js';
+import { verifyGrounding, verifyGroundingWithJudge } from './groundingCheck.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import { extractLatestUserMessage, tokenizePrompt, calculateJaccardSimilarity } from './loopDetector.js';
@@ -197,10 +197,10 @@ Rules:
       throw new Error(`Failed to parse suggestions response from ${provider === 'gemini' ? 'Gemini' : 'DeepSeek'}.`);
     }
 
-    // 5. Run Mechanical Grounding Check against raw transcript
+    // 5. Run Mechanical & Hybrid Grounding Check against raw transcript
     if (promptCount === 2) {
-      const valid1 = verifyGrounding(parsed.candidatePrompts[0], rawTranscript);
-      const valid2 = verifyGrounding(parsed.candidatePrompts[1], rawTranscript);
+      const valid1 = await verifyGroundingWithJudge(parsed.candidatePrompts[0], rawTranscript, orgId);
+      const valid2 = await verifyGroundingWithJudge(parsed.candidatePrompts[1], rawTranscript, orgId);
       if (!valid1 || !valid2) {
         console.warn('[Grounding Check Failed] On-demand candidate prompts failed grounding check. Falling back to generic checklist.');
         return {
@@ -211,7 +211,7 @@ Rules:
         };
       }
     } else {
-      const valid = verifyGrounding(parsed.resolvedPrompt, rawTranscript);
+      const valid = await verifyGroundingWithJudge(parsed.resolvedPrompt, rawTranscript, orgId);
       if (!valid) {
         console.warn('[Grounding Check Failed] Batch resolved prompt failed grounding check. Falling back to generic checklist.');
         return {

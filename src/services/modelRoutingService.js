@@ -231,14 +231,31 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
 }
 
 /**
- * Calculates estimated cost savings (USD and %) between actual and suggested models.
+ * Calculates estimated cost savings (USD and %) between actual and suggested models,
+ * accounting for prompt cache discounts on the requested model vs cold cache state on cross-provider candidates.
  */
-export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000, outputTokens = 500) {
+export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000, outputTokens = 500, cacheReadTokens = 0, cacheCreationTokens = 0) {
   const actualRates = getModelRates(actualModel);
   const suggestedRates = getModelRates(suggestedModel);
 
-  const actualCost = (inputTokens * actualRates.inputRate) + (outputTokens * actualRates.outputRate);
-  const suggestedCost = (inputTokens * suggestedRates.inputRate) + (outputTokens * suggestedRates.outputRate);
+  const readTokens = cacheReadTokens || 0;
+  const createTokens = cacheCreationTokens || 0;
+  const uncachedInput = Math.max(0, inputTokens - readTokens);
+
+  // Actual cost accounts for existing warm prompt cache discount on actualModel
+  const actualCost = (uncachedInput * actualRates.inputRate) + 
+                     (readTokens * actualRates.cacheReadRate) + 
+                     (createTokens * actualRates.cacheCreateRate) + 
+                     (outputTokens * actualRates.outputRate);
+
+  // Switching providers invalidates cross-provider cache state -> cold cache on suggestedModel
+  const isCrossProvider = getProviderForModel(actualModel) !== getProviderForModel(suggestedModel);
+  const suggestedReadTokens = isCrossProvider ? 0 : readTokens;
+  const suggestedUncachedInput = Math.max(0, inputTokens - suggestedReadTokens);
+
+  const suggestedCost = (suggestedUncachedInput * suggestedRates.inputRate) + 
+                        (suggestedReadTokens * suggestedRates.cacheReadRate) + 
+                        (outputTokens * suggestedRates.outputRate);
 
   if (actualCost <= 0 || suggestedCost >= actualCost) {
     return { savingsPct: 0, savingsUsd: 0, actualCost, suggestedCost };

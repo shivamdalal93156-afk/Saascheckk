@@ -23,7 +23,7 @@ export default function Landing({ onEnterDashboard }) {
 
   return (
     <div className="landing-wrapper">
-      
+
       {/* fixed top Navbar */}
       <nav className="landing-nav">
         <div className="landing-nav-container">
@@ -31,8 +31,8 @@ export default function Landing({ onEnterDashboard }) {
             SaaSCheck<sup>®</sup>
           </a>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <button 
-              className="landing-menu-btn" 
+            <button
+              className="landing-menu-btn"
               style={{ backgroundColor: 'transparent', color: 'var(--text)', border: '1px solid var(--border-soft)' }}
               onClick={onEnterDashboard}
             >
@@ -53,8 +53,8 @@ export default function Landing({ onEnterDashboard }) {
           <a href="#" className="landing-logo">
             SaaSCheck<sup>®</sup>
           </a>
-          <button 
-            className="landing-menu-btn" 
+          <button
+            className="landing-menu-btn"
             onClick={() => setDrawerOpen(false)}
             style={{ backgroundColor: 'transparent', color: 'var(--text)', border: '1px solid var(--border-soft)' }}
           >
@@ -81,11 +81,11 @@ export default function Landing({ onEnterDashboard }) {
 
       {/* Hero Section */}
       <section className="landing-hero">
-        
+
         {/* Animated Curved Lines on Left */}
         <div className="line-container-left">
           {lineIndices.map((i) => (
-            <div 
+            <div
               key={`left-${i}`}
               className="curved-line"
               style={{
@@ -99,7 +99,7 @@ export default function Landing({ onEnterDashboard }) {
         {/* Animated Curved Lines on Right */}
         <div className="line-container-right">
           {lineIndices.map((i) => (
-            <div 
+            <div
               key={`right-${i}`}
               className="curved-line"
               style={{
@@ -113,7 +113,7 @@ export default function Landing({ onEnterDashboard }) {
         {/* Animated Horizontal lines for mobile viewports */}
         <div className="line-container-top">
           {lineIndices.map((i) => (
-            <div 
+            <div
               key={`top-${i}`}
               className="horizontal-line"
               style={{
@@ -125,7 +125,7 @@ export default function Landing({ onEnterDashboard }) {
         </div>
 
         <div className="landing-hero-content">
-          
+
           {/* Horizontal Scrolling Ticker */}
           <div className="ticker-wrapper">
             <div className="ticker-track">
@@ -147,7 +147,7 @@ export default function Landing({ onEnterDashboard }) {
 
           {/* CTA Row */}
           <div className="landing-cta-row">
-            <button 
+            <button
               onClick={onEnterDashboard}
               className="landing-primary-btn"
             >
@@ -166,7 +166,7 @@ export default function Landing({ onEnterDashboard }) {
       {/* FOOTER */}
       <footer className="landing-footer">
         <div className="landing-footer-container">
-          
+
           <div className="landing-footer-brand">
             <a href="#" className="landing-logo">
               SaaSCheck<sup>®</sup>
@@ -212,7 +212,7 @@ export default function Landing({ onEnterDashboard }) {
             <div className="landing-footer-socials">
               <a href="https://www.linkedin.com/company/saascheck/" target="_blank" rel="noopener noreferrer" className="social-link" title="LinkedIn">
                 <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
+                  <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
                 </svg>
               </a>
               <a href="https://instagram.com/saascheck" target="_blank" rel="noopener noreferrer" className="social-link" title="Instagram">
@@ -246,7 +246,7 @@ export default function Landing({ onEnterDashboard }) {
               {activeModal === 'terms' && (
                 <div className="terms-content">
                   <p className="terms-update">Last Updated: August 1, 2026</p>
-                  
+
                   <h4>1. Agreement to Terms</h4>
                   <p>By accessing or using SaaSCheck, you agree to be bound by these Terms and Conditions. If you disagree with any part of the terms, you may not access our services.</p>
 
@@ -295,7 +295,7 @@ export default function Landing({ onEnterDashboard }) {
 
                   <h4>Send us a message</h4>
                   <p className="contact-form-desc">Have a question or custom feature request? Fill out the form below and our team will get back to you within 24 hours.</p>
-                  
+
                   <form onSubmit={(e) => { e.preventDefault(); alert("Thank you for your message! We will get in touch soon."); setActiveModal(null); }} className="contact-form">
                     <div className="form-group">
                       <label>Email Address</label>

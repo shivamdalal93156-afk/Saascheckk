@@ -188,7 +188,8 @@
   background-image: url("https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20260626_041422_4a459e05-abce-4150-9fb7-4ededc423cd1.png&w=1280&q=85");
   background-size: cover;
   background-position: center;
-  opacity: 0.12; /* Light overlay effect */
+  opacity: 0.12;
+  /* Light overlay effect */
   z-index: 1;
   pointer-events: none;
 }
@@ -204,7 +205,8 @@
 }
 
 /* Curved lines animations */
-.line-container-left, .line-container-right {
+.line-container-left,
+.line-container-right {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -472,28 +474,85 @@
 }
 
 /* CUSTOM COMPANY FONT STYLES */
-.logo-airbnb { font-family: 'Cedarville Cursive', cursive, sans-serif; font-weight: 700; }
-.logo-shopify { font-family: system-ui, sans-serif; font-weight: 800; }
-.logo-notion { font-family: Georgia, serif; font-weight: 500; }
-.logo-linear { font-family: 'Inter', sans-serif; font-weight: 600; }
-.logo-webflow { font-family: 'Inter', sans-serif; font-weight: 700; }
-.logo-figma { font-family: system-ui, sans-serif; font-weight: 600; }
-.logo-slack { font-family: Georgia, serif; font-weight: 700; }
-.logo-stripe { font-family: system-ui, sans-serif; font-weight: 800; }
-.logo-vercel { font-family: 'Inter', sans-serif; font-weight: 600; }
-.logo-framer { font-family: 'Source Serif 4', Georgia, serif; font-weight: 600; }
+.logo-airbnb {
+  font-family: 'Cedarville Cursive', cursive, sans-serif;
+  font-weight: 700;
+}
+
+.logo-shopify {
+  font-family: system-ui, sans-serif;
+  font-weight: 800;
+}
+
+.logo-notion {
+  font-family: Georgia, serif;
+  font-weight: 500;
+}
+
+.logo-linear {
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+}
+
+.logo-webflow {
+  font-family: 'Inter', sans-serif;
+  font-weight: 700;
+}
+
+.logo-figma {
+  font-family: system-ui, sans-serif;
+  font-weight: 600;
+}
+
+.logo-slack {
+  font-family: Georgia, serif;
+  font-weight: 700;
+}
+
+.logo-stripe {
+  font-family: system-ui, sans-serif;
+  font-weight: 800;
+}
+
+.logo-vercel {
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+}
+
+.logo-framer {
+  font-family: 'Source Serif 4', Georgia, serif;
+  font-weight: 600;
+}
 
 /* ANIMATION KEYFRAMES */
 @keyframes marquee-left {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-50%);
+  }
 }
 
 @keyframes line-pulse {
-  0% { opacity: 0; transform: scale(1); }
-  15% { opacity: 0.9; }
-  70% { opacity: 0.4; }
-  100% { opacity: 0; transform: scale(0.85); }
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+
+  15% {
+    opacity: 0.9;
+  }
+
+  70% {
+    opacity: 0.4;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
 }
 
 /* RESPONSIVE BREAKPOINTS */
@@ -501,12 +560,15 @@
   .landing-hero {
     padding: 140px 32px 80px 32px;
   }
+
   .landing-hero-title {
     font-size: clamp(60px, 8vw, 72px);
   }
+
   .landing-nav {
     padding: 0 32px;
   }
+
   .landing-drawer-link {
     font-size: 40px;
   }
@@ -517,38 +579,41 @@
     min-height: 760px;
     padding: 120px 24px 96px 24px;
   }
-  
+
   /* Background rotated 90deg for portrait viewports */
   .landing-hero::before {
     transform: rotate(90deg);
     background-size: cover;
   }
-  
+
   /* Hide side lines, show top lines */
-  .line-container-left, .line-container-right {
+  .line-container-left,
+  .line-container-right {
     display: none;
   }
+
   .line-container-top {
     display: block;
   }
-  
+
   .landing-hero-title {
     font-size: clamp(44px, 13vw, 52px);
   }
-  
+
   /* CTA Buttons stack vertically full width */
   .landing-cta-row {
     flex-direction: column;
     gap: 12px;
     width: 100%;
   }
-  
-  .landing-primary-btn, .landing-book-btn {
+
+  .landing-primary-btn,
+  .landing-book-btn {
     width: 100%;
     max-width: 320px;
     justify-content: center;
   }
-  
+
   /* Trusted section stacks vertically */
   .landing-trusted-container {
     flex-direction: column;
@@ -556,13 +621,15 @@
     text-align: center;
     gap: 24px;
   }
+
   .landing-trusted-label {
     max-width: 100%;
   }
-  
+
   .landing-drawer-link {
     font-size: 32px;
   }
+
   .landing-nav {
     padding: 0 20px;
   }
@@ -922,13 +989,25 @@
 
 /* KEYFRAMES FOR TRANSITIONS */
 @keyframes landing-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes landing-slide-up {
-  from { transform: translateY(12px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 /* RESPONSIVE LAYOUTS FOR FOOTER */
@@ -943,20 +1022,81 @@
   .landing-footer {
     padding: 60px 20px 30px 20px;
   }
+
   .landing-footer-container {
     flex-direction: column;
     gap: 40px;
   }
+
   .landing-footer-grid {
     grid-template-columns: 1fr;
     gap: 30px;
   }
+
   .contact-info-grid {
     grid-template-columns: 1fr;
   }
+
   .landing-footer-bottom-container {
     flex-direction: column;
     gap: 16px;
     text-align: center;
+  }
+}
+
+.dark .landing-modal-card {
+  background-color: #0b0f19;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.landing-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dark .landing-modal-header {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.landing-modal-header h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-foreground);
+  margin: 0;
+}
+
+.landing-modal-close {
+  background: none;
+  border: none;
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 8px;
+  transition: color 0.2s;
+}
+
+.landing-modal-close:hover {
+  color: var(--color-foreground);
+}
+
+.landing-modal-body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-foreground);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }

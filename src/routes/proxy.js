@@ -263,7 +263,7 @@ router.get('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user.orgId;
   try {
     const keysRes = await query(
-      `SELECT dk.id, u.email as developer_email, dk.api_key, dk.created_at, dk.proxy_route_id,
+      `SELECT dk.id, u.email as developer_email, dk.api_key, dk.key_label, dk.status, dk.revoked_at, dk.revoked_by, dk.created_at, dk.proxy_route_id,
               pr.label as proxy_route_label
        FROM developer_keys dk
        JOIN auth.users u ON dk.user_id = u.id
@@ -279,7 +279,7 @@ router.get('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
       if (key && key.length > 15) {
         maskedKey = key.slice(0, 14) + 'xxxx...' + key.slice(-4);
       }
-      return { ...row, api_key: maskedKey };
+      return { ...row, api_key: maskedKey, status: row.status || 'active' };
     });
 
     return res.json(maskedKeys);
@@ -388,24 +388,113 @@ router.post('/developer-keys/:id/rotate', requireAuth, requireAdmin, async (req,
   }
 });
 
-// DELETE /api/developer-keys/:id - Revoke developer key (Admin Only)
-router.delete('/developer-keys/:id', requireAuth, requireAdmin, async (req, res) => {
+// POST /api/developer-keys/:id/revoke - Soft-revoke developer key (Admin Only)
+router.post('/developer-keys/:id/revoke', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
+  const adminUserId = req.user.userId;
 
   try {
-    const keyCheck = await query('SELECT id, api_key FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
 
-    const keyToRevoke = keyCheck.rows[0].api_key;
-    await query('DELETE FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
-    invalidateDevKeyCache(keyToRevoke);
+    const devKey = keyCheck.rows[0];
+    if (devKey.status === 'revoked') {
+      return res.status(400).json({ error: 'Developer API key is already revoked.' });
+    }
+
+    const revokeRes = await query(
+      `UPDATE developer_keys
+       SET status = 'revoked', revoked_at = NOW(), revoked_by = $1
+       WHERE id = $2 AND org_id = $3
+       RETURNING id, key_label, api_key, status, revoked_at, revoked_by`,
+      [adminUserId, id, org_id]
+    );
+
+    invalidateDevKeyCache(devKey.api_key);
+    invalidateOrgCache(org_id);
+
+    const updated = revokeRes.rows[0];
+    return res.json({
+      message: 'Developer API key has been revoked successfully.',
+      key: {
+        ...updated,
+        api_key: updated.api_key.slice(0, 14) + 'xxxx...' + updated.api_key.slice(-4)
+      }
+    });
+  } catch (err) {
+    console.error('Error revoking developer key:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// POST /api/developer-keys/:id/reactivate - Reactivate a revoked developer key (Admin Only)
+router.post('/developer-keys/:id/reactivate', requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const org_id = req.user.orgId;
+
+  try {
+    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    if (keyCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Developer key not found.' });
+    }
+
+    const devKey = keyCheck.rows[0];
+    if (devKey.status === 'active') {
+      return res.status(400).json({ error: 'Developer API key is already active.' });
+    }
+
+    const reactivateRes = await query(
+      `UPDATE developer_keys
+       SET status = 'active', revoked_at = NULL, revoked_by = NULL
+       WHERE id = $1 AND org_id = $2
+       RETURNING id, key_label, api_key, status`,
+      [id, org_id]
+    );
+
+    invalidateDevKeyCache(devKey.api_key);
+    invalidateOrgCache(org_id);
+
+    const updated = reactivateRes.rows[0];
+    return res.json({
+      message: 'Developer API key has been reactivated successfully.',
+      key: {
+        ...updated,
+        api_key: updated.api_key.slice(0, 14) + 'xxxx...' + updated.api_key.slice(-4)
+      }
+    });
+  } catch (err) {
+    console.error('Error reactivating developer key:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// DELETE /api/developer-keys/:id - Soft-revoke developer key (Admin Only)
+router.delete('/developer-keys/:id', requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const org_id = req.user.orgId;
+  const adminUserId = req.user.userId;
+
+  try {
+    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    if (keyCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Developer key not found.' });
+    }
+
+    const devKey = keyCheck.rows[0];
+    await query(
+      `UPDATE developer_keys
+       SET status = 'revoked', revoked_at = NOW(), revoked_by = $1
+       WHERE id = $2 AND org_id = $3`,
+      [adminUserId, id, org_id]
+    );
+    invalidateDevKeyCache(devKey.api_key);
     invalidateOrgCache(org_id);
     return res.json({ message: 'Developer key revoked successfully.' });
   } catch (err) {
-    console.error('Error deleting developer key:', err.message);
+    console.error('Error revoking developer key:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
@@ -1142,7 +1231,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
 
     // 2. Fetch keys assigned to users
     const userKeysRes = await query(
-      `SELECT dk.id, dk.user_id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+      `SELECT dk.id, dk.user_id, dk.key_label, dk.api_key, dk.status, dk.revoked_at, dk.revoked_by, pr.label as proxy_route_label, dk.created_at
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
        WHERE dk.org_id = $1 AND dk.user_id IS NOT NULL AND dk.team_id IS NULL
@@ -1188,6 +1277,9 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
             id: k.id,
             key_label: k.key_label || 'Developer Key',
             virtual_key: maskedKey,
+            status: k.status || 'active',
+            revoked_at: k.revoked_at,
+            revoked_by: k.revoked_by,
             proxy_route_label: k.proxy_route_label || 'Default Gateway',
             created_at: k.created_at,
             total_cost: metrics.total_cost,
@@ -1233,7 +1325,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
     );
 
     const teamKeysRes = await query(
-      `SELECT dk.id, dk.team_id, dk.user_id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+      `SELECT dk.id, dk.team_id, dk.user_id, dk.key_label, dk.api_key, dk.status, dk.revoked_at, dk.revoked_by, pr.label as proxy_route_label, dk.created_at
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
        WHERE dk.org_id = $1 AND (dk.team_id IS NOT NULL OR dk.user_id IN (SELECT user_id FROM team_members WHERE org_id = $1 AND team_id IS NOT NULL))
@@ -1263,6 +1355,9 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
             id: k.id,
             key_label: k.key_label || 'Team Key',
             virtual_key: maskedKey,
+            status: k.status || 'active',
+            revoked_at: k.revoked_at,
+            revoked_by: k.revoked_by,
             proxy_route_label: k.proxy_route_label || 'Default Gateway',
             created_at: k.created_at,
             total_cost: metrics.total_cost,
@@ -1292,7 +1387,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
 
     // 5. Fetch Unassigned Keys and Subscriptions
     const unassignedKeysRes = await query(
-      `SELECT dk.id, dk.key_label, dk.api_key, pr.label as proxy_route_label, dk.created_at
+      `SELECT dk.id, dk.key_label, dk.api_key, dk.status, dk.revoked_at, dk.revoked_by, pr.label as proxy_route_label, dk.created_at
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
        WHERE dk.org_id = $1 AND dk.user_id IS NULL AND dk.team_id IS NULL
@@ -1309,6 +1404,9 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
         id: k.id,
         key_label: k.key_label || 'Unassigned Key',
         virtual_key: maskedKey,
+        status: k.status || 'active',
+        revoked_at: k.revoked_at,
+        revoked_by: k.revoked_by,
         proxy_route_label: k.proxy_route_label || 'Default Gateway',
         created_at: k.created_at,
         total_cost: metrics.total_cost,
@@ -2269,7 +2367,7 @@ export async function resolveDevKeyAuth(virtualKey) {
 
   // 2. Direct DB Query Fallback Path
   const devKeyRes = await query(
-    `SELECT dk.id as developer_key_id, dk.org_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+    `SELECT dk.id as developer_key_id, dk.org_id, dk.status, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
      FROM developer_keys dk 
      JOIN proxy_routes r ON dk.proxy_route_id = r.id 
      WHERE dk.api_key = $1`,
@@ -2414,6 +2512,16 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     const devKeyData = await resolveDevKeyAuth(virtualKey);
     if (!devKeyData) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
+    }
+
+    if (devKeyData.status === 'revoked') {
+      return res.status(401).json({
+        error: {
+          code: 401,
+          message: 'Developer API key has been revoked. Contact your workspace administrator.',
+          status: 'KEY_REVOKED'
+        }
+      });
     }
     const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
 
@@ -2950,6 +3058,16 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     if (!devKeyData) {
       return res.status(401).json({ error: 'Unauthorized: Invalid developer API key' });
     }
+
+    if (devKeyData.status === 'revoked') {
+      return res.status(401).json({
+        error: {
+          code: 401,
+          message: 'Developer API key has been revoked. Contact your workspace administrator.',
+          status: 'KEY_REVOKED'
+        }
+      });
+    }
     const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
 
     // Validate compatibility mode
@@ -3433,7 +3551,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
     let authData = getDevKeyAuthCached(rawDevKey);
     if (!authData) {
       const keyRes = await query(
-        `SELECT dk.id as developer_key_id, dk.org_id, pr.encrypted_upstream_api_key, pr.upstream_base_url, pr.compatibility_mode
+        `SELECT dk.id as developer_key_id, dk.org_id, dk.status, pr.encrypted_upstream_api_key, pr.upstream_base_url, pr.compatibility_mode
          FROM public.developer_keys dk
          JOIN public.proxy_routes pr ON dk.proxy_route_id = pr.id
          WHERE dk.api_key = $1`,
@@ -3450,6 +3568,16 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       }
       authData = keyRes.rows[0];
       setDevKeyAuthCached(rawDevKey, authData);
+    }
+
+    if (authData && authData.status === 'revoked') {
+      return res.status(401).json({
+        error: {
+          code: 401,
+          message: 'Developer API key has been revoked. Contact your workspace administrator.',
+          status: 'KEY_REVOKED'
+        }
+      });
     }
 
     const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key, upstream_base_url } = authData;

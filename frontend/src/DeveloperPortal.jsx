@@ -609,7 +609,16 @@ export default function DeveloperPortal({ token, onLogout }) {
                 <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-base font-bold text-foreground">{activeKeyObject.key_label}</h2>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-base font-bold text-foreground">{activeKeyObject.key_label}</h2>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          activeKeyObject.status === 'revoked'
+                            ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                            : 'bg-emerald-500/10 dark:bg-sky-500/10 text-emerald-600 dark:text-sky-400 border border-emerald-500/20 dark:border-sky-500/20'
+                        }`}>
+                          {activeKeyObject.status === 'revoked' ? 'REVOKED' : 'ACTIVE'}
+                        </span>
+                      </div>
                       <p className="text-xs text-muted-foreground mt-0.5">Use this virtual key in your SDK or HTTP client headers</p>
                     </div>
                     <span className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-secondary text-primary border border-border">

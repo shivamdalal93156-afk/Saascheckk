@@ -183,6 +183,48 @@ export default function TeamMembersTab({ token }) {
     setTimeout(() => setCopiedUrl(false), 2000);
   };
 
+  const handleRevokeKey = async (keyId, keyLabel) => {
+    if (!window.confirm(`Are you sure you want to revoke key "${keyLabel}"? Any application using this key will immediately be blocked.`)) {
+      return;
+    }
+    try {
+      setError('');
+      setSuccessMsg('');
+      const res = await fetch(`/api/developer-keys/${keyId}/revoke`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to revoke key.');
+      invalidateClientCache();
+      setSuccessMsg(`Developer key "${keyLabel}" has been revoked.`);
+      fetchDirectory();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleReactivateKey = async (keyId, keyLabel) => {
+    if (!window.confirm(`Reactivate developer key "${keyLabel}"?`)) {
+      return;
+    }
+    try {
+      setError('');
+      setSuccessMsg('');
+      const res = await fetch(`/api/developer-keys/${keyId}/reactivate`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to reactivate key.');
+      invalidateClientCache();
+      setSuccessMsg(`Developer key "${keyLabel}" has been reactivated.`);
+      fetchDirectory();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   // Filter members by search query
   const filteredMembers = members.filter(m => 
     !searchFilter || 
@@ -488,15 +530,40 @@ export default function TeamMembersTab({ token }) {
                                       {m.assigned_keys.map(k => (
                                         <div key={k.id} className="p-2.5 rounded-lg bg-background border border-border text-xs flex flex-col gap-1">
                                           <div className="flex items-center justify-between font-semibold">
-                                            <span>{k.key_label}</span>
+                                            <div className="flex items-center gap-1.5">
+                                              <span>{k.key_label}</span>
+                                              <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                                k.status === 'revoked'
+                                                  ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                                                  : 'bg-emerald-500/10 dark:bg-sky-500/10 text-emerald-600 dark:text-sky-400 border border-emerald-500/20 dark:border-sky-500/20'
+                                              }`}>
+                                                {k.status === 'revoked' ? 'REVOKED' : 'ACTIVE'}
+                                              </span>
+                                            </div>
                                             <span className="text-[10px] font-mono text-muted-foreground">{k.proxy_route_label}</span>
                                           </div>
-                                          <code className="text-emerald-600 dark:text-sky-400 font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded truncate select-all">
+                                          <code className={`font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded truncate select-all ${
+                                            k.status === 'revoked' ? 'line-through opacity-60 text-muted-foreground' : 'text-emerald-600 dark:text-sky-400'
+                                          }`}>
                                             {k.virtual_key}
                                           </code>
                                           <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1">
-                                            <span>{k.request_count} reqs</span>
-                                            <span className="font-bold text-foreground">${parseFloat(k.total_cost || 0).toFixed(4)}</span>
+                                            <span>{k.request_count} reqs • ${parseFloat(k.total_cost || 0).toFixed(4)}</span>
+                                            {k.status === 'revoked' ? (
+                                              <button
+                                                onClick={() => handleReactivateKey(k.id, k.key_label)}
+                                                className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                              >
+                                                Reactivate
+                                              </button>
+                                            ) : (
+                                              <button
+                                                onClick={() => handleRevokeKey(k.id, k.key_label)}
+                                                className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                              >
+                                                Revoke
+                                              </button>
+                                            )}
                                           </div>
                                         </div>
                                       ))}
@@ -708,12 +775,41 @@ export default function TeamMembersTab({ token }) {
                   {unassigned.assigned_keys.map(k => (
                     <div key={k.id} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-1.5">
                       <div className="flex items-center justify-between text-xs font-bold">
-                        <span>{k.key_label}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span>{k.key_label}</span>
+                          <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                            k.status === 'revoked'
+                              ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                              : 'bg-emerald-500/10 dark:bg-sky-500/10 text-emerald-600 dark:text-sky-400 border border-emerald-500/20 dark:border-sky-500/20'
+                          }`}>
+                            {k.status === 'revoked' ? 'REVOKED' : 'ACTIVE'}
+                          </span>
+                        </div>
                         <span className="font-mono text-muted-foreground text-[10px]">{k.proxy_route_label}</span>
                       </div>
-                      <code className="text-emerald-600 dark:text-sky-400 font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded truncate select-all">
+                      <code className={`font-mono text-[10px] bg-secondary/50 px-2 py-0.5 rounded truncate select-all ${
+                        k.status === 'revoked' ? 'line-through opacity-60 text-muted-foreground' : 'text-emerald-600 dark:text-sky-400'
+                      }`}>
                         {k.virtual_key}
                       </code>
+                      <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1">
+                        <span>Status: {k.status === 'revoked' ? 'Blocked' : 'Operational'}</span>
+                        {k.status === 'revoked' ? (
+                          <button
+                            onClick={() => handleReactivateKey(k.id, k.key_label)}
+                            className="px-2.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                          >
+                            Reactivate Key
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleRevokeKey(k.id, k.key_label)}
+                            className="px-2.5 py-0.5 rounded bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 text-[10px] font-bold transition-colors cursor-pointer"
+                          >
+                            Revoke Key
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

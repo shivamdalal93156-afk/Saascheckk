@@ -18,10 +18,11 @@ import {
 } from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
-import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel } from '../services/modelRoutingService.js';
+import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
 import { fetchModelRoutingSummary } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/wasteLedgerService.js';
 import {
+  extractCanonicalReasoning,
   anthropicRequestToHub,
   hubRequestToAnthropic,
   geminiRequestToHub,
@@ -2441,7 +2442,7 @@ export async function isBudgetExceededAndBlocked(orgId) {
 }
 
 // Helper to copy and sanitize response headers from upstream to client
-export function sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody) {
+export function sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody, extraHeaders = {}) {
   res.status(upstreamResponse.status);
   
   for (const [key, value] of upstreamResponse.headers.entries()) {
@@ -2458,6 +2459,10 @@ export function sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody) {
     res.set(key, value);
   }
 
+  for (const [key, value] of Object.entries(extraHeaders)) {
+    res.set(key, value);
+  }
+
   if (!res.get('Content-Type')) {
     res.set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json');
   }
@@ -2466,11 +2471,12 @@ export function sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody) {
 }
 
 // Helper to sanitize stream headers
-export function getSanitizedStreamHeaders(upstreamResponse) {
+export function getSanitizedStreamHeaders(upstreamResponse, extraHeaders = {}) {
   const streamHeaders = {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
-    'Connection': 'keep-alive'
+    'Connection': 'keep-alive',
+    ...extraHeaders
   };
   
   for (const [key, value] of upstreamResponse.headers.entries()) {
@@ -2544,6 +2550,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     const promptText = formatPromptText(req.body);
     const attachedFilesMeta = extractFileReferences(req.body);
 
+    const incomingReasoning = extractCanonicalReasoning(req.body);
+
     // Pre-forward Model Auto-Routing Evaluation (when enabled = true)
     let model = originalModel;
     const routingRes = await resolveModelRouting({
@@ -2551,6 +2559,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       developerKeyId,
       promptText,
       actualModel: originalModel,
+      options: { reqBody: req.body, hasReasoningIntent: Boolean(incomingReasoning) },
       compatibilityMode: compatibilityMode || 'openai-compatible'
     });
 
@@ -2586,6 +2595,21 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     let outgoingBody = req.body;
     let headers = { 'content-type': 'application/json' };
     const targetProvider = getProviderForModel(model);
+
+    // Compute reasoning status header & log degradation if target model lacks reasoning support
+    let reasoningStatus = 'native';
+    if (incomingReasoning) {
+      if (!modelSupportsReasoning(model)) {
+        reasoningStatus = 'degraded';
+        console.warn(`[Proxy Reasoning Degradation Warning] Session ${sessionId}: Request requested reasoning (${incomingReasoning.effort}) but target model '${model}' does not support reasoning parameters.`);
+      } else if (targetProvider !== 'openai') {
+        reasoningStatus = 'mapped';
+      } else {
+        reasoningStatus = 'native';
+      }
+    }
+    res.set('x-saascheck-reasoning-status', reasoningStatus);
+    const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
 
     if (targetProvider === 'anthropic' && !cleanBase.includes('anthropic.com')) {
       outgoingBody = hubRequestToAnthropic(req.body);
@@ -2771,7 +2795,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     }
 
     if (req.body.stream) {
-      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
+      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse, extraResponseHeaders);
       res.writeHead(upstreamResponse.status, streamHeaders);
 
       let fullCompletionText = '';
@@ -2989,7 +3013,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         rawBody = JSON.stringify(responseData);
       }
 
-      sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody);
+      sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody, extraResponseHeaders);
 
       const completionText = responseData.choices?.[0]?.message?.content || '';
       const finishReason = responseData.choices?.[0]?.finish_reason || null;
@@ -3089,6 +3113,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     const promptText = formatPromptText(req.body);
     const attachedFilesMeta = extractFileReferences(req.body);
 
+    const incomingReasoning = extractCanonicalReasoning(req.body);
+
     // Pre-forward Model Auto-Routing Evaluation (when enabled = true)
     let model = originalModel;
     let targetProvider = getProviderForModel(model);
@@ -3098,6 +3124,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       developerKeyId,
       promptText,
       actualModel: originalModel,
+      options: { reqBody: req.body, hasReasoningIntent: Boolean(incomingReasoning) },
       compatibilityMode: compatibilityMode || 'anthropic-compatible'
     });
 
@@ -3118,6 +3145,21 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         complexityScore: routingRes.complexityScore
       });
     }
+
+    // Compute reasoning status header & log degradation if target model lacks reasoning support
+    let reasoningStatus = 'native';
+    if (incomingReasoning) {
+      if (!modelSupportsReasoning(model)) {
+        reasoningStatus = 'degraded';
+        console.warn(`[Proxy Reasoning Degradation Warning] Anthropic Session ${sessionId}: Request requested reasoning (${incomingReasoning.effort}) but target model '${model}' does not support reasoning parameters.`);
+      } else if (targetProvider !== 'anthropic') {
+        reasoningStatus = 'mapped';
+      } else {
+        reasoningStatus = 'native';
+      }
+    }
+    res.set('x-saascheck-reasoning-status', reasoningStatus);
+    const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
 
     // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
     const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
@@ -3298,7 +3340,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     }
 
     if (req.body.stream) {
-      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
+      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse, extraResponseHeaders);
       res.writeHead(upstreamResponse.status, streamHeaders);
 
       let fullCompletionText = '';
@@ -3472,7 +3514,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       }
 
       const finalBody = JSON.stringify(responseData);
-      sendSanitizedUpstreamResponse(res, upstreamResponse, finalBody);
+      sendSanitizedUpstreamResponse(res, upstreamResponse, finalBody, extraResponseHeaders);
 
       let textContent = '';
       if (responseData.content && Array.isArray(responseData.content)) {
@@ -3617,12 +3659,15 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       return acc;
     }, []) || [];
 
+    const incomingReasoning = extractCanonicalReasoning(req.body);
+
     // 6. Model Auto-Routing Decision
     const routingRes = await resolveModelRouting({
       orgId,
       developerKeyId,
       promptText,
       actualModel: originalModel,
+      options: { reqBody: req.body, hasReasoningIntent: Boolean(incomingReasoning) },
       compatibilityMode: 'gemini-compatible'
     });
 
@@ -3650,6 +3695,21 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
     } else {
       targetProvider = getProviderForModel(originalModel);
     }
+
+    // Compute reasoning status header & log degradation if target model lacks reasoning support
+    let reasoningStatus = 'native';
+    if (incomingReasoning) {
+      if (!modelSupportsReasoning(model)) {
+        reasoningStatus = 'degraded';
+        console.warn(`[Proxy Reasoning Degradation Warning] Gemini Session ${sessionId || 'unknown'}: Request requested reasoning (${incomingReasoning.effort}) but target model '${model}' does not support reasoning parameters.`);
+      } else if (targetProvider !== 'google') {
+        reasoningStatus = 'mapped';
+      } else {
+        reasoningStatus = 'native';
+      }
+    }
+    res.set('x-saascheck-reasoning-status', reasoningStatus);
+    const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
 
     const sessionId = req.headers['x-session-id'] || crypto.randomUUID();
     const projectName = req.headers['x-project-name'] || 'default';
@@ -3799,7 +3859,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
 
     // 9. Response Delivery & Output Translation
     if (isStream) {
-      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse);
+      const streamHeaders = getSanitizedStreamHeaders(upstreamResponse, extraResponseHeaders);
       streamHeaders['content-type'] = 'text/event-stream';
       res.writeHead(upstreamResponse.status, streamHeaders);
 
@@ -3974,7 +4034,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       }
 
       const finalBody = JSON.stringify(responseData);
-      sendSanitizedUpstreamResponse(res, upstreamResponse, finalBody);
+      sendSanitizedUpstreamResponse(res, upstreamResponse, finalBody, extraResponseHeaders);
 
       let textContent = '';
       if (responseData.candidates?.[0]?.content?.parts) {

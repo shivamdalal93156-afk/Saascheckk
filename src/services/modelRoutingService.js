@@ -2,6 +2,7 @@ import { query } from '../config/db.js';
 import { getModelRates } from './wasteLedgerService.js';
 import { classifyComplexity } from './taskClassifier.js';
 import { getBenchmarkScoresCached, setBenchmarkScoresCached } from '../utils/backendCache.js';
+import { extractCanonicalReasoning } from './schemaTranslationService.js';
 
 /**
  * Returns set of active provider identifiers configured for an organization.
@@ -57,6 +58,7 @@ export async function getAvailableProvidersForOrg(orgId) {
 const CHEAPER_MODEL_CANDIDATES = {
   'claude-opus-5': [
     { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'claude-haiku-4.5', provider: 'anthropic' },
     { model: 'deepseek-v4-pro', provider: 'deepseek' },
     { model: 'glm-5.2', provider: 'zhipu' },
     { model: 'claude-sonnet-5', provider: 'anthropic' },
@@ -67,6 +69,7 @@ const CHEAPER_MODEL_CANDIDATES = {
   ],
   'gpt-5.6-sol': [
     { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'claude-haiku-4.5', provider: 'anthropic' },
     { model: 'deepseek-v4-pro', provider: 'deepseek' },
     { model: 'glm-5.2', provider: 'zhipu' },
     { model: 'claude-sonnet-5', provider: 'anthropic' },
@@ -77,6 +80,7 @@ const CHEAPER_MODEL_CANDIDATES = {
   ],
   'claude-sonnet-5': [
     { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'claude-haiku-4.5', provider: 'anthropic' },
     { model: 'deepseek-v4-pro', provider: 'deepseek' },
     { model: 'glm-5.2', provider: 'zhipu' },
     { model: 'gemini-3.6-flash', provider: 'google' },
@@ -86,6 +90,7 @@ const CHEAPER_MODEL_CANDIDATES = {
   ],
   'claude-3-5-sonnet': [
     { model: 'deepseek-v4-flash', provider: 'deepseek' },
+    { model: 'claude-haiku-4.5', provider: 'anthropic' },
     { model: 'deepseek-v4-pro', provider: 'deepseek' },
     { model: 'glm-5.2', provider: 'zhipu' },
     { model: 'gemini-3.6-flash', provider: 'google' },
@@ -181,10 +186,85 @@ export function isModelShapeCompatible(candidateModel, compatibilityMode = 'open
 }
 
 /**
+ * Explicit, exact-match allow-lists of models supporting native reasoning/thinking parameters.
+ * Citations:
+ * - Anthropic: Extended thinking launched with Claude 3.7 Sonnet (2025-02) and Claude 4/5 (Claude Sonnet 5, Claude Opus 5).
+ *   Claude 3.5 Sonnet, Claude 3.5 Haiku, Claude Haiku 4.5, and Claude 3 Opus do NOT support the thinking parameter.
+ * - OpenAI: reasoning_effort parameter is only supported on o1, o3, gpt-5.6-sol, and gpt-5.6-luna.
+ *   gpt-4o, gpt-4o-mini, gpt-4, and gpt-3.5-turbo reject reasoning_effort.
+ * - Google: thinkingConfig is only supported on Gemini 2.0 Flash Thinking, Gemini 2.5 (Pro/Flash), and Gemini 3.x (Pro/Flash).
+ *   Gemini 1.5 (Pro/Flash/Flash-8B), Gemini 2.0 Flash-Lite, and Gemini 1.0 Ultra do NOT support thinkingConfig.
+ * - DeepSeek: Reasoning mode supported on deepseek-r1, deepseek-reasoner, and deepseek-v4-pro.
+ *   deepseek-v4-flash and deepseek-chat are standard non-reasoning models.
+ * - Moonshot: Reasoning mode supported on kimi-k3 and kimi-k2.7 / kimi-k2.7-code.
+ *   kimi-k2.6 is standard non-reasoning.
+ */
+const REASONING_MODELS_ANTHROPIC = new Set([
+  'claude-3-7-sonnet',
+  'claude-3-7-sonnet-20250219',
+  'claude-sonnet-5',
+  'claude-opus-5'
+]);
+
+const REASONING_MODELS_OPENAI = new Set([
+  'o1',
+  'o1-2024-12-17',
+  'o1-preview',
+  'o1-mini',
+  'o3',
+  'o3-mini',
+  'o3-mini-2025-01-31',
+  'o3-pro',
+  'gpt-5.6-sol',
+  'gpt-5.6-luna'
+]);
+
+const REASONING_MODELS_GOOGLE = new Set([
+  'gemini-2.0-flash-thinking-exp',
+  'gemini-2.0-flash-thinking-exp-01-21',
+  'gemini-2.5-pro',
+  'gemini-2.5-flash',
+  'gemini-3.0-pro',
+  'gemini-3.1-pro-preview',
+  'gemini-3.6-flash'
+]);
+
+const REASONING_MODELS_DEEPSEEK = new Set([
+  'deepseek-r1',
+  'deepseek-reasoner',
+  'deepseek-v4-pro'
+]);
+
+const REASONING_MODELS_MOONSHOT = new Set([
+  'kimi-k3',
+  'moonshotai/kimi-k3',
+  'kimi-k2.7',
+  'kimi-k2.7-code'
+]);
+
+/**
+ * Helper to identify if a model natively supports reasoning / thinking parameters.
+ * Uses strict exact-match lookup against verified provider allow-lists.
+ */
+export function modelSupportsReasoning(modelName) {
+  if (!modelName || typeof modelName !== 'string') return false;
+  const m = modelName.trim().toLowerCase().replace(/^google\//, '').replace(/^openai\//, '').replace(/^anthropic\//, '');
+
+  if (REASONING_MODELS_ANTHROPIC.has(m)) return true;
+  if (REASONING_MODELS_OPENAI.has(m)) return true;
+  if (REASONING_MODELS_GOOGLE.has(m)) return true;
+  if (REASONING_MODELS_DEEPSEEK.has(m)) return true;
+  if (REASONING_MODELS_MOONSHOT.has(m)) return true;
+
+  return false;
+}
+
+/**
  * Resolves suggested cheaper model based on task complexity or category,
  * filtering strictly by configured providers for org and request shape compatibility mode.
+ * When hasReasoningIntent is true, candidates without reasoning support are disqualified.
  */
-export function getSuggestedModel(categoryOrComplexity, actualModel, configuredProviders, compatibilityMode = 'openai-compatible') {
+export function getSuggestedModel(categoryOrComplexity, actualModel, configuredProviders, compatibilityMode = 'openai-compatible', hasReasoningIntent = false) {
   if (!actualModel || !configuredProviders || configuredProviders.size === 0) {
     return null;
   }
@@ -215,11 +295,12 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
 
   const candidates = CHEAPER_MODEL_CANDIDATES[key];
 
-  // Filter candidates to ONLY providers configured for this org, excluding identical model AND non-matching schema shape
+  // Filter candidates to ONLY providers configured for this org, excluding identical model, non-matching schema shape, and non-reasoning models when intent is requested
   const validCandidates = candidates.filter(c => 
     configuredProviders.has(c.provider) && 
     c.model !== actualModel &&
-    isModelShapeCompatible(c.model, compatibilityMode)
+    isModelShapeCompatible(c.model, compatibilityMode) &&
+    (!hasReasoningIntent || modelSupportsReasoning(c.model))
   );
 
   if (validCandidates.length === 0) {
@@ -248,9 +329,10 @@ export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000
                      (createTokens * actualRates.cacheCreateRate) + 
                      (outputTokens * actualRates.outputRate);
 
-  // Switching providers invalidates cross-provider cache state -> cold cache on suggestedModel
-  const isCrossProvider = getProviderForModel(actualModel) !== getProviderForModel(suggestedModel);
-  const suggestedReadTokens = isCrossProvider ? 0 : readTokens;
+  // Prompt cache is isolated per exact model (not just provider).
+  // Any model switch produces a cold cache state on the candidate model.
+  const isModelSwitch = (actualModel || '').toLowerCase() !== (suggestedModel || '').toLowerCase();
+  const suggestedReadTokens = isModelSwitch ? 0 : readTokens;
   const suggestedUncachedInput = Math.max(0, inputTokens - suggestedReadTokens);
 
   const suggestedCost = (suggestedUncachedInput * suggestedRates.inputRate) + 
@@ -393,7 +475,8 @@ export async function getBenchmarkAwareSuggestedModel({
   configuredProviders,
   minQualityFloor = 40.0,
   complexityScore = 2,
-  compatibilityMode = 'openai-compatible'
+  compatibilityMode = 'openai-compatible',
+  hasReasoningIntent = false
 }) {
   // If complexity score is high (4 or 5), do NOT route to cheap model
   if (typeof complexityScore === 'number' && complexityScore >= 4) {
@@ -432,7 +515,7 @@ export async function getBenchmarkAwareSuggestedModel({
   // Partial Coverage Fallback: If DB contains zero benchmark rows for this category/benchmark_type,
   // gracefully fall back to static complexity-tier lookup (getSuggestedModel), not no-routing.
   if (categoryScores.length === 0) {
-    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode);
+    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode, hasReasoningIntent);
     if (!staticModel) return null;
     return {
       model: staticModel,
@@ -461,6 +544,9 @@ export async function getBenchmarkAwareSuggestedModel({
 
     // Rule A2: Must match schema shape compatibility mode for endpoint
     if (!isModelShapeCompatible(candidate.model, compatibilityMode)) continue;
+
+    // Rule A3: If incoming request requires reasoning capability, candidate MUST support reasoning
+    if (hasReasoningIntent && !modelSupportsReasoning(candidate.model)) continue;
 
     // Calculate candidate cost (input_1m / 1000 * 1 + output_1m / 1000 * 0.5)
     const candidateInputRate = parseFloat(candidate.cost_per_1m_input) / 1000000;
@@ -497,7 +583,7 @@ export async function getBenchmarkAwareSuggestedModel({
     }
 
     // If no DB candidate passed the provider filter, fall back to static tier lookup (e.g. for OpenAI-only orgs)
-    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode);
+    const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode, hasReasoningIntent);
     if (staticModel && staticModel !== actualModel) {
       return {
         model: staticModel,
@@ -551,6 +637,11 @@ export async function resolveModelRouting({
       };
     }
 
+    // Determine if request has explicit reasoning intent
+    const hasReasoningIntent = options.hasReasoningIntent !== undefined
+      ? Boolean(options.hasReasoningIntent)
+      : Boolean(extractCanonicalReasoning(options.reqBody));
+
     // 1. Run complexity classifier (0ms heuristic or max 200ms LLM judge)
     const complexityRes = await classifyComplexity(promptText, options);
 
@@ -564,7 +655,8 @@ export async function resolveModelRouting({
       configuredProviders,
       minQualityFloor: options.minQualityFloor || 40.0,
       complexityScore: complexityRes.complexityScore,
-      compatibilityMode: activeMode
+      compatibilityMode: activeMode,
+      hasReasoningIntent
     });
 
     let targetModel = benchmarkTarget ? benchmarkTarget.model : null;

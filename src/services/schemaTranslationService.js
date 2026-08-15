@@ -15,6 +15,112 @@ import { Transform } from 'stream';
 // ============================================================================
 
 /**
+ * Normalizes cross-provider reasoning and thinking parameters into a canonical Hub representation.
+ * 
+ * Supports:
+ * - OpenAI: `reasoning_effort` ('low' | 'medium' | 'high')
+ * - Anthropic: `thinking` { type: 'enabled', budget_tokens: N }
+ * - Google Gemini: `generationConfig.thinkingConfig` { thinkingBudget: N } (-1 for dynamic, 0 for disabled)
+ */
+export function extractCanonicalReasoning(body) {
+  if (!body || typeof body !== 'object') return null;
+
+  // 1. OpenAI shape: reasoning_effort ('low' | 'medium' | 'high')
+  const reasoningEffort = body.reasoning_effort || body.reasoningEffort;
+  if (reasoningEffort && typeof reasoningEffort === 'string') {
+    const effortLower = reasoningEffort.toLowerCase();
+    // APPROXIMATION — not from official provider docs. OpenAI's
+    // reasoning_effort has no published token-budget equivalent; these
+    // values are a working estimate and should be revisited once we have
+    // real production data on output quality per bucket. See
+    // [project notes / ticket ref] for tracking.
+    const budgetMap = { low: 2048, medium: 4096, high: 16384 };
+    const validEffort = ['low', 'medium', 'high'].includes(effortLower) ? effortLower : 'medium';
+    return {
+      effort: validEffort,
+      budgetTokens: budgetMap[validEffort] || 4096,
+      isDynamic: false,
+      sourceProvider: 'openai'
+    };
+  }
+
+  // 2. Anthropic shape: thinking { type: 'enabled', budget_tokens: N }
+  const thinking = body.thinking;
+  if (thinking && (thinking.type === 'enabled' || thinking.budget_tokens > 0 || thinking === true)) {
+    const rawBudget = Number(thinking.budget_tokens);
+    const budgetTokens = Number.isFinite(rawBudget) && rawBudget >= 1024 ? rawBudget : 4096;
+
+    // APPROXIMATION — not from official provider docs. OpenAI's
+    // reasoning_effort has no published token-budget equivalent; these
+    // values are a working estimate and should be revisited once we have
+    // real production data on output quality per bucket. See
+    // [project notes / ticket ref] for tracking.
+    let effort = 'medium';
+    if (budgetTokens <= 2048) {
+      effort = 'low';
+    } else if (budgetTokens >= 16384) {
+      effort = 'high';
+    }
+
+    return {
+      effort,
+      budgetTokens,
+      isDynamic: false,
+      sourceProvider: 'anthropic'
+    };
+  }
+
+  // 3. Gemini shape: generationConfig.thinkingConfig { thinkingBudget: N } (-1 = dynamic, 0 = disabled)
+  const geminiThinking = body.generationConfig?.thinkingConfig || body.thinkingConfig || body.thinking_config;
+  if (geminiThinking && typeof geminiThinking === 'object') {
+    const budget = Number(geminiThinking.thinkingBudget !== undefined ? geminiThinking.thinkingBudget : geminiThinking.thinking_budget);
+
+    // Explicit 0 means thinking disabled
+    if (budget === 0) {
+      return null;
+    }
+
+    // Dynamic thinking mode (thinkingBudget: -1):
+    // Gemini's dynamic mode lets the model decide reasoning tokens dynamically.
+    // When translating to providers without a dynamic mode (OpenAI/Anthropic),
+    // we map to the "high" tier (16,384 tokens) as the safer default (more reasoning
+    // budget, not less) rather than truncating thinking intent to "medium".
+    if (budget === -1) {
+      return {
+        effort: 'high',
+        budgetTokens: 16384,
+        isDynamic: true,
+        sourceProvider: 'google'
+      };
+    }
+
+    if (Number.isFinite(budget) && budget > 0) {
+      const validBudget = Math.max(1024, budget);
+      // APPROXIMATION — not from official provider docs. OpenAI's
+      // reasoning_effort has no published token-budget equivalent; these
+      // values are a working estimate and should be revisited once we have
+      // real production data on output quality per bucket. See
+      // [project notes / ticket ref] for tracking.
+      let effort = 'medium';
+      if (validBudget <= 2048) {
+        effort = 'low';
+      } else if (validBudget >= 16384) {
+        effort = 'high';
+      }
+
+      return {
+        effort,
+        budgetTokens: validBudget,
+        isDynamic: false,
+        sourceProvider: 'google'
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
  * Converts Anthropic Messages API request body into OpenAI Hub request body.
  */
 export function anthropicRequestToHub(anthropicBody) {
@@ -100,6 +206,8 @@ export function anthropicRequestToHub(anthropicBody) {
     }));
   }
 
+  const reasoning = extractCanonicalReasoning(anthropicBody);
+
   return {
     model: anthropicBody.model,
     messages,
@@ -108,7 +216,11 @@ export function anthropicRequestToHub(anthropicBody) {
     ...(anthropicBody.temperature !== undefined ? { temperature: anthropicBody.temperature } : {}),
     ...(anthropicBody.top_p !== undefined ? { top_p: anthropicBody.top_p } : {}),
     ...(anthropicBody.stop_sequences ? { stop: anthropicBody.stop_sequences } : {}),
-    ...(anthropicBody.stream !== undefined ? { stream: anthropicBody.stream } : {})
+    ...(anthropicBody.stream !== undefined ? { stream: anthropicBody.stream } : {}),
+    ...(reasoning ? {
+      reasoning_effort: reasoning.effort,
+      _canonical_reasoning: reasoning
+    } : {})
   };
 }
 
@@ -188,16 +300,36 @@ export function hubRequestToAnthropic(hubBody) {
     });
   }
 
+  const reasoning = extractCanonicalReasoning(hubBody) || hubBody._canonical_reasoning;
+  let maxTokens = hubBody.max_tokens || hubBody.max_completion_tokens || 4096;
+  let thinkingConfig = undefined;
+  let temperature = hubBody.temperature;
+
+  if (reasoning) {
+    const budgetTokens = Math.max(1024, reasoning.budgetTokens || 4096);
+    thinkingConfig = {
+      type: 'enabled',
+      budget_tokens: budgetTokens
+    };
+    // Anthropic requires max_tokens > budget_tokens
+    if (maxTokens <= budgetTokens) {
+      maxTokens = budgetTokens + 2048;
+    }
+    // Anthropic API requirement: temperature must be 1.0 when thinking is enabled
+    temperature = 1.0;
+  }
+
   return {
     model: hubBody.model,
     messages: anthropicMessages,
-    max_tokens: hubBody.max_tokens || hubBody.max_completion_tokens || 4096,
+    max_tokens: maxTokens,
     ...(systemPrompt ? { system: systemPrompt } : {}),
     ...(tools ? { tools } : {}),
-    ...(hubBody.temperature !== undefined ? { temperature: hubBody.temperature } : {}),
+    ...(temperature !== undefined ? { temperature } : {}),
     ...(hubBody.top_p !== undefined ? { top_p: hubBody.top_p } : {}),
     ...(hubBody.stop ? { stop_sequences: Array.isArray(hubBody.stop) ? hubBody.stop : [hubBody.stop] } : {}),
-    ...(hubBody.stream !== undefined ? { stream: hubBody.stream } : {})
+    ...(hubBody.stream !== undefined ? { stream: hubBody.stream } : {}),
+    ...(thinkingConfig ? { thinking: thinkingConfig } : {})
   };
 }
 
@@ -255,12 +387,18 @@ export function geminiRequestToHub(geminiBody) {
     }
   }
 
+  const reasoning = extractCanonicalReasoning(geminiBody);
+
   return {
     model: geminiBody.model,
     messages,
     ...(geminiBody.generationConfig?.temperature !== undefined ? { temperature: geminiBody.generationConfig.temperature } : {}),
     ...(geminiBody.generationConfig?.topP !== undefined ? { top_p: geminiBody.generationConfig.topP } : {}),
-    ...(geminiBody.generationConfig?.maxOutputTokens !== undefined ? { max_tokens: geminiBody.generationConfig.maxOutputTokens } : {})
+    ...(geminiBody.generationConfig?.maxOutputTokens !== undefined ? { max_tokens: geminiBody.generationConfig.maxOutputTokens } : {}),
+    ...(reasoning ? {
+      reasoning_effort: reasoning.effort,
+      _canonical_reasoning: reasoning
+    } : {})
   };
 }
 
@@ -374,6 +512,15 @@ export function hubRequestToGemini(hubBody) {
   if (hubBody.temperature !== undefined) generationConfig.temperature = hubBody.temperature;
   if (hubBody.top_p !== undefined) generationConfig.topP = hubBody.top_p;
   if (hubBody.max_tokens || hubBody.max_completion_tokens) generationConfig.maxOutputTokens = hubBody.max_tokens || hubBody.max_completion_tokens;
+
+  const reasoning = extractCanonicalReasoning(hubBody) || hubBody._canonical_reasoning;
+  if (reasoning) {
+    if (reasoning.isDynamic) {
+      generationConfig.thinkingConfig = { thinkingBudget: -1 };
+    } else {
+      generationConfig.thinkingConfig = { thinkingBudget: reasoning.budgetTokens || 4096 };
+    }
+  }
 
   // Convert tools array
   let tools = undefined;

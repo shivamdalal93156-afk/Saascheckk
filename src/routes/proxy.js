@@ -14,7 +14,9 @@ import {
   invalidateDevKeyCache,
   getOrgBudgetBlockedCached,
   setOrgBudgetBlockedCached,
-  invalidateOrgBudgetCache
+  invalidateOrgBudgetCache,
+  getSessionUsageWithTimeout,
+  setSessionUsageCached
 } from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
@@ -2122,6 +2124,16 @@ export async function logRequestAsync({
       ]
     );
 
+    // Persist real exact turn usage to session cache for next turn's routing gate
+    setSessionUsageCached(sessionId, {
+      lastModel: model,
+      lastProvider: provider,
+      lastInputTokens: Number(rawInputTokens),
+      lastOutputTokens: Number(rawOutputTokens),
+      lastCacheReadTokens: Number(cacheReadTokens),
+      lastCacheCreationTokens: Number(cacheCreationTokens)
+    });
+
     // Evaluate Real-Time Skill Suggestions out-of-band (after N=3 logical developer turns)
     const { evaluateRealtimeSkillSuggestion } = await import('../services/taskClassifier.js');
     evaluateRealtimeSkillSuggestion({
@@ -2552,6 +2564,10 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
 
     const incomingReasoning = extractCanonicalReasoning(req.body);
 
+    // Shared routing timeout budget (250ms total)
+    const routingDeadline = Date.now() + 250;
+    const sessionUsage = await getSessionUsageWithTimeout(sessionId, Math.min(75, Math.max(10, routingDeadline - Date.now())));
+
     // Pre-forward Model Auto-Routing Evaluation (when enabled = true)
     let model = originalModel;
     const routingRes = await resolveModelRouting({
@@ -2559,7 +2575,12 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       developerKeyId,
       promptText,
       actualModel: originalModel,
-      options: { reqBody: req.body, hasReasoningIntent: Boolean(incomingReasoning) },
+      options: {
+        reqBody: req.body,
+        hasReasoningIntent: Boolean(incomingReasoning),
+        sessionUsage,
+        routingDeadline
+      },
       compatibilityMode: compatibilityMode || 'openai-compatible'
     });
 
@@ -3115,6 +3136,10 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
     const incomingReasoning = extractCanonicalReasoning(req.body);
 
+    // Shared routing timeout budget (250ms total)
+    const routingDeadline = Date.now() + 250;
+    const sessionUsage = await getSessionUsageWithTimeout(sessionId, Math.min(75, Math.max(10, routingDeadline - Date.now())));
+
     // Pre-forward Model Auto-Routing Evaluation (when enabled = true)
     let model = originalModel;
     let targetProvider = getProviderForModel(model);
@@ -3124,7 +3149,12 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       developerKeyId,
       promptText,
       actualModel: originalModel,
-      options: { reqBody: req.body, hasReasoningIntent: Boolean(incomingReasoning) },
+      options: {
+        reqBody: req.body,
+        hasReasoningIntent: Boolean(incomingReasoning),
+        sessionUsage,
+        routingDeadline
+      },
       compatibilityMode: compatibilityMode || 'anthropic-compatible'
     });
 
@@ -3661,13 +3691,24 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
 
     const incomingReasoning = extractCanonicalReasoning(req.body);
 
+    const sessionId = req.headers['x-session-id'] || crypto.randomUUID();
+
+    // Shared routing timeout budget (250ms total)
+    const routingDeadline = Date.now() + 250;
+    const sessionUsage = await getSessionUsageWithTimeout(sessionId, Math.min(75, Math.max(10, routingDeadline - Date.now())));
+
     // 6. Model Auto-Routing Decision
     const routingRes = await resolveModelRouting({
       orgId,
       developerKeyId,
       promptText,
       actualModel: originalModel,
-      options: { reqBody: req.body, hasReasoningIntent: Boolean(incomingReasoning) },
+      options: {
+        reqBody: req.body,
+        hasReasoningIntent: Boolean(incomingReasoning),
+        sessionUsage,
+        routingDeadline
+      },
       compatibilityMode: 'gemini-compatible'
     });
 

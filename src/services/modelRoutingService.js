@@ -476,7 +476,10 @@ export async function getBenchmarkAwareSuggestedModel({
   minQualityFloor = 40.0,
   complexityScore = 2,
   compatibilityMode = 'openai-compatible',
-  hasReasoningIntent = false
+  hasReasoningIntent = false,
+  inputTokens = 1000,
+  outputTokens = 500,
+  cacheReadTokens = 0
 }) {
   // If complexity score is high (4 or 5), do NOT route to cheap model
   if (typeof complexityScore === 'number' && complexityScore >= 4) {
@@ -527,8 +530,12 @@ export async function getBenchmarkAwareSuggestedModel({
     };
   }
 
+  // Real cache-aware actual cost (warm-cache discount on actualModel)
   const actualRates = getModelRates(actualModel);
-  const actualCostPer1k = (1000 * actualRates.inputRate) + (500 * actualRates.outputRate);
+  const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
+  const actualCost = (uncachedInput * actualRates.inputRate) + 
+                     (cacheReadTokens * actualRates.cacheReadRate) + 
+                     (outputTokens * actualRates.outputRate);
 
   const eligibleCandidates = [];
 
@@ -548,13 +555,13 @@ export async function getBenchmarkAwareSuggestedModel({
     // Rule A3: If incoming request requires reasoning capability, candidate MUST support reasoning
     if (hasReasoningIntent && !modelSupportsReasoning(candidate.model)) continue;
 
-    // Calculate candidate cost (input_1m / 1000 * 1 + output_1m / 1000 * 0.5)
+    // Calculate candidate cost with forced cold cache on model switch (all input tokens billed at full cold rate)
     const candidateInputRate = parseFloat(candidate.cost_per_1m_input) / 1000000;
     const candidateOutputRate = parseFloat(candidate.cost_per_1m_output) / 1000000;
-    const candidateCostPer1k = (1000 * candidateInputRate) + (500 * candidateOutputRate);
+    const candidateCost = (inputTokens * candidateInputRate) + (outputTokens * candidateOutputRate);
 
-    // Rule C: Must offer cost savings vs. requested model (or when actual model cost is known)
-    if (actualCostPer1k > 0 && candidateCostPer1k >= actualCostPer1k) continue;
+    // Rule C: Must offer real net cost savings vs. requested model after accounting for prompt cache invalidation
+    if (actualCost > 0 && candidateCost >= actualCost) continue;
 
     providerPassedCount++;
 
@@ -562,8 +569,8 @@ export async function getBenchmarkAwareSuggestedModel({
     const scoreVal = parseFloat(candidate.benchmark_score);
     if (scoreVal < minQualityFloor) continue;
 
-    const savingsUsd = actualCostPer1k > 0 ? actualCostPer1k - candidateCostPer1k : 0;
-    const savingsPct = actualCostPer1k > 0 ? ((savingsUsd / actualCostPer1k) * 100) : 0;
+    const savingsUsd = actualCost > 0 ? actualCost - candidateCost : 0;
+    const savingsPct = actualCost > 0 ? ((savingsUsd / actualCost) * 100) : 0;
 
     eligibleCandidates.push({
       model: candidate.model,
@@ -572,7 +579,7 @@ export async function getBenchmarkAwareSuggestedModel({
       benchmarkType: candidate.benchmark_type,
       savingsPct: Number(savingsPct.toFixed(2)),
       savingsUsd: Number(savingsUsd.toFixed(6)),
-      candidateCostPer1k
+      candidateCost
     });
   }
 
@@ -597,7 +604,7 @@ export async function getBenchmarkAwareSuggestedModel({
     return null;
   }
 
-  // Rule D: Rank eligible candidates clearing the benchmark floor by cost savings descending
+  // Rule D: Rank eligible candidates clearing the benchmark floor by real net dollar savings descending
   eligibleCandidates.sort((a, b) => b.savingsUsd - a.savingsUsd);
 
   return eligibleCandidates[0];
@@ -617,6 +624,19 @@ export async function resolveModelRouting({
 }) {
   try {
     const activeMode = options.compatibilityMode || compatibilityMode || 'openai-compatible';
+
+    // Fast-path: Check if session state lookup encountered timeout or error (Option A fail-open passthrough)
+    if (options.sessionUsage && (options.sessionUsage.status === 'TIMEOUT' || options.sessionUsage.status === 'ERROR')) {
+      console.warn(`[Model Routing Fail-Open] Session state lookup ${options.sessionUsage.status.toLowerCase()}. Bypassing auto-router and passing through to requested model '${actualModel}' to prevent cold-cache regression.`);
+      return {
+        shouldRoute: false,
+        originalModel: actualModel,
+        targetModel: actualModel,
+        complexityScore: null,
+        category: null,
+        method: 'timeout-fallback-passthrough'
+      };
+    }
 
     // Check global model_routing_preferences toggle for dev key
     const prefsRes = await query(
@@ -642,13 +662,22 @@ export async function resolveModelRouting({
       ? Boolean(options.hasReasoningIntent)
       : Boolean(extractCanonicalReasoning(options.reqBody));
 
-    // 1. Run complexity classifier (0ms heuristic or max 200ms LLM judge)
-    const complexityRes = await classifyComplexity(promptText, options);
+    // Shared routing timeout budget (max 250ms total across pipeline)
+    const routingDeadline = options.routingDeadline || (Date.now() + 250);
+    const classifierTimeoutMs = Math.max(20, routingDeadline - Date.now());
+
+    // 1. Run complexity classifier (0ms heuristic or bounded LLM judge)
+    const complexityRes = await classifyComplexity(promptText, { ...options, timeoutMs: classifierTimeoutMs });
 
     // 2. Fetch active providers for org
     const configuredProviders = await getAvailableProvidersForOrg(orgId);
 
-    // 3. Resolve benchmark-aware cheaper model target
+    // Resolve real token counts from prior turn's session usage state
+    const inputTokens = options.sessionUsage?.lastInputTokens || 1000;
+    const outputTokens = options.sessionUsage?.lastOutputTokens || 500;
+    const cacheReadTokens = options.sessionUsage?.lastCacheReadTokens || 0;
+
+    // 3. Resolve benchmark-aware cheaper model target with real cache-aware gating
     const benchmarkTarget = await getBenchmarkAwareSuggestedModel({
       category: complexityRes.category,
       actualModel,
@@ -656,7 +685,10 @@ export async function resolveModelRouting({
       minQualityFloor: options.minQualityFloor || 40.0,
       complexityScore: complexityRes.complexityScore,
       compatibilityMode: activeMode,
-      hasReasoningIntent
+      hasReasoningIntent,
+      inputTokens,
+      outputTokens,
+      cacheReadTokens
     });
 
     let targetModel = benchmarkTarget ? benchmarkTarget.model : null;

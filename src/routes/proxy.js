@@ -2578,6 +2578,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       options: {
         reqBody: req.body,
         hasReasoningIntent: Boolean(incomingReasoning),
+        reasoningEffort: incomingReasoning?.effort || null,
         sessionUsage,
         routingDeadline
       },
@@ -3152,6 +3153,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       options: {
         reqBody: req.body,
         hasReasoningIntent: Boolean(incomingReasoning),
+        reasoningEffort: incomingReasoning?.effort || null,
         sessionUsage,
         routingDeadline
       },
@@ -3706,6 +3708,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       options: {
         reqBody: req.body,
         hasReasoningIntent: Boolean(incomingReasoning),
+        reasoningEffort: incomingReasoning?.effort || null,
         sessionUsage,
         routingDeadline
       },

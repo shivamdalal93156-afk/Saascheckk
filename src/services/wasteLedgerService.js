@@ -481,22 +481,36 @@ export function getModelRates(model, provider) {
     cacheReadRate = 0.01875 / 1000000;
     cacheCreateRate = inputRate;
   } else if (m.includes('glm') || m.includes('z-ai')) {
-    // TODO: Free tier testing rate ($0.00) — update with production paid tier pricing before launch.
-    inputRate = 0.0 / 1000000;
-    outputRate = 0.0 / 1000000;
-    cacheReadRate = 0.0;
-    cacheCreateRate = 0.0;
+    // Official Zhipu AI / Z.ai first-party pay-per-token API pricing: $1.40/1M input, $4.40/1M output
+    inputRate = 1.40 / 1000000;
+    outputRate = 4.40 / 1000000;
+    cacheReadRate = 0.70 / 1000000;   // Zhipu 50% prompt cache read discount ($0.70/MTok)
+    cacheCreateRate = inputRate;
   } else if (m.includes('haiku')) {
     inputRate = 1 / 1000000;
     outputRate = 5 / 1000000;
     cacheReadRate = 0.10 / 1000000;   // Anthropic Haiku 10% cache read ($0.10/MTok)
     cacheCreateRate = 1.25 / 1000000; // Anthropic Haiku 125% cache creation
+  } else if (m.includes('sonnet-5') || m.includes('sonnet5')) {
+    // Official Anthropic Sonnet 5 Pricing ($2.00/1M input, $10.00/1M output - Permanent Aug 10, 2026)
+    inputRate = 2 / 1000000;
+    outputRate = 10 / 1000000;
+    cacheReadRate = 0.20 / 1000000;   // Anthropic Sonnet 5 10% prompt cache read ($0.20/MTok)
+    cacheCreateRate = 2.50 / 1000000; // Anthropic Sonnet 5 125% prompt cache creation ($2.50/MTok)
   } else if (m.includes('sonnet')) {
+    // Standard Anthropic Sonnet 3.5 / 3.7 Pricing ($3.00/1M input, $15.00/1M output)
     inputRate = 3 / 1000000;
     outputRate = 15 / 1000000;
     cacheReadRate = 0.30 / 1000000;   // Anthropic Sonnet 10% cache read ($0.30/MTok)
     cacheCreateRate = 3.75 / 1000000; // Anthropic Sonnet 125% cache creation ($3.75/MTok)
+  } else if (m.includes('opus-5') || m.includes('opus5')) {
+    // Official Anthropic Opus 5 Pricing ($5.00/1M input, $25.00/1M output)
+    inputRate = 5 / 1000000;
+    outputRate = 25 / 1000000;
+    cacheReadRate = 0.50 / 1000000;   // Anthropic Opus 5 10% prompt cache read ($0.50/MTok)
+    cacheCreateRate = 6.25 / 1000000; // Anthropic Opus 5 125% prompt cache creation ($6.25/MTok)
   } else if (m.includes('opus')) {
+    // Legacy Anthropic Opus 3/3.5/4 Pricing ($15.00/1M input, $75.00/1M output)
     inputRate = 15 / 1000000;
     outputRate = 75 / 1000000;
     cacheReadRate = 1.50 / 1000000;   // Anthropic Opus 10% cache read ($1.50/MTok)
@@ -510,6 +524,12 @@ export function getModelRates(model, provider) {
     inputRate = 2.50 / 1000000;
     outputRate = 10.0 / 1000000;
     cacheReadRate = 1.25 / 1000000;   // OpenAI gpt-4o 50% cache read ($1.25/MTok)
+    cacheCreateRate = inputRate;
+  } else if (m.includes('gpt-5.6') || m.includes('sol') || m.includes('luna')) {
+    // Official OpenAI Pricing: GPT-5.6 Sol / Luna ($5.00/1M input, $30.00/1M output)
+    inputRate = 5.0 / 1000000;
+    outputRate = 30.0 / 1000000;
+    cacheReadRate = 2.50 / 1000000;   // OpenAI 50% prompt cache discount ($2.50/MTok)
     cacheCreateRate = inputRate;
   } else if (m.includes('o1') || m.includes('o3')) {
     inputRate = 15 / 1000000;

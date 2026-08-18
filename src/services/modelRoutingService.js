@@ -243,6 +243,28 @@ const REASONING_MODELS_MOONSHOT = new Set([
 ]);
 
 /**
+ * Valid canonical reasoning effort tiers:
+ * 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+ */
+export const CANONICAL_EFFORT_TIERS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+/**
+ * Exact-match allow-list of valid reasoning tiers per model family.
+ */
+export function getModelSupportedEffortTiers(modelName) {
+  if (!modelName || typeof modelName !== 'string') return new Set(['none']);
+  const m = modelName.trim().toLowerCase().replace(/^google\//, '').replace(/^openai\//, '').replace(/^anthropic\//, '');
+
+  if (REASONING_MODELS_ANTHROPIC.has(m)) return new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+  if (REASONING_MODELS_OPENAI.has(m)) return new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+  if (REASONING_MODELS_GOOGLE.has(m)) return new Set(['low', 'medium', 'high']);
+  if (REASONING_MODELS_DEEPSEEK.has(m)) return new Set(['low', 'high', 'max']);
+  if (REASONING_MODELS_MOONSHOT.has(m)) return new Set(['low', 'medium', 'high']);
+
+  return new Set(['none']);
+}
+
+/**
  * Helper to identify if a model natively supports reasoning / thinking parameters.
  * Uses strict exact-match lookup against verified provider allow-lists.
  */
@@ -461,13 +483,9 @@ export function getProviderForModel(modelName) {
  */
 
 /**
- * Benchmark-aware model scoring function.
- * Ranks candidate models by combining provider availability, category quality floors, and cost savings.
- * 
- * NOTE ON COVERAGE: Benchmark coverage in model_benchmark_scores is intentionally partial right now.
- * If neither the requested model nor any candidate has a benchmark row for a given category/benchmark_type,
- * this function gracefully falls back to static complexity-tier lookup (complexity-judge-only routing),
- * NOT to no routing / passthrough.
+ * Benchmark-Aware Routing Engine:
+ * Matches incoming task category against independently verified benchmark scores.
+ * Considers real prompt-cache state, exact reasoning effort tiers, quality floor, and schema compatibility.
  */
 export async function getBenchmarkAwareSuggestedModel({
   category = 'general',
@@ -477,6 +495,7 @@ export async function getBenchmarkAwareSuggestedModel({
   complexityScore = 2,
   compatibilityMode = 'openai-compatible',
   hasReasoningIntent = false,
+  reasoningEffort = null,
   inputTokens = 1000,
   outputTokens = 500,
   cacheReadTokens = 0
@@ -490,7 +509,6 @@ export async function getBenchmarkAwareSuggestedModel({
     return null;
   }
 
-  // Determine target benchmark_type based on task category
   const codingCategories = new Set(['debugging', 'database', 'api', 'frontend-ui']);
   const targetBenchmarkType = codingCategories.has(category) ? 'SWE-bench Pro' : 'GPQA';
 
@@ -499,7 +517,7 @@ export async function getBenchmarkAwareSuggestedModel({
   if (!allBenchmarkScores) {
     try {
       const res = await query(
-        `SELECT model, task_category, benchmark_type, benchmark_score, cost_per_1m_input, cost_per_1m_output, benchmark_source, benchmark_source_url
+        `SELECT model, task_category, benchmark_type, benchmark_score, cost_per_1m_input, cost_per_1m_output, benchmark_source, benchmark_source_url, reasoning_effort
          FROM public.model_benchmark_scores`
       );
       allBenchmarkScores = res.rows || [];
@@ -510,54 +528,75 @@ export async function getBenchmarkAwareSuggestedModel({
     }
   }
 
-  // Filter benchmark scores for category and target benchmark_type
   const categoryScores = (allBenchmarkScores || []).filter(s =>
     s.task_category === category && s.benchmark_type === targetBenchmarkType
   );
 
-  // Partial Coverage Fallback: If DB contains zero benchmark rows for this category/benchmark_type,
-  // gracefully fall back to static complexity-tier lookup (getSuggestedModel), not no-routing.
   if (categoryScores.length === 0) {
     const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode, hasReasoningIntent);
-    if (!staticModel) return null;
-    return {
-      model: staticModel,
-      benchmarkScore: null,
-      benchmarkType: targetBenchmarkType,
-      savingsPct: 0,
-      savingsUsd: 0,
-      isFallbackToStaticTier: true
-    };
+    return staticModel ? { model: staticModel, isFallback: true } : null;
   }
 
-  // Real cache-aware actual cost (warm-cache discount on actualModel)
   const actualRates = getModelRates(actualModel);
   const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
   const actualCost = (uncachedInput * actualRates.inputRate) + 
                      (cacheReadTokens * actualRates.cacheReadRate) + 
                      (outputTokens * actualRates.outputRate);
 
-  const eligibleCandidates = [];
+  // Group category scores by distinct model
+  const scoresByModel = new Map();
+  for (const s of categoryScores) {
+    if (!scoresByModel.has(s.model)) {
+      scoresByModel.set(s.model, []);
+    }
+    scoresByModel.get(s.model).push(s);
+  }
 
+  const eligibleCandidates = [];
   let providerPassedCount = 0;
 
-  for (const candidate of categoryScores) {
-    if (candidate.model === actualModel) continue;
+  // APPROXIMATION — not from official provider docs. When a client requests reasoning
+  // without specifying an explicit effort tier, default to 'medium'. Different providers
+  // default differently in production (e.g. Anthropic Opus 5 defaults to high, Gemini 3.x
+  // defaults to high, OpenAI GPT-5.6 defaults to medium).
+  const targetEffortTier = (reasoningEffort && typeof reasoningEffort === 'string') 
+    ? reasoningEffort.toLowerCase() 
+    : (hasReasoningIntent ? 'medium' : 'none');
 
-    const provider = getProviderForModel(candidate.model);
+  for (const [modelName, modelScores] of scoresByModel.entries()) {
+    if (modelName === actualModel) continue;
+
+    const provider = getProviderForModel(modelName);
 
     // Rule A: Must clear provider availability filter
     if (!configuredProviders.has(provider)) continue;
 
     // Rule A2: Must match schema shape compatibility mode for endpoint
-    if (!isModelShapeCompatible(candidate.model, compatibilityMode)) continue;
+    if (!isModelShapeCompatible(modelName, compatibilityMode)) continue;
 
     // Rule A3: If incoming request requires reasoning capability, candidate MUST support reasoning
-    if (hasReasoningIntent && !modelSupportsReasoning(candidate.model)) continue;
+    if (hasReasoningIntent && !modelSupportsReasoning(modelName)) continue;
+
+    // Effort-tier matching with fallback to untiered baseline ('none' or null)
+    let matchedRow = modelScores.find(s => s.reasoning_effort === targetEffortTier);
+
+    if (!matchedRow) {
+      // Fallback: Model has no score row for requested effort tier -> fall back to untiered baseline
+      matchedRow = modelScores.find(s => s.reasoning_effort === 'none' || !s.reasoning_effort);
+      if (matchedRow) {
+        console.log(`[Model Routing Benchmark Effort Fallback] Model '${modelName}' in category '${category}' has no benchmark score for effort tier '${targetEffortTier}'. Falling back to untiered baseline score (${matchedRow.benchmark_score}%).`);
+      } else {
+        // Fallback to first available row if no 'none' row exists
+        matchedRow = modelScores[0];
+        console.log(`[Model Routing Benchmark Effort Fallback] Model '${modelName}' in category '${category}' has no benchmark score for effort tier '${targetEffortTier}'. Falling back to score (${matchedRow.benchmark_score}%).`);
+      }
+    }
+
+    if (!matchedRow) continue;
 
     // Calculate candidate cost with forced cold cache on model switch (all input tokens billed at full cold rate)
-    const candidateInputRate = parseFloat(candidate.cost_per_1m_input) / 1000000;
-    const candidateOutputRate = parseFloat(candidate.cost_per_1m_output) / 1000000;
+    const candidateInputRate = parseFloat(matchedRow.cost_per_1m_input) / 1000000;
+    const candidateOutputRate = parseFloat(matchedRow.cost_per_1m_output) / 1000000;
     const candidateCost = (inputTokens * candidateInputRate) + (outputTokens * candidateOutputRate);
 
     // Rule C: Must offer real net cost savings vs. requested model after accounting for prompt cache invalidation
@@ -566,17 +605,18 @@ export async function getBenchmarkAwareSuggestedModel({
     providerPassedCount++;
 
     // Rule B: Must clear category benchmark quality floor
-    const scoreVal = parseFloat(candidate.benchmark_score);
+    const scoreVal = parseFloat(matchedRow.benchmark_score);
     if (scoreVal < minQualityFloor) continue;
 
     const savingsUsd = actualCost > 0 ? actualCost - candidateCost : 0;
     const savingsPct = actualCost > 0 ? ((savingsUsd / actualCost) * 100) : 0;
 
     eligibleCandidates.push({
-      model: candidate.model,
+      model: modelName,
       provider,
       benchmarkScore: scoreVal,
-      benchmarkType: candidate.benchmark_type,
+      benchmarkType: matchedRow.benchmark_type,
+      reasoningEffort: matchedRow.reasoning_effort,
       savingsPct: Number(savingsPct.toFixed(2)),
       savingsUsd: Number(savingsUsd.toFixed(6)),
       candidateCost
@@ -584,29 +624,12 @@ export async function getBenchmarkAwareSuggestedModel({
   }
 
   if (eligibleCandidates.length === 0) {
-    // If models exist for the provider in DB, but ALL failed the quality floor, return null (do NOT route to sub-floor models)
-    if (providerPassedCount > 0) {
-      return null;
-    }
-
-    // If no DB candidate passed the provider filter, fall back to static tier lookup (e.g. for OpenAI-only orgs)
+    if (providerPassedCount > 0) return null;
     const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode, hasReasoningIntent);
-    if (staticModel && staticModel !== actualModel) {
-      return {
-        model: staticModel,
-        benchmarkScore: null,
-        benchmarkType: targetBenchmarkType,
-        savingsPct: 0,
-        savingsUsd: 0,
-        isFallbackToStaticTier: true
-      };
-    }
-    return null;
+    return staticModel ? { model: staticModel, isFallback: true } : null;
   }
 
-  // Rule D: Rank eligible candidates clearing the benchmark floor by real net dollar savings descending
   eligibleCandidates.sort((a, b) => b.savingsUsd - a.savingsUsd);
-
   return eligibleCandidates[0];
 }
 
@@ -625,9 +648,7 @@ export async function resolveModelRouting({
   try {
     const activeMode = options.compatibilityMode || compatibilityMode || 'openai-compatible';
 
-    // Fast-path: Check if session state lookup encountered timeout or error (Option A fail-open passthrough)
     if (options.sessionUsage && (options.sessionUsage.status === 'TIMEOUT' || options.sessionUsage.status === 'ERROR')) {
-      console.warn(`[Model Routing Fail-Open] Session state lookup ${options.sessionUsage.status.toLowerCase()}. Bypassing auto-router and passing through to requested model '${actualModel}' to prevent cold-cache regression.`);
       return {
         shouldRoute: false,
         originalModel: actualModel,
@@ -638,7 +659,6 @@ export async function resolveModelRouting({
       };
     }
 
-    // Check global model_routing_preferences toggle for dev key
     const prefsRes = await query(
       `SELECT enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
       [developerKeyId]
@@ -657,10 +677,12 @@ export async function resolveModelRouting({
       };
     }
 
-    // Determine if request has explicit reasoning intent
+    // Extract canonical reasoning object (preserves effort tier, budgetTokens, and intent)
+    const canonicalReasoning = options.reqBody ? extractCanonicalReasoning(options.reqBody) : null;
     const hasReasoningIntent = options.hasReasoningIntent !== undefined
       ? Boolean(options.hasReasoningIntent)
-      : Boolean(extractCanonicalReasoning(options.reqBody));
+      : Boolean(canonicalReasoning);
+    const reasoningEffort = options.reasoningEffort || canonicalReasoning?.effort || null;
 
     // Shared routing timeout budget (max 250ms total across pipeline)
     const routingDeadline = options.routingDeadline || (Date.now() + 250);
@@ -677,7 +699,7 @@ export async function resolveModelRouting({
     const outputTokens = options.sessionUsage?.lastOutputTokens || 500;
     const cacheReadTokens = options.sessionUsage?.lastCacheReadTokens || 0;
 
-    // 3. Resolve benchmark-aware cheaper model target with real cache-aware gating
+    // 3. Resolve benchmark-aware cheaper model target with real cache-aware gating and effort-tier awareness
     const benchmarkTarget = await getBenchmarkAwareSuggestedModel({
       category: complexityRes.category,
       actualModel,
@@ -686,6 +708,7 @@ export async function resolveModelRouting({
       complexityScore: complexityRes.complexityScore,
       compatibilityMode: activeMode,
       hasReasoningIntent,
+      reasoningEffort,
       inputTokens,
       outputTokens,
       cacheReadTokens

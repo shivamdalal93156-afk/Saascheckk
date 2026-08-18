@@ -3752,7 +3752,6 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
     res.set('x-saascheck-reasoning-status', reasoningStatus);
     const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
 
-    const sessionId = req.headers['x-session-id'] || crypto.randomUUID();
     const projectName = req.headers['x-project-name'] || 'default';
 
     let outgoingBody;

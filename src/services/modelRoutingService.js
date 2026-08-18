@@ -629,7 +629,8 @@ export async function getBenchmarkAwareSuggestedModel({
     return staticModel ? { model: staticModel, isFallback: true } : null;
   }
 
-  eligibleCandidates.sort((a, b) => b.savingsUsd - a.savingsUsd);
+  // Rule D: Rank eligible candidates clearing the benchmark floor by highest quality first, with dollar savings as tiebreaker
+  eligibleCandidates.sort((a, b) => b.benchmarkScore - a.benchmarkScore || b.savingsUsd - a.savingsUsd);
   return eligibleCandidates[0];
 }
 

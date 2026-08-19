@@ -212,9 +212,9 @@ export function validateClaim(claimObj, evidencePacket) {
   }
 
   if (!categorySignalFired) {
-    return { 
-      isValid: false, 
-      reason: `Category Accuracy Fail: Category '${category}' did not correspond to any positive waste signal in cited session(s)` 
+    return {
+      isValid: false,
+      reason: `Category Accuracy Fail: Category '${category}' did not correspond to any positive waste signal in cited session(s)`
     };
   }
 
@@ -443,201 +443,7 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
       try {
         const userPrompt = `Evidence Packet:\n${JSON.stringify(evidencePacket, null, 2)}\n\nGenerate grounded claims adhering strictly to output schema.`;
         const resText = await fetchWithRetry(apiKey, provider, systemPrompt, userPrompt);
-        
-        let parsed = null;
-        try {
-          parsed = JSON.parse(resText);
-        } catch (e) {
-          const match = resText.match(/\{[\s\S]*\}/);
-          if (match) parsed = JSON.parse(match[0]);
-        }
 
-        if (parsed && (Array.isArray(parsed) || Array.isArray(parsed.claims))) {
-          const claims = Array.isArray(parsed) ? parsed : parsed.claims;
-          let allGrounded = true;
-          let failReason = '';
-
-          for (const c of claims) {
-            const vRes = validateClaim(c, evidencePacket);
-            if (!vRes.isValid) {
-              allGrounded = false;
-              failReason = vRes.reason;
-              break;
-            }
-          }
-
-          if (allGrounded) {
-            finalClaimsToSave = claims;
-            break;
-          } else {
-            attemptErrors.push(`Attempt ${attempt} grounding validation failed: ${failReason}`);
-          }
-        }
-      } catch (err) {
-        attemptErrors.push(`Attempt ${attempt} LLM call error: ${err.message}`);
-      }
-    }
-  }
-
-  // Fallback: If no API key or all attempts failed, generate mechanical grounded claims from evidence packet
-  if (!finalClaimsToSave || finalClaimsToSave.length === 0) {
-    console.warn('[Weekly Digest AI] Using mechanical fallback claims generation.');
-    finalClaimsToSave = evidencePacket.sessions.map(s => {
-      let topCategory = 'DEBUG_LOOP';
-      let maxCatWaste = s.waste_signals.loop_waste_usd;
-
-      if (s.waste_signals.missed_cache_savings_usd > maxCatWaste) {
-        topCategory = 'CACHE_MISS';
-        maxCatWaste = s.waste_signals.missed_cache_savings_usd;
-      }
-      if (s.waste_signals.discarded_output_usd > maxCatWaste) {
-        topCategory = 'DISCARDED_OUTPUT';
-        maxCatWaste = s.waste_signals.discarded_output_usd;
-      }
-      if (s.waste_signals.potential_optimization_usd > maxCatWaste) {
-        topCategory = 'OVER_PROMPTING';
-        maxCatWaste = s.waste_signals.potential_optimization_usd;
-      }
-
-      const snippet = s.prompt_snippets?.[0]?.sanitized_snippet || 'development interaction';
-      return {
-        claim: `Session ${s.evidence_row_id.slice(0, 8)} in project '${s.project_name}' accumulated $${s.waste_signals.total_waste_detected_usd.toFixed(4)} in detected waste originating from ${topCategory.toLowerCase().replace('_', ' ')} around snippet: "${snippet}".`,
-        evidence_row_ids: [s.evidence_row_id],
-        category_enum: topCategory,
-        grounding_ratio: 1.0,
-        confidence: 0.95
-      };
-    });
-  }
-
-  const now = new Date();
-  const day = now.getDay();
-  const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-  const monday = new Date(now.setDate(diff)).toISOString().split('T')[0];
-
-  // Compose narrative summary deterministically from validated claims and routing summary
-  const claimsList = Array.isArray(finalClaimsToSave) ? finalClaimsToSave : (finalClaimsToSave?.claims || []);
-  const narrativeSummary = composeNarrativeSummary(claimsList, totalWasteAnalyzed, evidencePacket.sessions.length, routingSummary);
-
-  const payloadToStore = Array.isArray(finalClaimsToSave)
-    ? { narrative_summary: narrativeSummary, claims: finalClaimsToSave, model_routing_summary: routingSummary }
-    : { narrative_summary: narrativeSummary, model_routing_summary: routingSummary, ...finalClaimsToSave };
-
-  // Upsert into weekly_digests
-  await query(
-    `INSERT INTO public.weekly_digests (
-       org_id, week_start_date, grounded_claims_json, total_waste_analyzed_usd, email_sent
-     ) VALUES ($1, $2, $3, $4, false)
-     ON CONFLICT (org_id, week_start_date)
-     DO UPDATE SET 
-       grounded_claims_json = EXCLUDED.grounded_claims_json,
-       total_waste_analyzed_usd = EXCLUDED.total_waste_analyzed_usd,
-       created_at = NOW()`,
-    [orgId, monday, JSON.stringify(payloadToStore), totalWasteAnalyzed]
-  );
-
-  return getLatestWeeklyInsights(orgId);
-}
-
-/**
- * Fetches latest weekly insights for an org.
- */
-export async function getLatestWeeklyInsights(orgId) {
-  const dbRes = await query(
-    `SELECT id, org_id, week_start_date, grounded_claims_json, total_waste_analyzed_usd, created_at
-     FROM public.weekly_digests
-     WHERE org_id = $1
-     ORDER BY week_start_date DESC
-     LIMIT 1`,
-    [orgId]
-  );
-  if (!dbRes.rows[0]) return null;
-
-  const row = dbRes.rows[0];
-  let claimsData = row.grounded_claims_json;
-  let claimsList = [];
-  let narrative = '';
-  let routingSummary = null;
-
-  if (Array.isArray(claimsData)) {
-    // Legacy array format
-    claimsList = claimsData;
-    routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
-    narrative = composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0), 0, routingSummary);
-  } else if (claimsData && typeof claimsData === 'object') {
-    claimsList = claimsData.claims || claimsData.grounded_claims || [];
-    routingSummary = claimsData.model_routing_summary || await fetchModelRoutingSummary(orgId, null, 7);
-    narrative = claimsData.narrative_summary || composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0), 0, routingSummary);
-  }
-
-  return {
-    id: row.id,
-    org_id: row.org_id,
-    week_start_date: row.week_start_date,
-    narrative_summary: narrative,
-    grounded_claims_json: claimsList,
-    total_waste_analyzed_usd: parseFloat(row.total_waste_analyzed_usd || 0),
-    model_routing_summary: routingSummary,
-    created_at: row.created_at
-  };
-}
-
-/**
- * Classifies task type from session prompt text and recommends a specific named skill file.
- * Priority order (highest to lowest): Debugging > Database Schema > API Integration > Data Analysis > PDF/Document > Frontend UI > Generic.
- * First match wins.
- */
-/**
- * Generates schema-grounded AI weekly digest for an organization.
- */
-export async function generateWeeklyDigestForOrg(orgId) {
-  const evidencePacket = await buildEvidencePacket(orgId, 5);
-  const routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
-
-  if (!evidencePacket.sessions || evidencePacket.sessions.length === 0) {
-    console.log(`[Weekly Digest] No wasted sessions found for org ${orgId}. Skipping digest generation.`);
-    return null;
-  }
-
-  const totalWasteAnalyzed = evidencePacket.sessions.reduce(
-    (sum, s) => sum + s.waste_signals.total_waste_detected_usd, 0
-  );
-
-  // Coupled Platform Key & Provider Derivation (§4.1 / §6.3)
-  let apiKey = null;
-  let provider = null;
-
-  if (process.env.SAASCHECK_ANALYSIS_API_KEY && process.env.SAASCHECK_ANALYSIS_API_KEY !== 'sk-ds-mock-platform-key') {
-    apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
-    provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
-  } else if (process.env.DEEPSEEK_API_KEY) {
-    apiKey = process.env.DEEPSEEK_API_KEY;
-    provider = 'deepseek';
-  } else if (process.env.OPENAI_API_KEY) {
-    apiKey = process.env.OPENAI_API_KEY;
-    provider = 'openai';
-    console.warn('[Weekly Digest AI] Warning: SAASCHECK_ANALYSIS_API_KEY (DeepSeek) not found. Falling back off-spec to OPENAI_API_KEY.');
-  }
-
-  let finalClaimsToSave = [];
-
-  if (apiKey) {
-    const maxAttempts = 3;
-    let attemptErrors = [];
-
-    const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
-Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
-Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (attempt > 1) {
-        console.log(`[Weekly Digest AI] Grounding retry attempt ${attempt}/${maxAttempts}...`);
-      }
-
-      try {
-        const userPrompt = `Evidence Packet:\n${JSON.stringify(evidencePacket, null, 2)}\n\nGenerate grounded claims adhering strictly to output schema.`;
-        const resText = await fetchWithRetry(apiKey, provider, systemPrompt, userPrompt);
-        
         let parsed = null;
         try {
           parsed = JSON.parse(resText);
@@ -801,10 +607,10 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
     devKeyIds = keyRes.rows.map(r => r.id);
     if (devKeyIds.length === 0) {
       const routingSummaryEmpty = await fetchModelRoutingSummary(orgId, [], 1);
-      return { 
-        report_type: 'daily_comparison', 
-        date: new Date().toISOString().split('T')[0], 
-        incidents: [], 
+      return {
+        report_type: 'daily_comparison',
+        date: new Date().toISOString().split('T')[0],
+        incidents: [],
         total_daily_waste_usd: 0,
         model_routing_summary: routingSummaryEmpty
       };

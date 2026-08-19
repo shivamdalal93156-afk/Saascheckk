@@ -4,6 +4,7 @@ import { calculateCost } from '../routes/proxy.js';
 import { getModelRates } from './wasteLedgerService.js';
 import { fetchWithRetry } from './suggestionGenerator.js';
 import { computeBreakpoints, applyBreakpoints } from './cacheBreakpointOptimizer.js';
+import { reconstructDiffContext } from './diffContextService.js';
 
 /**
  * Resolves an independent evaluator model across family lines to eliminate self-grading bias.
@@ -494,6 +495,16 @@ export async function runEvalSuite({
                 currentTurnCacheReadTokens = accumulatedPrefixTokens;
                 currentTurnInputTokens = Math.max(0, currentTurnInputTokens - accumulatedPrefixTokens);
               }
+            }
+          }
+          if (optimizationFlags.diffContextReconstruction) {
+            // Evaluate real diff context reconstruction on attached files
+            const currentTurnMessages = [{ role: 'user', content: turn.content }];
+            const diffRes = reconstructDiffContext(task.id, { messages: currentTurnMessages }, {
+              turnNumber: turnIdx + 1
+            });
+            if (diffRes.tokensSaved > 0) {
+              currentTurnInputTokens = Math.max(1, currentTurnInputTokens - diffRes.tokensSaved);
             }
           }
         }

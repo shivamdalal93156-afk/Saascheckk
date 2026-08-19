@@ -44,6 +44,11 @@ import {
   isWorkspaceOptimizerEligible,
   logCacheBreakpointTelemetry
 } from '../services/cacheBreakpointOptimizer.js';
+import {
+  reconstructDiffContext,
+  isDiffOptimizerEligible,
+  logDiffContextTelemetry
+} from '../services/diffContextService.js';
 
 const router = express.Router();
 
@@ -3222,6 +3227,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     let upstreamUrl = `${cleanBase}/${cleanPath}${queryString}`;
 
     let breakpointPlan = [];
+    let diffEvents = [];
     if (targetProvider === 'anthropic') {
       outgoingBody = req.body;
       headers = { ...req.headers };
@@ -3247,6 +3253,22 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         }
       } catch (optErr) {
         console.warn(`[Cache Optimizer Proxy Fail-Open] Session ${sessionId}: ${optErr.message}`);
+      }
+
+      // Evaluate Diff-Based Context Reconstruction eligibility and apply diffs
+      try {
+        const isDiffEligible = await isDiffOptimizerEligible(orgId, developerKeyId);
+        if (isDiffEligible) {
+          const diffResult = reconstructDiffContext(sessionId, outgoingBody, {
+            turnNumber: sessionUsage?.turnCount || 1
+          });
+          if (diffResult && diffResult.transformedBody) {
+            outgoingBody = diffResult.transformedBody;
+            diffEvents = diffResult.telemetryEvents;
+          }
+        }
+      } catch (diffErr) {
+        console.warn(`[Diff Context Proxy Fail-Open] Session ${sessionId}: ${diffErr.message}`);
       }
     } else if (targetProvider === 'google' && !cleanBase.endsWith('/openai')) {
       outgoingBody = hubRequestToGemini(hubReq);
@@ -3571,6 +3593,15 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         });
       }
 
+      if (diffEvents && diffEvents.length > 0) {
+        logDiffContextTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          telemetryEvents: diffEvents
+        });
+      }
+
     } else {
       // Non-streaming response translation
       const rawBody = await upstreamResponse.text();
@@ -3622,6 +3653,15 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           ttlSelected: breakpointPlan[0]?.ttl || '5m',
           usage: responseData.usage || {},
           timeGapSeconds: 0
+        });
+      }
+
+      if (diffEvents && diffEvents.length > 0) {
+        logDiffContextTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          telemetryEvents: diffEvents
         });
       }
 

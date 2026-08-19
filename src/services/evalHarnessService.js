@@ -244,47 +244,68 @@ export async function runEvalSuite({
     let expectedTurns = task.expected_turns || 1;
     let criteria = typeof task.success_criteria === 'string' ? JSON.parse(task.success_criteria) : task.success_criteria;
 
-    // Apply optimization / simulation transforms based on optimizationFlags
-    let processedPrompt = promptSequence;
-    let turnCount = promptSequence.filter(p => p.role === 'user').length;
-    let mockInputTokens = 0;
-    let mockOutputTokens = 0;
-    let mockCacheReadTokens = 0;
-    let mockCacheCreateTokens = 0;
+    // Multi-turn token & cost calculation
+    let sessionCost = 0;
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+    let totalCacheReadTokens = 0;
+    let totalCacheCreateTokens = 0;
+    let accumulatedPrefixTokens = 0;
     let simulatedOutput = '';
 
-    // Calculate baseline tokens
-    for (const turn of promptSequence) {
-      const charCount = (turn.content || '').length;
-      if (turn.role === 'user') {
-        mockInputTokens += Math.ceil(charCount / 4);
-      } else {
-        mockOutputTokens += Math.ceil(charCount / 4);
-      }
-    }
-    if (mockOutputTokens === 0) mockOutputTokens = 350; // standard generation
+    const userTurns = promptSequence.filter(p => p.role === 'user');
+    let turnCount = userTurns.length || 1;
 
-    // Simulation of Optimization Flags
-    if (mode === 'optimized') {
-      if (optimizationFlags.cacheBreakpointOptimizer) {
-        // High cache hit rate optimization
-        mockCacheReadTokens = Math.floor(mockInputTokens * 0.75);
-        mockCacheCreateTokens = Math.floor(mockInputTokens * 0.25);
+    if (mode === 'optimized' && optimizationFlags.brokenTruncation) {
+      simulatedOutput = 'Error: output truncated prematurely.';
+      turnCount += 2; // Induced retry turn-count overrun penalty
+    }
+
+    for (let turnIdx = 0; turnIdx < userTurns.length; turnIdx++) {
+      const turn = userTurns[turnIdx];
+      const turnPromptTokens = Math.max(80, Math.ceil((turn.content || '').length / 4));
+      const turnOutputTokens = 350;
+
+      let currentTurnInputTokens = accumulatedPrefixTokens + turnPromptTokens;
+      let currentTurnCacheReadTokens = 0;
+      let currentTurnCacheCreateTokens = 0;
+
+      if (mode === 'optimized') {
+        if (optimizationFlags.contextCompaction) {
+          currentTurnInputTokens = Math.floor(currentTurnInputTokens * 0.80);
+        }
+        if (optimizationFlags.cacheBreakpointOptimizer) {
+          if (turnIdx === 0) {
+            // First turn writes session prefix to cache
+            currentTurnCacheCreateTokens = currentTurnInputTokens;
+            currentTurnInputTokens = 0;
+          } else {
+            // Subsequent turns read cached prefix at 90% discount
+            currentTurnCacheReadTokens = accumulatedPrefixTokens;
+            currentTurnInputTokens = Math.max(0, currentTurnInputTokens - accumulatedPrefixTokens);
+          }
+        }
       }
-      if (optimizationFlags.contextCompaction) {
-        // Token reduction optimization
-        mockInputTokens = Math.floor(mockInputTokens * 0.70);
-      }
-      if (optimizationFlags.brokenTruncation) {
-        // Deliberate broken optimization for testing hard fail gates
-        simulatedOutput = 'Error: output truncated prematurely.';
-        turnCount += 2; // Induced retry over-run!
-      }
+
+      const turnCost = calculateCost(
+        model,
+        currentTurnInputTokens,
+        turnOutputTokens,
+        currentTurnCacheReadTokens,
+        currentTurnCacheCreateTokens,
+        'anthropic'
+      );
+
+      sessionCost += turnCost;
+      totalInputTokens += currentTurnInputTokens;
+      totalOutputTokens += turnOutputTokens;
+      totalCacheReadTokens += currentTurnCacheReadTokens;
+      totalCacheCreateTokens += currentTurnCacheCreateTokens;
+      accumulatedPrefixTokens += (turnPromptTokens + turnOutputTokens);
     }
 
     // Generate output text if not simulated
     if (!simulatedOutput) {
-      // Replay generation or synthesize high-fidelity canonical completion
       simulatedOutput = generateCanonicalOutput(task, promptSequence);
     }
 
@@ -301,7 +322,7 @@ export async function runEvalSuite({
     }
 
     const latencyMs = Date.now() - taskStart;
-    const costUsd = calculateCost(model, mockInputTokens, mockOutputTokens, mockCacheReadTokens, mockCacheCreateTokens, 'anthropic');
+    const costUsd = Number(sessionCost.toFixed(6));
 
     // Store in eval_runs
     const insertRes = await query(
@@ -319,13 +340,13 @@ export async function runEvalSuite({
         isSuccess,
         failureReason || null,
         turnCount,
-        mockInputTokens,
-        mockOutputTokens,
-        mockCacheReadTokens,
-        mockCacheCreateTokens,
+        totalInputTokens,
+        totalOutputTokens,
+        totalCacheReadTokens,
+        totalCacheCreateTokens,
         costUsd,
         latencyMs,
-        simulatedOutput,
+        simulatedOutput.slice(0, 1000),
         JSON.stringify(evalRes.details || {})
       ]
     );

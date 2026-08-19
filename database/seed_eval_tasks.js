@@ -5,11 +5,19 @@ export const SEED_TASKS = [
   {
     name: 'TypeScript LRU Cache with TTL Implementation',
     category: 'coding',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Implement a complete TypeScript LRU Cache class with max capacity and optional TTL per entry in milliseconds. Include get(key), set(key, value, ttlMs?), and size() methods with O(1) time complexity.'
+        content: 'Implement a complete TypeScript LRU Cache class with max capacity. Include get(key), set(key, value), and size() methods with O(1) time complexity.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the base LRUCache class using Map for O(1) access and eviction.'
+      },
+      {
+        role: 'user',
+        content: 'Now update set() to accept an optional ttlMs parameter in milliseconds, and update get() to invalidate expired entries.'
       }
     ],
     success_criteria: {
@@ -26,11 +34,19 @@ export const SEED_TASKS = [
   {
     name: 'React Custom Hook useDebouncedState',
     category: 'coding',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a React custom hook `useDebouncedState<T>(initialValue: T, delayMs: number): [T, T, (val: T) => void]` that returns [currentValue, debouncedValue, setValue]. Ensure proper useEffect timer cleanup.'
+        content: 'Write a React custom hook `useDebouncedState<T>(initialValue: T, delayMs: number): [T, T, (val: T) => void]` that returns [currentValue, debouncedValue, setValue].'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the hook implementation using useState and useEffect.'
+      },
+      {
+        role: 'user',
+        content: 'Make sure it properly cleans up the setTimeout timer when the component unmounts or currentValue changes.'
       }
     ],
     success_criteria: {
@@ -47,19 +63,27 @@ export const SEED_TASKS = [
   {
     name: 'Exponential Backoff Fetch Wrapper',
     category: 'coding',
-    expected_turns: 2,
+    expected_turns: 3,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a robust TypeScript function fetchWithRetry(url, options, maxRetries = 3, baseDelayMs = 1000) that retries on 5xx or network errors using exponential backoff with jitter.'
+        content: 'Write a robust TypeScript function fetchWithRetry(url, options, maxRetries = 3, baseDelayMs = 1000) that retries on fetch failures.'
       },
       {
         role: 'assistant',
-        content: 'Here is an initial implementation of fetchWithRetry.'
+        content: 'Here is the initial fetchWithRetry implementation.'
       },
       {
         role: 'user',
-        content: 'Make sure it does NOT retry on 4xx client errors (like 400 or 404), only 5xx or fetch failures.'
+        content: 'Make sure it does NOT retry on 4xx client errors (like 400 or 404), only on 5xx status codes or network exceptions.'
+      },
+      {
+        role: 'assistant',
+        content: 'Updated to check status >= 500 before retrying.'
+      },
+      {
+        role: 'user',
+        content: 'Add exponential backoff with randomized jitter (e.g. Math.pow(2, attempt) + Math.random()) to prevent thundering herd.'
       }
     ],
     success_criteria: {
@@ -76,7 +100,7 @@ export const SEED_TASKS = [
   {
     name: 'Fix Async Race Condition in React Data Fetching',
     category: 'debugging',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
@@ -88,6 +112,14 @@ function UserProfile({ userId }) {
   }, [userId]);
   return <div>{data?.name}</div>;
 }`
+      },
+      {
+        role: 'assistant',
+        content: 'To fix this, we need to track if the request is still active when the promise resolves.'
+      },
+      {
+        role: 'user',
+        content: 'Show the complete updated component using a cleanup function with an isCancelled boolean flag.'
       }
     ],
     success_criteria: {
@@ -103,18 +135,33 @@ function UserProfile({ userId }) {
   {
     name: 'Fix Node.js Event Loop Memory Leak in EventEmitter',
     category: 'debugging',
-    expected_turns: 1,
+    expected_turns: 3,
     prompt_sequence: [
       {
         role: 'user',
-        content: `Identify and fix the memory leak in this singleton listener setup:
+        content: 'How do I fix memory leak in Node.js event emitter when registering event listeners inside class instances?'
+      },
+      {
+        role: 'assistant',
+        content: 'Ensure listeners are removed when the object is destroyed.'
+      },
+      {
+        role: 'user',
+        content: `Still getting MaxListenersExceededWarning in Node.js:
 class MetricsCollector {
   constructor(eventBus) {
     this.bus = eventBus;
     this.bus.on('metric', (m) => this.record(m));
   }
-}
-Provide the fix with a teardown/dispose method.`
+}`
+      },
+      {
+        role: 'assistant',
+        content: 'Anonymous arrow functions cannot be unhooked because removeListener requires the exact function reference.'
+      },
+      {
+        role: 'user',
+        content: 'Provide the complete class fix with a stored handler reference and dispose()/destroy() teardown method.'
       }
     ],
     success_criteria: {
@@ -127,11 +174,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'PostgreSQL Upsert with Conditional Delta Increment',
     category: 'database',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a PostgreSQL SQL query to upsert into `org_token_usage (org_id, date_bucket, total_tokens, total_cost_usd)`. If the row exists for (org_id, date_bucket), increment total_tokens and total_cost_usd by EXCLUDED values and update updated_at = NOW().'
+        content: 'Write a PostgreSQL SQL query to upsert into `org_token_usage (org_id, date_bucket, total_tokens, total_cost_usd)` with ON CONFLICT (org_id, date_bucket).'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the standard DO UPDATE query.'
+      },
+      {
+        role: 'user',
+        content: 'Update it so it increments total_tokens and total_cost_usd by the EXCLUDED delta values and updates updated_at = NOW().'
       }
     ],
     success_criteria: {
@@ -148,11 +203,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Indexed Multi-Tenant Audit Query Optimization',
     category: 'database',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Given a 10M row table `audit_logs (id, org_id, created_at, action_type, metadata)`, write the optimal composite B-Tree index for queries filtering by `WHERE org_id = $1 AND action_type = $2 ORDER BY created_at DESC LIMIT 50`.'
+        content: 'Given a 10M row table `audit_logs (id, org_id, created_at, action_type, metadata)`, our queries are doing slow sequential scans.'
+      },
+      {
+        role: 'assistant',
+        content: 'We need a composite index matching your query WHERE and ORDER BY clauses.'
+      },
+      {
+        role: 'user',
+        content: 'Write the optimal CREATE INDEX statement for queries filtering by `WHERE org_id = $1 AND action_type = $2 ORDER BY created_at DESC LIMIT 50`.'
       }
     ],
     success_criteria: {
@@ -168,11 +231,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Stripe Webhook Signature Verification and Idempotency',
     category: 'api_integration',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write an Express route handler `POST /api/webhooks/stripe` that verifies the `stripe-signature` header using `stripe.webhooks.constructEvent(req.body, sig, endpointSecret)` with raw buffer parsing, and ensures idempotent processing of `invoice.payment_succeeded`.'
+        content: 'Write an Express route handler `POST /api/webhooks/stripe` that verifies the `stripe-signature` header using `stripe.webhooks.constructEvent(req.body, sig, endpointSecret)`.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the webhook route handler.'
+      },
+      {
+        role: 'user',
+        content: 'Make sure it uses `express.raw({ type: "application/json" })` for unparsed buffer access and handles `invoice.payment_succeeded`.'
       }
     ],
     success_criteria: {
@@ -187,11 +258,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Anthropic Server-Sent Events Parser Transform',
     category: 'api_integration',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a Node.js Stream Transform class that parses Anthropic raw SSE chunks (e.g. event: content_block_delta, data: {...}) into structured JSON objects and extracts text delta stream chunks.'
+        content: 'Write a Node.js Stream Transform class that parses Anthropic raw SSE chunks.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the base Transform stream skeleton.'
+      },
+      {
+        role: 'user',
+        content: 'Complete the `_transform` implementation so it detects `content_block_delta` events and pushes `{ text_delta }` payloads downstream.'
       }
     ],
     success_criteria: {
@@ -210,11 +289,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Token Cost and Cache Discount Calculator with Floating Point Precision',
     category: 'math',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a JavaScript function `calculateSessionCost(inputTokens, outputTokens, cacheReadTokens, rates)` where rates has `{ inputPer1M, outputPer1M, cacheReadPer1M }`. Return the exact dollar cost rounded to 6 decimal places without floating-point precision drift.'
+        content: 'Write a JavaScript function `calculateSessionCost(inputTokens, outputTokens, cacheReadTokens, rates)` where rates has `{ inputPer1M, outputPer1M, cacheReadPer1M }`.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the basic cost calculation.'
+      },
+      {
+        role: 'user',
+        content: 'Ensure cache read tokens are discounted from base input tokens, divide by 1,000,000, and return the exact dollar cost rounded with toFixed(6) without precision drift.'
       }
     ],
     success_criteria: {
@@ -229,11 +316,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Median and 95th Percentile Latency Aggregator',
     category: 'math',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a TypeScript function `calculateLatencyPercentiles(latenciesMs: number[]): { p50: number, p90: number, p95: number, p99: number }` handling empty arrays and interpolation.'
+        content: 'Write a TypeScript function `calculateLatencyPercentiles(latenciesMs: number[]): { p50: number, p90: number, p95: number, p99: number }`.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the percentiles calculation function.'
+      },
+      {
+        role: 'user',
+        content: 'Make sure it copies and sorts the array with sort((a, b) => a - b), handles empty arrays, and extracts p50, p90, p95, and p99 accurately.'
       }
     ],
     success_criteria: {
@@ -250,11 +345,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Architectural Analysis: SSE Proxy vs Polling for Real-Time LLM Tokens',
     category: 'reasoning',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Compare Server-Sent Events (SSE) streaming vs HTTP Polling for an AI Gateway reverse proxying LLM completions. Evaluate connection limits, header overhead, token time-to-first-byte (TTFB), and cloud serverless timeout boundaries.'
+        content: 'Compare Server-Sent Events (SSE) streaming vs HTTP Polling for an AI Gateway reverse proxying LLM completions.'
+      },
+      {
+        role: 'assistant',
+        content: 'SSE uses a persistent HTTP connection while polling makes repeated requests.'
+      },
+      {
+        role: 'user',
+        content: 'Evaluate connection limits, header overhead, token time-to-first-byte (TTFB), and cloud serverless timeout boundaries (e.g. Vercel 15s-60s vs long generations).'
       }
     ],
     success_criteria: {
@@ -265,11 +368,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Zero-Downtime Migration Strategy for Multi-Tenant Database Partitioning',
     category: 'reasoning',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Describe a 4-stage zero-downtime database migration plan for partitioning a 500GB PostgreSQL `prompt_logs` table by `org_id` and `created_at` range while live traffic writes 100 req/sec.'
+        content: 'Describe a zero-downtime database migration plan for partitioning a 500GB PostgreSQL `prompt_logs` table by `org_id` and `created_at` range while live traffic writes 100 req/sec.'
+      },
+      {
+        role: 'assistant',
+        content: 'A multi-step strategy with dual-writes is recommended.'
+      },
+      {
+        role: 'user',
+        content: 'Detail the exact 4 stages: 1) New partitioned table, 2) Dual-write trigger, 3) Background backfill with batching, 4) Cutover and drop old triggers.'
       }
     ],
     success_criteria: {
@@ -282,11 +393,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Environment Variable Validation with Zod Schema',
     category: 'general',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Write a Node.js env configuration module using Zod that validates `PORT`, `DATABASE_URL` (must be valid postgres url), `NODE_ENV` (development/production/test), and `SAASCHECK_API_KEY`. Export strongly typed `env`.'
+        content: 'Write a Node.js env configuration module using Zod that validates `PORT`, `DATABASE_URL`, `NODE_ENV`, and `SAASCHECK_API_KEY`.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the initial Zod schema.'
+      },
+      {
+        role: 'user',
+        content: 'Make sure `DATABASE_URL` uses `z.string().url()`, `NODE_ENV` uses `z.enum(["development", "production", "test"])`, and it validates against `process.env`.'
       }
     ],
     success_criteria: {
@@ -303,11 +422,19 @@ Provide the fix with a teardown/dispose method.`
   {
     name: 'Structured JSON Logger with Secret Redaction',
     category: 'general',
-    expected_turns: 1,
+    expected_turns: 2,
     prompt_sequence: [
       {
         role: 'user',
-        content: 'Create a lightweight JSON logger class with info(), warn(), and error() methods that automatically redacts API keys matching `sk-...`, `Bearer ...`, and password fields in metadata objects.'
+        content: 'Create a lightweight JSON logger class with info(), warn(), and error() methods.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the base logger implementation.'
+      },
+      {
+        role: 'user',
+        content: 'Add automatic secret redaction so API keys matching `sk-...` and Bearer tokens are replaced with "[REDACTED]" in the output JSON.stringify calls.'
       }
     ],
     success_criteria: {
@@ -321,7 +448,7 @@ Provide the fix with a teardown/dispose method.`
 ];
 
 export async function seedEvalTasks() {
-  console.log('=== SEEDING EVAL TASKS (UPSERT) ===');
+  console.log('=== SEEDING MULTI-TURN EVAL TASKS (UPSERT) ===');
   await query('DELETE FROM public.eval_tasks');
   let insertedCount = 0;
   for (const task of SEED_TASKS) {
@@ -338,7 +465,7 @@ export async function seedEvalTasks() {
     );
     insertedCount++;
   }
-  console.log(`✅ Seeding complete. Inserted ${insertedCount} tasks.`);
+  console.log(`✅ Multi-turn seeding complete. Inserted ${insertedCount} multi-turn tasks.`);
 }
 
 if (process.argv[1]?.endsWith('seed_eval_tasks.js')) {

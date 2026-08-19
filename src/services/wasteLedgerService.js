@@ -35,11 +35,12 @@ export async function processWasteLedgerBatch() {
  */
 export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
   try {
-    // 0. Resolve developer key and project name from prompt logs
+    // 0. Resolve developer key, project name, and initial session creation timestamp from prompt logs
     const metaRes = await query(
-      `SELECT developer_key_id, project_name 
+      `SELECT developer_key_id, project_name, MIN(created_at) as session_created_at 
        FROM public.prompt_logs 
        WHERE org_id = $1 AND session_id = $2 
+       GROUP BY developer_key_id, project_name
        LIMIT 1`,
       [orgId, sessionId]
     );
@@ -49,7 +50,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       return null;
     }
 
-    const { developer_key_id: developerKeyId, project_name: projectName } = metaRes.rows[0];
+    const { developer_key_id: developerKeyId, project_name: projectName, session_created_at: sessionCreatedAt } = metaRes.rows[0];
 
     // 1. SIGNAL 1: Loop Waste (Deterministic: sum real logged tokens/cost of every repeated turn in the loop)
     const loopRes = await query(
@@ -401,8 +402,9 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         structural_overhead_tokens, structural_overhead_usd,
         potential_optimization_tokens, potential_optimization_usd,
         session_termination_flagged,
-        thinking_mode_overhead_tokens, thinking_mode_overhead_usd, has_thinking_mode_warning
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+        thinking_mode_overhead_tokens, thinking_mode_overhead_usd, has_thinking_mode_warning,
+        session_created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
       ON CONFLICT (org_id, session_id) DO UPDATE SET
         developer_key_id = EXCLUDED.developer_key_id,
         project_name = EXCLUDED.project_name,
@@ -422,6 +424,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         thinking_mode_overhead_tokens = EXCLUDED.thinking_mode_overhead_tokens,
         thinking_mode_overhead_usd = EXCLUDED.thinking_mode_overhead_usd,
         has_thinking_mode_warning = EXCLUDED.has_thinking_mode_warning,
+        session_created_at = COALESCE(EXCLUDED.session_created_at, waste_ledger.session_created_at),
         last_computed_at = NOW()
       RETURNING *`,
       [
@@ -433,7 +436,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         structuralOverheadTokens, structuralOverheadUsd,
         potentialOptimizationTokens, potentialOptimizationUsd,
         sessionTerminationFlagged,
-        thinkingModeOverheadTokens, Number(thinkingModeOverheadUsd.toFixed(6)), hasThinkingModeWarning
+        thinkingModeOverheadTokens, Number(thinkingModeOverheadUsd.toFixed(6)), hasThinkingModeWarning,
+        sessionCreatedAt
       ]
     );
 
@@ -591,11 +595,11 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
   try {
     let timeframeClause = '';
     if (timeframe === 'today' || timeframe === '1d') {
-      timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '1 day'";
+      timeframeClause = " AND COALESCE(session_created_at, last_computed_at) >= NOW() - INTERVAL '1 day'";
     } else if (timeframe === 'week' || timeframe === '7d') {
-      timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '7 days'";
+      timeframeClause = " AND COALESCE(session_created_at, last_computed_at) >= NOW() - INTERVAL '7 days'";
     } else if (timeframe === 'month' || timeframe === '30d') {
-      timeframeClause = " AND last_computed_at >= NOW() - INTERVAL '30 days'";
+      timeframeClause = " AND COALESCE(session_created_at, last_computed_at) >= NOW() - INTERVAL '30 days'";
     }
 
     const res = await query(

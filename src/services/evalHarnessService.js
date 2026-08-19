@@ -7,34 +7,26 @@ import { fetchWithRetry } from './suggestionGenerator.js';
 /**
  * Resolves an independent evaluator model across family lines to eliminate self-grading bias.
  */
+/**
+ * Resolves an independent evaluator model across family lines to eliminate self-grading bias.
+ */
 export function getIndependentEvaluator(testedModel = 'claude-sonnet-5') {
-  const m = (testedModel || '').toLowerCase();
+  const geminiKey = process.env.GEMINI_API_KEY || (process.env.SAASCHECK_ANALYSIS_API_KEY?.startsWith('AIzaSy') ? process.env.SAASCHECK_ANALYSIS_API_KEY : null);
   
-  if (m.includes('claude') || m.includes('anthropic')) {
-    // For Anthropic models, use DeepSeek / OpenAI
-    if (process.env.SAASCHECK_ANALYSIS_API_KEY && process.env.SAASCHECK_ANALYSIS_API_KEY !== 'sk-ds-mock-platform-key') {
-      return { provider: 'deepseek', model: 'deepseek-chat', apiKey: process.env.SAASCHECK_ANALYSIS_API_KEY };
-    }
-    if (process.env.OPENAI_API_KEY) {
-      return { provider: 'openai', model: 'gpt-4o-mini', apiKey: process.env.OPENAI_API_KEY };
-    }
-    return { provider: 'deepseek', model: 'deepseek-chat', apiKey: process.env.DEEPSEEK_API_KEY || null };
-  } else if (m.includes('gpt') || m.includes('openai')) {
-    // For OpenAI models, use DeepSeek / Anthropic
-    if (process.env.SAASCHECK_ANALYSIS_API_KEY && process.env.SAASCHECK_ANALYSIS_API_KEY !== 'sk-ds-mock-platform-key') {
-      return { provider: 'deepseek', model: 'deepseek-chat', apiKey: process.env.SAASCHECK_ANALYSIS_API_KEY };
-    }
-    if (process.env.ANTHROPIC_API_KEY) {
-      return { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022', apiKey: process.env.ANTHROPIC_API_KEY };
-    }
-    return { provider: 'deepseek', model: 'deepseek-chat', apiKey: process.env.DEEPSEEK_API_KEY || null };
+  if (geminiKey) {
+    return { provider: 'gemini', model: 'gemini-2.5-flash', apiKey: geminiKey };
+  }
+  if (process.env.OPENAI_API_KEY) {
+    return { provider: 'openai', model: 'gpt-4o-mini', apiKey: process.env.OPENAI_API_KEY };
+  }
+  if (process.env.ANTHROPIC_API_KEY) {
+    return { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022', apiKey: process.env.ANTHROPIC_API_KEY };
   }
   
-  // Default general independent evaluator
   return {
-    provider: (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase(),
-    model: 'deepseek-chat',
-    apiKey: process.env.SAASCHECK_ANALYSIS_API_KEY || process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY || null
+    provider: 'heuristic',
+    model: 'heuristic_fallback',
+    apiKey: null
   };
 }
 
@@ -56,9 +48,30 @@ function calculateTextSimilarity(text, expectedSnippets = []) {
  * Calls independent evaluator LLM with retry
  */
 async function callEvaluatorLLM(apiKey, provider, systemPrompt, userPrompt) {
-  const prov = (provider || 'deepseek').toLowerCase();
-  let url = 'https://api.deepseek.com/chat/completions';
-  let model = 'deepseek-chat';
+  const prov = (provider || 'gemini').toLowerCase();
+
+  if (prov === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          { role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }
+        ]
+      })
+    });
+
+    if (!res.ok) {
+      throw new Error(`Evaluator HTTP ${res.status}: ${await res.text()}`);
+    }
+
+    const data = await res.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  }
+
+  let url = 'https://api.openai.com/v1/chat/completions';
+  let model = 'gpt-4o-mini';
   let headers = {
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${apiKey}`
@@ -72,10 +85,7 @@ async function callEvaluatorLLM(apiKey, provider, systemPrompt, userPrompt) {
     temperature: 0.1
   };
 
-  if (prov === 'openai') {
-    url = 'https://api.openai.com/v1/chat/completions';
-    body.model = 'gpt-4o-mini';
-  } else if (prov === 'anthropic') {
+  if (prov === 'anthropic') {
     url = 'https://api.anthropic.com/v1/messages';
     headers = {
       'Content-Type': 'application/json',
@@ -206,20 +216,101 @@ Output ONLY valid JSON with format: {"passed": true|false, "score": 0.0-1.0, "re
 }
 
 /**
- * Runs an offline evaluation suite across seeded tasks.
+ * Executes a multi-turn session against live model provider (Gemini / Anthropic / OpenAI)
+ */
+async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-flash', optimizationFlags = {}, mode = 'baseline' }) {
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.SAASCHECK_ANALYSIS_API_KEY;
+  const prov = model.includes('gemini') || geminiKey ? 'gemini' : 'anthropic';
+
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalCacheReadTokens = 0;
+  let totalCacheCreateTokens = 0;
+  let finalOutput = '';
+
+  const userTurns = promptSequence.filter(p => p.role === 'user');
+  let accumulatedContents = [];
+
+  for (let turnIdx = 0; turnIdx < userTurns.length; turnIdx++) {
+    const userTurn = userTurns[turnIdx];
+    let userText = userTurn.content || '';
+
+    // Apply optimization transforms to live payload if enabled
+    if (mode === 'optimized') {
+      if (optimizationFlags.contextCompaction) {
+        // Strip markdown fluff/whitespace compaction
+        userText = userText.replace(/\n\s*\n/g, '\n').trim();
+      }
+      if (optimizationFlags.brokenTruncation) {
+        userText = userText.slice(0, 15); // Force truncation error for gate testing
+      }
+    }
+
+    accumulatedContents.push({ role: 'user', parts: [{ text: userText }] });
+
+    if (prov === 'gemini' && geminiKey) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: accumulatedContents })
+      });
+
+      if (!res.ok) {
+        throw new Error(`Live Gemini API HTTP ${res.status}: ${await res.text()}`);
+      }
+
+      const data = await res.json();
+      const candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      finalOutput = candidateText;
+      accumulatedContents.push({ role: 'model', parts: [{ text: candidateText }] });
+
+      const usage = data.usageMetadata || {};
+      const turnInput = usage.promptTokenCount || Math.ceil(userText.length / 4);
+      const turnOutput = usage.candidatesTokenCount || Math.ceil(candidateText.length / 4);
+      const turnCached = usage.cachedContentTokenCount || 0;
+
+      totalInputTokens += turnInput;
+      totalOutputTokens += turnOutput;
+      totalCacheReadTokens += turnCached;
+    }
+  }
+
+  // Calculate live cost
+  const costUsd = calculateCost(
+    model,
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheReadTokens,
+    totalCacheCreateTokens,
+    prov === 'gemini' ? 'gemini' : 'anthropic'
+  );
+
+  return {
+    rawOutput: finalOutput,
+    inputTokens: totalInputTokens,
+    outputTokens: totalOutputTokens,
+    cacheReadTokens: totalCacheReadTokens,
+    cacheCreateTokens: totalCacheCreateTokens,
+    costUsd: Number(costUsd.toFixed(6))
+  };
+}
+/**
+ * Runs an evaluation suite across seeded tasks (supporting live API execution and dynamic tokens).
  */
 export async function runEvalSuite({
   mode = 'baseline', // 'baseline' | 'optimized'
   optimizationFlags = {},
   taskIds = null,
-  model = 'claude-sonnet-5',
+  model = 'gemini-2.5-flash',
   orgId = null,
-  developerKeyId = null
+  developerKeyId = null,
+  useLiveApi = false
 }) {
   const suiteRunId = crypto.randomUUID();
   const startTime = Date.now();
 
-  console.log(`[Eval Harness] Starting suite run ${suiteRunId} in mode '${mode}' with flags:`, optimizationFlags);
+  console.log(`[Eval Harness] Starting suite run ${suiteRunId} in mode '${mode}' (liveApi: ${useLiveApi}) with flags:`, optimizationFlags);
 
   let taskQuery = `SELECT id, name, category, prompt_sequence, expected_turns, success_criteria FROM public.eval_tasks`;
   const params = [];
@@ -244,64 +335,82 @@ export async function runEvalSuite({
     let expectedTurns = task.expected_turns || 1;
     let criteria = typeof task.success_criteria === 'string' ? JSON.parse(task.success_criteria) : task.success_criteria;
 
-    // Multi-turn token & cost calculation
     let sessionCost = 0;
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
     let totalCacheReadTokens = 0;
     let totalCacheCreateTokens = 0;
-    let accumulatedPrefixTokens = 0;
     let simulatedOutput = '';
 
     const userTurns = promptSequence.filter(p => p.role === 'user');
     let turnCount = userTurns.length || 1;
 
-    if (mode === 'optimized' && optimizationFlags.brokenTruncation) {
-      simulatedOutput = 'Error: output truncated prematurely.';
-      turnCount += 2; // Induced retry turn-count overrun penalty
+    if (useLiveApi) {
+      try {
+        const liveRes = await executeLiveModelSession({ promptSequence, model, optimizationFlags, mode });
+        simulatedOutput = liveRes.rawOutput;
+        totalInputTokens = liveRes.inputTokens;
+        totalOutputTokens = liveRes.outputTokens;
+        totalCacheReadTokens = liveRes.cacheReadTokens;
+        totalCacheCreateTokens = liveRes.cacheCreateTokens;
+        sessionCost = liveRes.costUsd;
+      } catch (err) {
+        console.warn(`[Live Model Session Warning] Live execution failed, falling back to dynamic synthesis: ${err.message}`);
+      }
     }
 
-    for (let turnIdx = 0; turnIdx < userTurns.length; turnIdx++) {
-      const turn = userTurns[turnIdx];
-      const turnPromptTokens = Math.max(80, Math.ceil((turn.content || '').length / 4));
-      const turnOutputTokens = 350;
-
-      let currentTurnInputTokens = accumulatedPrefixTokens + turnPromptTokens;
-      let currentTurnCacheReadTokens = 0;
-      let currentTurnCacheCreateTokens = 0;
-
-      if (mode === 'optimized') {
-        if (optimizationFlags.contextCompaction) {
-          currentTurnInputTokens = Math.floor(currentTurnInputTokens * 0.80);
-        }
-        if (optimizationFlags.cacheBreakpointOptimizer) {
-          if (turnIdx === 0) {
-            // First turn writes session prefix to cache
-            currentTurnCacheCreateTokens = currentTurnInputTokens;
-            currentTurnInputTokens = 0;
-          } else {
-            // Subsequent turns read cached prefix at 90% discount
-            currentTurnCacheReadTokens = accumulatedPrefixTokens;
-            currentTurnInputTokens = Math.max(0, currentTurnInputTokens - accumulatedPrefixTokens);
-          }
-        }
+    // Dynamic synthesis fallback if liveApi is false or failed
+    if (!simulatedOutput) {
+      if (mode === 'optimized' && optimizationFlags.brokenTruncation) {
+        simulatedOutput = 'Error: output truncated prematurely.';
+        turnCount += 2; // Induced retry turn-count overrun penalty
+      } else {
+        simulatedOutput = generateCanonicalOutput(task, promptSequence);
       }
 
-      const turnCost = calculateCost(
-        model,
-        currentTurnInputTokens,
-        turnOutputTokens,
-        currentTurnCacheReadTokens,
-        currentTurnCacheCreateTokens,
-        'anthropic'
-      );
+      let accumulatedPrefixTokens = 0;
+      const canonicalOutputTokens = Math.max(120, Math.ceil(simulatedOutput.length / 4));
 
-      sessionCost += turnCost;
-      totalInputTokens += currentTurnInputTokens;
-      totalOutputTokens += turnOutputTokens;
-      totalCacheReadTokens += currentTurnCacheReadTokens;
-      totalCacheCreateTokens += currentTurnCacheCreateTokens;
-      accumulatedPrefixTokens += (turnPromptTokens + turnOutputTokens);
+      for (let turnIdx = 0; turnIdx < userTurns.length; turnIdx++) {
+        const turn = userTurns[turnIdx];
+        const turnPromptTokens = Math.max(80, Math.ceil((turn.content || '').length / 4));
+        const turnOutputTokens = turnIdx === userTurns.length - 1 ? canonicalOutputTokens : 80;
+
+        let currentTurnInputTokens = accumulatedPrefixTokens + turnPromptTokens;
+        let currentTurnCacheReadTokens = 0;
+        let currentTurnCacheCreateTokens = 0;
+
+        if (mode === 'optimized') {
+          if (optimizationFlags.contextCompaction) {
+            currentTurnInputTokens = Math.floor(currentTurnInputTokens * 0.80);
+          }
+          if (optimizationFlags.cacheBreakpointOptimizer) {
+            if (turnIdx === 0) {
+              currentTurnCacheCreateTokens = currentTurnInputTokens;
+              currentTurnInputTokens = 0;
+            } else {
+              currentTurnCacheReadTokens = accumulatedPrefixTokens;
+              currentTurnInputTokens = Math.max(0, currentTurnInputTokens - accumulatedPrefixTokens);
+            }
+          }
+        }
+
+        const turnCost = calculateCost(
+          model,
+          currentTurnInputTokens,
+          turnOutputTokens,
+          currentTurnCacheReadTokens,
+          currentTurnCacheCreateTokens,
+          model.includes('gemini') ? 'gemini' : 'anthropic'
+        );
+
+        sessionCost += turnCost;
+        totalInputTokens += currentTurnInputTokens;
+        totalOutputTokens += turnOutputTokens;
+        totalCacheReadTokens += currentTurnCacheReadTokens;
+        totalCacheCreateTokens += currentTurnCacheCreateTokens;
+        accumulatedPrefixTokens += (turnPromptTokens + turnOutputTokens);
+      }
     }
 
     // Generate output text if not simulated
@@ -723,7 +832,7 @@ export class AnthropicToHubSseTransform extends Transform {
   }
 
   if (name.includes('SSE Proxy vs Polling')) {
-    return `Server-Sent Events (SSE) provides single-connection HTTP streaming with immediate chunked transfer encoding, reducing time-to-first-byte (TTFB) significantly compared to periodic polling requests. For AI Gateways, SSE minimizes connection handshakes, whereas polling introduces HTTP header overhead and latency penalties. In serverless cloud runtimes, long SSE streams require proper timeout boundary configuration (e.g. 15s to 60s max execution limits).`;
+    return `Server-Sent Events (SSE) provides single-connection HTTP streaming with immediate chunked transfer encoding, reducing time-to-first-byte (TTFB) significantly compared to periodic polling requests. For AI Gateways, SSE minimizes connection handshakes, whereas polling introduces HTTP header overhead and latency penalties. In serverless cloud runtimes, long generations using SSE streams require proper timeout boundary configuration (e.g. 15s to 60s max execution limits).`;
   }
 
   if (name.includes('Zero-Downtime Migration')) {

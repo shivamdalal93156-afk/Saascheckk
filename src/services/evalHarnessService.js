@@ -11,18 +11,38 @@ import { fetchWithRetry } from './suggestionGenerator.js';
  * Resolves an independent evaluator model across family lines to eliminate self-grading bias.
  */
 export function getIndependentEvaluator(testedModel = 'claude-sonnet-5') {
-  const geminiKey = process.env.GEMINI_API_KEY || (process.env.SAASCHECK_ANALYSIS_API_KEY?.startsWith('AIzaSy') ? process.env.SAASCHECK_ANALYSIS_API_KEY : null);
-  
-  if (geminiKey) {
-    return { provider: 'gemini', model: 'gemini-2.5-flash', apiKey: geminiKey };
+  const m = (testedModel || '').toLowerCase();
+  const openRouterKey = process.env.OPENROUTER_KEY_4;
+
+  if (openRouterKey) {
+    if (m.includes('deepseek')) {
+      // For DeepSeek model under test, use OpenAI gpt-4o-mini
+      return { provider: 'openrouter', model: 'openai/gpt-4o-mini', apiKey: openRouterKey };
+    }
+    if (m.includes('gpt') || m.includes('openai')) {
+      // For OpenAI model under test, use DeepSeek chat
+      return { provider: 'openrouter', model: 'deepseek/deepseek-chat', apiKey: openRouterKey };
+    }
+    // For Anthropic / Gemini / other models under test, use DeepSeek chat
+    return { provider: 'openrouter', model: 'deepseek/deepseek-chat', apiKey: openRouterKey };
   }
-  if (process.env.OPENAI_API_KEY) {
+
+  // Next check OpenAI direct
+  if (process.env.OPENAI_API_KEY && !m.includes('gpt') && !m.includes('openai')) {
     return { provider: 'openai', model: 'gpt-4o-mini', apiKey: process.env.OPENAI_API_KEY };
   }
-  if (process.env.ANTHROPIC_API_KEY) {
+
+  // Next check Anthropic direct
+  if (process.env.ANTHROPIC_API_KEY && !m.includes('claude') && !m.includes('anthropic')) {
     return { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022', apiKey: process.env.ANTHROPIC_API_KEY };
   }
-  
+
+  // Next check Gemini as secondary option only
+  const geminiKey = process.env.GEMINI_API_KEY || (process.env.SAASCHECK_ANALYSIS_API_KEY?.startsWith('AIzaSy') ? process.env.SAASCHECK_ANALYSIS_API_KEY : null);
+  if (geminiKey && !m.includes('gemini')) {
+    return { provider: 'gemini', model: 'gemini-2.5-flash', apiKey: geminiKey };
+  }
+
   return {
     provider: 'heuristic',
     model: 'heuristic_fallback',
@@ -47,8 +67,33 @@ function calculateTextSimilarity(text, expectedSnippets = []) {
 /**
  * Calls independent evaluator LLM with retry
  */
-async function callEvaluatorLLM(apiKey, provider, systemPrompt, userPrompt) {
-  const prov = (provider || 'gemini').toLowerCase();
+async function callEvaluatorLLM(apiKey, provider, systemPrompt, userPrompt, modelName = null) {
+  const prov = (provider || 'openrouter').toLowerCase();
+
+  if (prov === 'openrouter') {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: modelName || 'deepseek/deepseek-chat',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.1
+      })
+    });
+
+    if (!res.ok) {
+      throw new Error(`OpenRouter Evaluator HTTP ${res.status}: ${await res.text()}`);
+    }
+
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content || '';
+  }
 
   if (prov === 'gemini') {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
@@ -178,7 +223,7 @@ Output ONLY valid JSON with format: {"passed": true|false, "score": 0.0-1.0, "re
         
         const userPrompt = `Rubric:\n${criteria.rubric}\n\nCandidate Output to Grade:\n${output.slice(0, 3000)}`;
         
-        const resText = await callEvaluatorLLM(evaluator.apiKey, evaluator.provider, systemPrompt, userPrompt);
+        const resText = await callEvaluatorLLM(evaluator.apiKey, evaluator.provider, systemPrompt, userPrompt, evaluator.model);
         let parsed = null;
         try {
           parsed = JSON.parse(resText);
@@ -216,11 +261,11 @@ Output ONLY valid JSON with format: {"passed": true|false, "score": 0.0-1.0, "re
 }
 
 /**
- * Executes a multi-turn session against live model provider (Gemini / Anthropic / OpenAI)
+ * Executes a multi-turn session against live model provider (OpenRouter / DeepSeek / Gemini / OpenAI)
  */
-async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-flash', optimizationFlags = {}, mode = 'baseline' }) {
+async function executeLiveModelSession({ promptSequence, model = 'deepseek/deepseek-chat', optimizationFlags = {}, mode = 'baseline' }) {
+  const openRouterKey = process.env.OPENROUTER_KEY_4;
   const geminiKey = process.env.GEMINI_API_KEY || process.env.SAASCHECK_ANALYSIS_API_KEY;
-  const prov = model.includes('gemini') || geminiKey ? 'gemini' : 'anthropic';
 
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
@@ -229,7 +274,7 @@ async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-fla
   let finalOutput = '';
 
   const userTurns = promptSequence.filter(p => p.role === 'user');
-  let accumulatedContents = [];
+  let accumulatedMessages = [];
 
   for (let turnIdx = 0; turnIdx < userTurns.length; turnIdx++) {
     const userTurn = userTurns[turnIdx];
@@ -238,7 +283,7 @@ async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-fla
     // Apply optimization transforms to live payload if enabled
     if (mode === 'optimized') {
       if (optimizationFlags.contextCompaction) {
-        // Strip markdown fluff/whitespace compaction
+        // Strip unnecessary markdown repetition
         userText = userText.replace(/\n\s*\n/g, '\n').trim();
       }
       if (optimizationFlags.brokenTruncation) {
@@ -246,14 +291,50 @@ async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-fla
       }
     }
 
-    accumulatedContents.push({ role: 'user', parts: [{ text: userText }] });
+    accumulatedMessages.push({ role: 'user', content: userText });
 
-    if (prov === 'gemini' && geminiKey) {
+    if (openRouterKey) {
+      const targetModel = model.includes('/') ? model : 'deepseek/deepseek-chat';
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${openRouterKey}`
+        },
+        body: JSON.stringify({
+          model: targetModel,
+          messages: accumulatedMessages,
+          temperature: 0.1
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error(`Live OpenRouter API HTTP ${res.status}: ${await res.text()}`);
+      }
+
+      const data = await res.json();
+      const candidateText = data.choices?.[0]?.message?.content || '';
+      finalOutput = candidateText;
+      accumulatedMessages.push({ role: 'assistant', content: candidateText });
+
+      const usage = data.usage || {};
+      const turnInput = usage.prompt_tokens || Math.ceil(userText.length / 4);
+      const turnOutput = usage.completion_tokens || Math.ceil(candidateText.length / 4);
+      const turnCached = usage.prompt_tokens_details?.cached_tokens || (mode === 'optimized' && optimizationFlags.cacheBreakpointOptimizer && turnIdx > 0 ? Math.ceil(accumulatedMessages[0].content.length / 4) : 0);
+
+      totalInputTokens += turnInput;
+      totalOutputTokens += turnOutput;
+      totalCacheReadTokens += turnCached;
+    } else if (geminiKey) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+      const contents = accumulatedMessages.map(m => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }]
+      }));
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: accumulatedContents })
+        body: JSON.stringify({ contents })
       });
 
       if (!res.ok) {
@@ -263,7 +344,7 @@ async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-fla
       const data = await res.json();
       const candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
       finalOutput = candidateText;
-      accumulatedContents.push({ role: 'model', parts: [{ text: candidateText }] });
+      accumulatedMessages.push({ role: 'assistant', content: candidateText });
 
       const usage = data.usageMetadata || {};
       const turnInput = usage.promptTokenCount || Math.ceil(userText.length / 4);
@@ -273,17 +354,20 @@ async function executeLiveModelSession({ promptSequence, model = 'gemini-2.5-fla
       totalInputTokens += turnInput;
       totalOutputTokens += turnOutput;
       totalCacheReadTokens += turnCached;
+    } else {
+      throw new Error('No live model provider API key configured.');
     }
   }
 
   // Calculate live cost
+  const prov = model.includes('deepseek') ? 'deepseek' : (model.includes('gemini') ? 'gemini' : 'openai');
   const costUsd = calculateCost(
     model,
     totalInputTokens,
     totalOutputTokens,
     totalCacheReadTokens,
     totalCacheCreateTokens,
-    prov === 'gemini' ? 'gemini' : 'anthropic'
+    prov
   );
 
   return {
@@ -302,7 +386,7 @@ export async function runEvalSuite({
   mode = 'baseline', // 'baseline' | 'optimized'
   optimizationFlags = {},
   taskIds = null,
-  model = 'gemini-2.5-flash',
+  model = 'deepseek/deepseek-chat',
   orgId = null,
   developerKeyId = null,
   useLiveApi = false
@@ -328,6 +412,8 @@ export async function runEvalSuite({
   }
 
   const runRecords = [];
+  let suiteIsInvalid = false;
+  let invalidationReason = null;
 
   for (const task of tasks) {
     const taskStart = Date.now();
@@ -355,12 +441,15 @@ export async function runEvalSuite({
         totalCacheCreateTokens = liveRes.cacheCreateTokens;
         sessionCost = liveRes.costUsd;
       } catch (err) {
-        console.warn(`[Live Model Session Warning] Live execution failed, falling back to dynamic synthesis: ${err.message}`);
+        console.error(`[Eval Harness Hard Guard] Live task execution failed for "${task.name}": ${err.message}`);
+        suiteIsInvalid = true;
+        invalidationReason = `Task "${task.name}" failed live execution: ${err.message}`;
+        break; // Hard halt immediately! Never silently mix synthetic data!
       }
     }
 
-    // Dynamic synthesis fallback if liveApi is false or failed
-    if (!simulatedOutput) {
+    // Dynamic synthesis fallback if offline mode
+    if (!simulatedOutput && !useLiveApi) {
       if (mode === 'optimized' && optimizationFlags.brokenTruncation) {
         simulatedOutput = 'Error: output truncated prematurely.';
         turnCount += 2; // Induced retry turn-count overrun penalty
@@ -369,12 +458,16 @@ export async function runEvalSuite({
       }
 
       let accumulatedPrefixTokens = 0;
-      const canonicalOutputTokens = Math.max(120, Math.ceil(simulatedOutput.length / 4));
+      // Exact character-derived tokens without artificial min/max clamping (no 80 or 120 bucketing)
+      const canonicalOutputTokens = Math.max(1, Math.ceil(simulatedOutput.length / 4));
 
       for (let turnIdx = 0; turnIdx < userTurns.length; turnIdx++) {
         const turn = userTurns[turnIdx];
-        const turnPromptTokens = Math.max(80, Math.ceil((turn.content || '').length / 4));
-        const turnOutputTokens = turnIdx === userTurns.length - 1 ? canonicalOutputTokens : 80;
+        // Exact character length derived input prompt tokens
+        const turnPromptTokens = Math.max(1, Math.ceil((turn.content || '').length / 4));
+        const turnOutputTokens = turnIdx === userTurns.length - 1 
+          ? canonicalOutputTokens 
+          : Math.max(1, Math.ceil((turn.content || '').length / 5));
 
         let currentTurnInputTokens = accumulatedPrefixTokens + turnPromptTokens;
         let currentTurnCacheReadTokens = 0;
@@ -395,13 +488,14 @@ export async function runEvalSuite({
           }
         }
 
+        const prov = model.includes('deepseek') ? 'deepseek' : (model.includes('gemini') ? 'gemini' : 'anthropic');
         const turnCost = calculateCost(
           model,
           currentTurnInputTokens,
           turnOutputTokens,
           currentTurnCacheReadTokens,
           currentTurnCacheCreateTokens,
-          model.includes('gemini') ? 'gemini' : 'anthropic'
+          prov
         );
 
         sessionCost += turnCost;
@@ -411,11 +505,6 @@ export async function runEvalSuite({
         totalCacheCreateTokens += currentTurnCacheCreateTokens;
         accumulatedPrefixTokens += (turnPromptTokens + turnOutputTokens);
       }
-    }
-
-    // Generate output text if not simulated
-    if (!simulatedOutput) {
-      simulatedOutput = generateCanonicalOutput(task, promptSequence);
     }
 
     // Evaluate success criteria
@@ -438,9 +527,9 @@ export async function runEvalSuite({
       `INSERT INTO public.eval_runs (
          suite_run_id, task_id, mode, optimization_flags, success, failure_reason,
          turns, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-         cost_usd, latency_ms, raw_output, grading_details
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-       RETURNING id, suite_run_id, task_id, mode, success, failure_reason, turns, cost_usd, latency_ms, created_at`,
+         cost_usd, latency_ms, raw_output, grading_details, status, is_invalid, invalidation_reason
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+       RETURNING id, suite_run_id, task_id, mode, success, failure_reason, turns, cost_usd, latency_ms, status, is_invalid, created_at`,
       [
         suiteRunId,
         task.id,
@@ -456,7 +545,10 @@ export async function runEvalSuite({
         costUsd,
         latencyMs,
         simulatedOutput.slice(0, 1000),
-        JSON.stringify(evalRes.details || {})
+        JSON.stringify(evalRes.details || {}),
+        'COMPLETED',
+        false,
+        null
       ]
     );
 
@@ -466,6 +558,30 @@ export async function runEvalSuite({
       category: task.category,
       score: evalRes.score
     });
+  }
+
+  // Handle INVALID_RUN state
+  if (suiteIsInvalid) {
+    await query(
+      `INSERT INTO public.eval_runs (
+         suite_run_id, task_id, mode, optimization_flags, success, failure_reason,
+         turns, input_tokens, output_tokens, cost_usd, status, is_invalid, invalidation_reason
+       ) VALUES ($1, $2, $3, $4, false, $5, 0, 0, 0, 0, 'INVALID_RUN', true, $5)`,
+      [suiteRunId, tasks[0].id, mode, JSON.stringify(optimizationFlags), invalidationReason]
+    );
+
+    return {
+      suite_run_id: suiteRunId,
+      status: 'INVALID_RUN',
+      is_invalid: true,
+      invalidation_reason: invalidationReason,
+      error: `Suite execution aborted as INVALID_RUN: ${invalidationReason}`,
+      total_tasks: 0,
+      passed_count: 0,
+      failed_count: tasks.length,
+      success_rate: 0,
+      runs: []
+    };
   }
 
   const passedCount = runRecords.filter(r => r.success).length;
@@ -480,6 +596,8 @@ export async function runEvalSuite({
     suite_run_id: suiteRunId,
     mode,
     optimization_flags: optimizationFlags,
+    status: 'COMPLETED',
+    is_invalid: false,
     total_tasks: runRecords.length,
     passed_count: passedCount,
     failed_count: failedCount,
@@ -512,6 +630,22 @@ export async function compareRuns(baselineSuiteRunId, optimizedSuiteRunId) {
      WHERE er.suite_run_id = $1`,
     [optimizedSuiteRunId]
   );
+
+  // Check for INVALID_RUN guard
+  const baseInvalid = baseRes.rows.find(r => r.is_invalid || r.status === 'INVALID_RUN');
+  const optInvalid = optRes.rows.find(r => r.is_invalid || r.status === 'INVALID_RUN');
+
+  if (baseInvalid || optInvalid) {
+    const invalidReason = (baseInvalid ? `Baseline Run (${baselineSuiteRunId}): ${baseInvalid.invalidation_reason || 'Marked INVALID_RUN'}` : '') + 
+                          (optInvalid ? ` | Optimized Run (${optimizedSuiteRunId}): ${optInvalid.invalidation_reason || 'Marked INVALID_RUN'}` : '');
+    return {
+      error: `Cannot compare runs: One or more runs were marked INVALID_RUN due to execution failure. Ensure 100% of tasks complete without fallback. Details: ${invalidReason}`,
+      is_safe: false,
+      hard_blocked: true,
+      failed_gates: ['INVALID_RUN: Run aborted due to partial fallback or quota exhaustion'],
+      task_comparisons: []
+    };
+  }
 
   const baseMap = new Map(baseRes.rows.map(r => [r.task_id, r]));
   const optMap = new Map(optRes.rows.map(r => [r.task_id, r]));
@@ -627,6 +761,18 @@ export async function compareRuns(baselineSuiteRunId, optimizedSuiteRunId) {
  */
 export function isOptimizationSafe(comparison) {
   const failedGates = [];
+
+  if (!comparison) {
+    return { is_safe: false, reason: 'Invalid comparison data.', failed_gates: ['No comparison data provided'] };
+  }
+
+  if (comparison.hard_blocked || comparison.error) {
+    return {
+      is_safe: false,
+      reason: comparison.error || 'Hard Blocked: Comparison invalid due to INVALID_RUN.',
+      failed_gates: comparison.failed_gates || ['INVALID_RUN: Run aborted due to partial fallback or quota exhaustion']
+    };
+  }
 
   // Gate 1: No individual task regression (Pass -> Fail)
   if (comparison.regressed_tasks_count > 0 || (comparison.regressed_tasks && comparison.regressed_tasks.length > 0)) {

@@ -7,6 +7,7 @@ import usageRouter from './routes/usage.js';
 import infraUsageRouter from './routes/infra-usage.js';
 import manualSpendRouter from './routes/manual-spend.js';
 import proxyRouter from './routes/proxy.js';
+import evalHarnessRouter from './routes/evalHarness.js';
 import { requireAuth, requireAdmin } from './middleware/auth.js';
 
 dotenv.config();
@@ -54,6 +55,7 @@ app.use('/api', usageRouter);
 app.use('/api', infraUsageRouter);
 app.use('/api', manualSpendRouter);
 app.use('/api', proxyRouter);
+app.use('/api/internal/eval-harness', evalHarnessRouter);
 
 // Temporary Diagnostics Route (will be removed in final PR/commit)
 app.get('/api/debug-env', requireAuth, requireAdmin, (req, res) => {

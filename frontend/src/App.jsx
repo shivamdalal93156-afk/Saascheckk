@@ -9,6 +9,7 @@ import {
   PlusCircle,
   Trash2,
   ShieldAlert,
+  ShieldCheck,
   CheckCircle2,
   Loader2,
   ArrowRight,
@@ -38,6 +39,7 @@ import ApiUsageTab from './ApiUsageTab.jsx';
 import BudgetAlertsTab from './BudgetAlertsTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import TeamMembersTab from './TeamMembersTab.jsx';
+import EvalHarnessTab from './EvalHarnessTab.jsx';
 import { supabase } from './supabaseClient.js';
 import { prefetchData, invalidateClientCache } from './utils/cache.js';
 import './connect-service.css';
@@ -796,6 +798,7 @@ export default function App() {
   ];
 
   const generalItems = [
+    { id: 'eval_harness', label: 'Eval Harness', icon: ShieldCheck },
     { id: 'help', label: 'Help', icon: Info }
   ];
 
@@ -1390,6 +1393,10 @@ export default function App() {
                 </div>
               </div>
             </div>
+          )}
+
+          {activeTab === 'eval_harness' && (
+            <EvalHarnessTab token={token} />
           )}
 
           {activeTab === 'help' && (

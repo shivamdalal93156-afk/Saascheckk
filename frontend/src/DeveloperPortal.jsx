@@ -56,7 +56,7 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [currentStuckSuggestion, setCurrentStuckSuggestion] = useState(null);
   const [copiedStuckPrompt, setCopiedStuckPrompt] = useState(false);
 
-  // Model Routing States
+  //- Model Routing States
   const [routingEnabled, setRoutingEnabled] = useState(false);
   const [routingPreferences, setRoutingPreferences] = useState({});
   const [latestRoutingSuggestion, setLatestRoutingSuggestion] = useState(null);
@@ -776,16 +776,19 @@ export default function DeveloperPortal({ token, onLogout }) {
                   } else if (setupSnippetTab === 'linux') {
                     snippetText = `export ANTHROPIC_BASE_URL="${anthropicBaseUrl}"\nexport ANTHROPIC_API_KEY="${virtualKey}"`;
                   } else if (setupSnippetTab === 'opencode') {
-                    snippetText = JSON.stringify({
-                      provider: {
-                        anthropic: {
-                          options: {
-                            baseURL: anthropicBaseUrl,
-                            apiKey: virtualKey
-                          }
-                        }
-                      }
-                    }, null, 2);
+                    snippetText = `mkdir -p ~/.config/opencode && cat > ~/.config/opencode/config.json << 'EOF'
+{
+  "provider": {
+    "anthropic": {
+      "options": {
+        "baseURL": "${anthropicBaseUrl}",
+        "apiKey": "${virtualKey}"
+      }
+    }
+  }
+}
+EOF`;
+                    noteText = 'Creates ~/.config/opencode/config.json (On Windows: save the JSON at %USERPROFILE%\\.config\\opencode\\config.json).';
                   } else if (setupSnippetTab === 'claude code') {
                     snippetText = `export ANTHROPIC_BASE_URL="${anthropicBaseUrl}"\nexport ANTHROPIC_API_KEY="${virtualKey}"`;
                     noteText = 'Run `claude` after exporting — Claude Code reads these env vars automatically.';

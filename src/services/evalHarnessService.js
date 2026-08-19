@@ -386,7 +386,7 @@ export async function runEvalSuite({
   mode = 'baseline', // 'baseline' | 'optimized'
   optimizationFlags = {},
   taskIds = null,
-  model = 'deepseek/deepseek-chat',
+  model = 'claude-sonnet-5', // Target production model under benchmark
   orgId = null,
   developerKeyId = null,
   useLiveApi = false
@@ -394,7 +394,7 @@ export async function runEvalSuite({
   const suiteRunId = crypto.randomUUID();
   const startTime = Date.now();
 
-  console.log(`[Eval Harness] Starting suite run ${suiteRunId} in mode '${mode}' (liveApi: ${useLiveApi}) with flags:`, optimizationFlags);
+  console.log(`[Eval Harness] Starting suite run ${suiteRunId} in mode '${mode}' for tested model '${model}' (liveApi: ${useLiveApi}) with flags:`, optimizationFlags);
 
   let taskQuery = `SELECT id, name, category, prompt_sequence, expected_turns, success_criteria FROM public.eval_tasks`;
   const params = [];
@@ -488,7 +488,10 @@ export async function runEvalSuite({
           }
         }
 
-        const prov = model.includes('deepseek') ? 'deepseek' : (model.includes('gemini') ? 'gemini' : 'anthropic');
+        const prov = (model.includes('claude') || model.includes('anthropic') || model.includes('sonnet')) 
+          ? 'anthropic' 
+          : (model.includes('gemini') ? 'gemini' : (model.includes('gpt') ? 'openai' : 'deepseek'));
+
         const turnCost = calculateCost(
           model,
           currentTurnInputTokens,

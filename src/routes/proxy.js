@@ -38,6 +38,12 @@ import {
   HubToAnthropicSseTransform,
   HubToGeminiSseTransform
 } from '../services/schemaTranslationService.js';
+import {
+  computeBreakpoints,
+  applyBreakpoints,
+  isWorkspaceOptimizerEligible,
+  logCacheBreakpointTelemetry
+} from '../services/cacheBreakpointOptimizer.js';
 
 const router = express.Router();
 
@@ -3215,6 +3221,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     let upstreamUrl = `${cleanBase}/${cleanPath}${queryString}`;
 
+    let breakpointPlan = [];
     if (targetProvider === 'anthropic') {
       outgoingBody = req.body;
       headers = { ...req.headers };
@@ -3223,6 +3230,24 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       headers['x-api-key'] = realApiKey;
       headers['anthropic-version'] = req.headers['anthropic-version'] || '2023-06-01';
       delete headers['authorization'];
+
+      // Evaluate Cache Breakpoint Optimizer eligibility and apply breakpoints
+      try {
+        const isEligible = await isWorkspaceOptimizerEligible(orgId, developerKeyId);
+        if (isEligible) {
+          breakpointPlan = computeBreakpoints({
+            sessionId,
+            lastRequestAt: sessionUsage?.lastRequestAt || null,
+            turnCount: sessionUsage?.turnCount || 1,
+            expectedTurns: 3
+          }, outgoingBody);
+          if (breakpointPlan && breakpointPlan.length > 0) {
+            outgoingBody = applyBreakpoints(outgoingBody, breakpointPlan);
+          }
+        }
+      } catch (optErr) {
+        console.warn(`[Cache Optimizer Proxy Fail-Open] Session ${sessionId}: ${optErr.message}`);
+      }
     } else if (targetProvider === 'google' && !cleanBase.endsWith('/openai')) {
       outgoingBody = hubRequestToGemini(hubReq);
       const streamMethod = req.body.stream ? 'streamGenerateContent' : 'generateContent';
@@ -3532,6 +3557,20 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         wastedCheapCostUsd
       });
 
+      if (breakpointPlan && breakpointPlan.length > 0) {
+        logCacheBreakpointTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          model,
+          provider: 'anthropic',
+          breakpointPlan,
+          ttlSelected: breakpointPlan[0]?.ttl || '5m',
+          usage: aggregatedUsage || {},
+          timeGapSeconds: 0
+        });
+      }
+
     } else {
       // Non-streaming response translation
       const rawBody = await upstreamResponse.text();
@@ -3571,6 +3610,20 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         wastedCheapOutputTokens,
         wastedCheapCostUsd
       });
+
+      if (breakpointPlan && breakpointPlan.length > 0) {
+        logCacheBreakpointTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          model,
+          provider: 'anthropic',
+          breakpointPlan,
+          ttlSelected: breakpointPlan[0]?.ttl || '5m',
+          usage: responseData.usage || {},
+          timeGapSeconds: 0
+        });
+      }
 
       if (routingRes.shouldRoute) {
         logRoutingDecisionAsync({

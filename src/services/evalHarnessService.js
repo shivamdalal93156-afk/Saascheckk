@@ -3,6 +3,7 @@ import { query } from '../config/db.js';
 import { calculateCost } from '../routes/proxy.js';
 import { getModelRates } from './wasteLedgerService.js';
 import { fetchWithRetry } from './suggestionGenerator.js';
+import { computeBreakpoints, applyBreakpoints } from './cacheBreakpointOptimizer.js';
 
 /**
  * Resolves an independent evaluator model across family lines to eliminate self-grading bias.
@@ -478,12 +479,21 @@ export async function runEvalSuite({
             currentTurnInputTokens = Math.floor(currentTurnInputTokens * 0.80);
           }
           if (optimizationFlags.cacheBreakpointOptimizer) {
-            if (turnIdx === 0) {
-              currentTurnCacheCreateTokens = currentTurnInputTokens;
-              currentTurnInputTokens = 0;
-            } else {
-              currentTurnCacheReadTokens = accumulatedPrefixTokens;
-              currentTurnInputTokens = Math.max(0, currentTurnInputTokens - accumulatedPrefixTokens);
+            // Evaluate real breakpoint computation on current turn prompt sequence
+            const currentTurnMessages = userTurns.slice(0, turnIdx + 1).map(u => ({ role: 'user', content: u.content }));
+            const plan = computeBreakpoints({
+              turnCount: turnIdx + 1,
+              expectedTurns
+            }, { messages: currentTurnMessages });
+
+            if (plan && plan.length > 0) {
+              if (turnIdx === 0) {
+                currentTurnCacheCreateTokens = currentTurnInputTokens;
+                currentTurnInputTokens = 0;
+              } else {
+                currentTurnCacheReadTokens = accumulatedPrefixTokens;
+                currentTurnInputTokens = Math.max(0, currentTurnInputTokens - accumulatedPrefixTokens);
+              }
             }
           }
         }

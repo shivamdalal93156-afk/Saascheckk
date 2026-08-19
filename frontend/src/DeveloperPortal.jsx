@@ -35,6 +35,8 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [keyError, setKeyError] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [setupSnippetTab, setSetupSnippetTab] = useState('cmd');
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [rotating, setRotating] = useState(false);
 
   // Usage State
@@ -345,6 +347,12 @@ export default function DeveloperPortal({ token, onLogout }) {
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 2000);
     }
+  };
+
+  const copySnippetToClipboard = (text) => {
+    navigator.clipboard.writeText(text);
+    setCopiedSnippet(true);
+    setTimeout(() => setCopiedSnippet(false), 2000);
   };
 
   const handleEditProfileSubmit = async (e) => {
@@ -726,6 +734,147 @@ export default function DeveloperPortal({ token, onLogout }) {
                     </div>
                   )}
                 </div>
+
+                {/* Setup Instructions Card */}
+                {(() => {
+                  const virtualKey = activeKeyObject.api_key || 'sk-live-xxxxxxxx';
+                  const rawUrl = activeKeyObject.custom_domain || activeKeyObject.proxy_base_url || 'https://www.saascheck.software/api/proxy/anthropic-compatible';
+
+                  let hostBase = rawUrl;
+                  if (hostBase.startsWith('http://') && (hostBase.includes('saascheck.software') || hostBase.includes('vercel.app'))) {
+                    hostBase = hostBase.replace('http://', 'https://');
+                  }
+
+                  if (hostBase.includes('/api/proxy')) {
+                    hostBase = hostBase.split('/api/proxy')[0] + '/api/proxy';
+                  } else if (hostBase.includes('/api')) {
+                    hostBase = hostBase.split('/api')[0] + '/api/proxy';
+                  } else {
+                    hostBase = 'https://www.saascheck.software/api/proxy';
+                  }
+
+                  const anthropicBaseUrl = `${hostBase}/anthropic-compatible`;
+                  const openaiBaseUrl = `${hostBase}/openai-compatible/v1`;
+
+                  const tabs = [
+                    { id: 'cmd', label: 'cmd' },
+                    { id: 'powershell', label: 'powershell' },
+                    { id: 'linux', label: 'linux' },
+                    { id: 'opencode', label: 'opencode' },
+                    { id: 'cursor', label: 'cursor' },
+                    { id: 'claude code', label: 'claude code' }
+                  ];
+
+                  let snippetText = '';
+                  let noteText = null;
+                  let isCursor = false;
+
+                  if (setupSnippetTab === 'cmd') {
+                    snippetText = `set ANTHROPIC_BASE_URL=${anthropicBaseUrl}\nset ANTHROPIC_API_KEY=${virtualKey}`;
+                  } else if (setupSnippetTab === 'powershell') {
+                    snippetText = `$env:ANTHROPIC_BASE_URL = "${anthropicBaseUrl}"\n$env:ANTHROPIC_API_KEY = "${virtualKey}"`;
+                  } else if (setupSnippetTab === 'linux') {
+                    snippetText = `export ANTHROPIC_BASE_URL="${anthropicBaseUrl}"\nexport ANTHROPIC_API_KEY="${virtualKey}"`;
+                  } else if (setupSnippetTab === 'opencode') {
+                    snippetText = JSON.stringify({
+                      provider: {
+                        anthropic: {
+                          options: {
+                            baseURL: anthropicBaseUrl,
+                            apiKey: virtualKey
+                          }
+                        }
+                      }
+                    }, null, 2);
+                  } else if (setupSnippetTab === 'claude code') {
+                    snippetText = `export ANTHROPIC_BASE_URL="${anthropicBaseUrl}"\nexport ANTHROPIC_API_KEY="${virtualKey}"`;
+                    noteText = 'Run `claude` after exporting — Claude Code reads these env vars automatically.';
+                  } else if (setupSnippetTab === 'cursor') {
+                    isCursor = true;
+                    snippetText = `Base URL: ${openaiBaseUrl}\nAPI Key:  ${virtualKey}`;
+                  }
+
+                  return (
+                    <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
+                      <div>
+                        <h2 className="text-base font-bold text-foreground">Setup Instructions</h2>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Quickly configure your local environment, terminal, or IDE to route requests through SaaSCheck.
+                        </p>
+                      </div>
+
+                      {/* Tab Switcher */}
+                      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-secondary/50 border border-border/60 rounded-lg">
+                        {tabs.map((t) => (
+                          <button
+                            key={t.id}
+                            onClick={() => setSetupSnippetTab(t.id)}
+                            className={`px-3 py-1.5 text-xs rounded-md transition-all ${
+                              setupSnippetTab === t.id
+                                ? 'bg-background text-foreground font-bold shadow-sm border border-border/80'
+                                : 'text-muted-foreground hover:text-foreground font-medium'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Code Block / Instructions View */}
+                      {isCursor ? (
+                        <div className="space-y-3">
+                          <div className="bg-background border border-border rounded-lg p-4 text-xs space-y-2 text-foreground">
+                            <ol className="list-decimal list-inside space-y-1.5 font-medium text-muted-foreground">
+                              <li>
+                                Go to <span className="font-semibold text-foreground">Settings → Cursor Settings → Models</span>.
+                              </li>
+                              <li>
+                                Enable <span className="font-semibold text-foreground">"Override OpenAI Base URL"</span> (and ensure OpenAI API Key is toggled ON).
+                              </li>
+                              <li>
+                                Paste <span className="font-mono text-primary font-bold">{openaiBaseUrl}</span> as the <span className="font-semibold text-foreground">Base URL</span>.
+                              </li>
+                              <li>
+                                Paste <span className="font-mono text-emerald-400 font-bold">{virtualKey}</span> as the <span className="font-semibold text-foreground">API Key</span>.
+                              </li>
+                              <li>
+                                Click <span className="font-semibold text-foreground">Verify</span> to test the connection and show a checkmark.
+                              </li>
+                            </ol>
+                          </div>
+                          <div className="flex items-center justify-between bg-secondary/40 border border-border/50 rounded-lg px-3 py-2 text-xs">
+                            <span className="text-muted-foreground font-mono text-[11px] truncate max-w-[70%]">{openaiBaseUrl}</span>
+                            <button
+                              onClick={() => copySnippetToClipboard(openaiBaseUrl)}
+                              className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all flex-shrink-0"
+                            >
+                              {copiedSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                              <span>{copiedSnippet ? 'Copied URL' : 'Copy Base URL'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="relative bg-background border border-border rounded-lg p-4 font-mono text-xs text-emerald-400 font-bold overflow-x-auto whitespace-pre leading-relaxed">
+                            <button
+                              onClick={() => copySnippetToClipboard(snippetText)}
+                              className="absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all shadow-sm"
+                            >
+                              {copiedSnippet ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                              <span>{copiedSnippet ? 'Copied' : 'Copy'}</span>
+                            </button>
+                            <code>{snippetText}</code>
+                          </div>
+                          {noteText && (
+                            <p className="text-xs text-muted-foreground italic pl-1">
+                              {noteText}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             ) : null}
           </div>

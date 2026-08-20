@@ -30,4 +30,20 @@ pool.on('error', (err) => {
   console.error('[DB Pool Idle Connection Error]:', err.message);
 });
 
-export const query = (text, params) => pool.query(text, params);
+export const query = async (text, params) => {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await pool.query(text, params);
+    } catch (err) {
+      lastErr = err;
+      const isTransient = /connection terminated|timeout|ECONNRESET/i.test(err.message || '');
+      if (isTransient && attempt < 3) {
+        await new Promise(r => setTimeout(r, attempt * 500));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+};

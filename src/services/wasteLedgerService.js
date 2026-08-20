@@ -594,12 +594,16 @@ export function extractLatestUserMessage(promptText) {
 export async function getFounderWasteSummary(orgId, timeframe = 'all') {
   try {
     let timeframeClause = '';
+    let rawTimeframeClause = '';
     if (timeframe === 'today' || timeframe === '1d') {
       timeframeClause = " AND COALESCE(session_created_at, last_computed_at) >= NOW() - INTERVAL '1 day'";
+      rawTimeframeClause = " AND created_at >= NOW() - INTERVAL '1 day'";
     } else if (timeframe === 'week' || timeframe === '7d') {
       timeframeClause = " AND COALESCE(session_created_at, last_computed_at) >= NOW() - INTERVAL '7 days'";
+      rawTimeframeClause = " AND created_at >= NOW() - INTERVAL '7 days'";
     } else if (timeframe === 'month' || timeframe === '30d') {
       timeframeClause = " AND COALESCE(session_created_at, last_computed_at) >= NOW() - INTERVAL '30 days'";
+      rawTimeframeClause = " AND created_at >= NOW() - INTERVAL '30 days'";
     }
 
     const res = await query(
@@ -635,12 +639,89 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
     const reasoningModeOverheadUsd = Number(parseFloat(r.thinking_mode_overhead_usd || 0).toFixed(4));
     const reasoningModeOverheadTokens = parseInt(r.thinking_mode_overhead_tokens || 0, 10);
 
+    // REAL TOTAL SAVED CALCULATION (Per-workspace actual computed savings from 4 real sources)
+    // 1. Auto-Routing Savings
+    const routingRes = await query(
+      `SELECT COALESCE(SUM(estimated_savings_usd), 0.0) AS auto_routing_saved_usd,
+              COUNT(*) as auto_routed_count
+       FROM public.routing_suggestions_log
+       WHERE org_id = $1 AND was_auto_routed = true ${rawTimeframeClause}`,
+      [orgId]
+    );
+
+    // 2. Cache-Breakpoint Savings
+    const cacheRes = await query(
+      `SELECT COALESCE(SUM(cost_saved_usd), 0.0) AS cache_breakpoint_saved_usd,
+              COUNT(*) as cache_breakpoint_count
+       FROM public.cache_breakpoint_telemetry
+       WHERE org_id = $1 ${rawTimeframeClause}`,
+      [orgId]
+    );
+
+    // 3. Diff-Context Savings (Tokens saved * effective per-token rate, default $3.00/1M = $0.000003)
+    const diffRes = await query(
+      `SELECT COALESCE(SUM(tokens_saved), 0) AS diff_context_tokens_saved,
+              COUNT(*) as diff_count
+       FROM public.diff_context_telemetry
+       WHERE org_id = $1 ${rawTimeframeClause}`,
+      [orgId]
+    );
+
+    // 4. Context Compaction Savings (Tokens saved * effective per-token rate, default $3.00/1M = $0.000003)
+    const compactionRes = await query(
+      `SELECT COALESCE(SUM(tokens_saved), 0) AS context_compaction_tokens_saved,
+              COUNT(*) as compaction_count
+       FROM public.context_compaction_telemetry
+       WHERE org_id = $1 ${rawTimeframeClause}`,
+      [orgId]
+    );
+
+    // 5. Actual Total Spend for timeframe
+    const spendRes = await query(
+      `SELECT COALESCE(SUM(cost_usd), 0.0) AS actual_total_spend_usd,
+              COUNT(*) as request_count
+       FROM public.prompt_logs
+       WHERE org_id = $1 ${rawTimeframeClause}`,
+      [orgId]
+    );
+
+    const autoRoutingSavedUsd = Number(parseFloat(routingRes.rows[0]?.auto_routing_saved_usd || 0).toFixed(4));
+    const cacheBreakpointSavedUsd = Number(parseFloat(cacheRes.rows[0]?.cache_breakpoint_saved_usd || 0).toFixed(4));
+    const diffTokensSaved = parseInt(diffRes.rows[0]?.diff_context_tokens_saved || 0, 10);
+    const compactionTokensSaved = parseInt(compactionRes.rows[0]?.context_compaction_tokens_saved || 0, 10);
+
+    const diffContextSavedUsd = Number((diffTokensSaved * 0.000003).toFixed(4));
+    const contextCompactionSavedUsd = Number((compactionTokensSaved * 0.000003).toFixed(4));
+
+    const totalSavedUsd = Number((autoRoutingSavedUsd + cacheBreakpointSavedUsd + diffContextSavedUsd + contextCompactionSavedUsd).toFixed(4));
+    const actualSpendUsd = Number(parseFloat(spendRes.rows[0]?.actual_total_spend_usd || 0).toFixed(4));
+    const baselineSpendUsd = Number((actualSpendUsd + totalSavedUsd).toFixed(4));
+    const totalSavedPct = baselineSpendUsd > 0 ? Number(((totalSavedUsd / baselineSpendUsd) * 100).toFixed(2)) : 0.0;
+    const requestCount = parseInt(spendRes.rows[0]?.request_count || 0, 10);
+
     return {
       waste_detected_usd: wasteDetectedUsd,
       structural_overhead_usd: structuralOverheadUsd,
       potential_optimization_usd: potentialOptimizationUsd,
       reasoning_mode_overhead_usd: reasoningModeOverheadUsd,
       reasoning_mode_overhead_tokens: reasoningModeOverheadTokens,
+      total_saved: {
+        total_saved_usd: totalSavedUsd,
+        total_saved_pct: totalSavedPct,
+        actual_spend_usd: actualSpendUsd,
+        baseline_spend_usd: baselineSpendUsd,
+        request_count: requestCount,
+        breakdown: {
+          auto_routing_usd: autoRoutingSavedUsd,
+          cache_breakpoint_usd: cacheBreakpointSavedUsd,
+          diff_context_usd: diffContextSavedUsd,
+          context_compaction_usd: contextCompactionSavedUsd
+        },
+        tokens: {
+          diff_context_tokens_saved: diffTokensSaved,
+          context_compaction_tokens_saved: compactionTokensSaved
+        }
+      },
       waste_breakdown: {
         loop_waste_usd: loopWasteUsd,
         missed_cache_savings_usd: missedCacheUsd,

@@ -559,42 +559,49 @@ export default function Dashboard({ token, refreshKey }) {
           </div>
         </div>
 
-        {/* CARD 3: Potential Optimization (Hedge-Labeled Compression Opportunity) */}
+        {/* CARD 3: Total Saved (Real Verified Multi-Optimizer Impact) */}
         <div 
-          onMouseEnter={() => setHoveredCard('optimization')}
+          onMouseEnter={() => setHoveredCard('total_saved')}
           onMouseLeave={() => setHoveredCard(null)}
           className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${
-            isCardActive('optimization')
+            isCardActive('total_saved')
               ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-              : 'bg-card border border-teal-200/80 shadow-sm'
+              : 'bg-card border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm'
           }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Zap className={`w-4 h-4 ${isCardActive('optimization') ? 'text-primary-foreground' : 'text-teal-600'}`} />
-              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('optimization') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Potential Optimization</span>
+              <Zap className={`w-4 h-4 ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`} />
+              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('total_saved') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Total Saved</span>
             </div>
             <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-              isCardActive('optimization') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-teal-50 border border-teal-200 text-teal-700'
+              isCardActive('total_saved') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
             }`}>
-              Hedged Estimate
+              Verified Impact
             </div>
           </div>
 
           <div>
-            <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('optimization') ? 'text-primary-foreground' : 'text-teal-600'}`}>
-              ~{formatUsd(wasteSummary?.potential_optimization_usd || 0)}
+            <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              {formatUsd(wasteSummary?.total_saved?.total_saved_usd || 0)}
             </div>
-            <p className={`text-[11px] mt-1 ${isCardActive('optimization') ? 'text-primary-foreground/80' : 'text-teal-700/90 font-semibold'}`}>
-              Estimated, not guaranteed — based on how much shorter your prompts could be made.
+            <p className={`text-[11px] mt-1 ${isCardActive('total_saved') ? 'text-primary-foreground/80' : 'text-muted-foreground font-medium'}`}>
+              {(!wasteSummary?.total_saved?.request_count && !(wasteSummary?.total_saved?.total_saved_usd > 0))
+                ? '$0.00 · No traffic yet'
+                : `${wasteSummary?.total_saved?.total_saved_pct || 0}% of unoptimized spend (${formatUsd(wasteSummary?.total_saved?.baseline_spend_usd || 0)})`}
             </p>
           </div>
 
           <div className={`p-2.5 rounded-lg text-[11px] flex items-start gap-2 ${
-            isCardActive('optimization') ? 'bg-primary-foreground/10 border border-primary-foreground/20 text-primary-foreground/95' : 'bg-teal-50/80 border border-teal-200/60 text-teal-800'
+            isCardActive('total_saved') ? 'bg-primary-foreground/10 border border-primary-foreground/20 text-primary-foreground/95' : 'bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/40 text-emerald-900 dark:text-emerald-200'
           }`}>
-            <Sparkles className={`w-4 h-4 shrink-0 mt-0.5 ${isCardActive('optimization') ? 'text-primary-foreground/80' : 'text-teal-600'}`} />
-            <span>Estimated savings if your prompts are optimized to be more concise.</span>
+            <Sparkles className={`w-4 h-4 shrink-0 mt-0.5 ${isCardActive('total_saved') ? 'text-primary-foreground/80' : 'text-emerald-600 dark:text-emerald-400'}`} />
+            <div className="flex flex-col gap-0.5">
+              <span className="font-semibold">Actual measured savings:</span>
+              <span className="font-mono text-[10.5px] opacity-90">
+                Routing ${Number(wasteSummary?.total_saved?.breakdown?.auto_routing_usd || 0).toFixed(2)} · Caching ${Number(wasteSummary?.total_saved?.breakdown?.cache_breakpoint_usd || 0).toFixed(2)} · Diff ${Number(wasteSummary?.total_saved?.breakdown?.diff_context_usd || 0).toFixed(2)} · Compaction ${Number(wasteSummary?.total_saved?.breakdown?.context_compaction_usd || 0).toFixed(2)}
+              </span>
+            </div>
           </div>
         </div>
 

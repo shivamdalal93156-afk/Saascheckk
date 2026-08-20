@@ -2676,7 +2676,10 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       const isCompEligible = await isCompactionEligible(orgId, developerKeyId);
       if (isCompEligible) {
         const compResult = await compactSessionContext(sessionId, outgoingBody, {
-          turnNumber: sessionUsage?.turnCount || 1
+          turnNumber: sessionUsage?.turnCount || 1,
+          previousModel: sessionUsage?.lastModel || null,
+          currentModel: model,
+          isRoutingTransition: Boolean(sessionUsage?.lastModel && sessionUsage.lastModel !== model)
         });
         if (compResult && compResult.wasCompacted && compResult.transformedBody) {
           outgoingBody = compResult.transformedBody;
@@ -3052,7 +3055,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
           summaryTokens: compactionTelemetry.summaryTokens || 0,
           tokensSaved: compactionTelemetry.tokensSaved || 0,
           groundingPassed: compactionTelemetry.groundingPassed || false,
-          groundingDetails: compactionTelemetry.details || {}
+          groundingDetails: compactionTelemetry.details || {},
+          triggerType: compactionTelemetry.triggerType || 'token_threshold'
         });
       }
 
@@ -3155,7 +3159,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
           summaryTokens: compactionTelemetry.summaryTokens || 0,
           tokensSaved: compactionTelemetry.tokensSaved || 0,
           groundingPassed: compactionTelemetry.groundingPassed || false,
-          groundingDetails: compactionTelemetry.details || {}
+          groundingDetails: compactionTelemetry.details || {},
+          triggerType: compactionTelemetry.triggerType || 'token_threshold'
         });
       }
 
@@ -3370,7 +3375,10 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         const isCompEligible = await isCompactionEligible(orgId, developerKeyId);
         if (isCompEligible) {
           const compResult = await compactSessionContext(sessionId, outgoingBody, {
-            turnNumber: sessionUsage?.turnCount || 1
+            turnNumber: sessionUsage?.turnCount || 1,
+            previousModel: sessionUsage?.lastModel || null,
+            currentModel: model,
+            isRoutingTransition: Boolean(sessionUsage?.lastModel && sessionUsage.lastModel !== model)
           });
           if (compResult && compResult.wasCompacted && compResult.transformedBody) {
             outgoingBody = compResult.transformedBody;
@@ -3802,7 +3810,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           summaryTokens: compactionTelemetry.summaryTokens || 0,
           tokensSaved: compactionTelemetry.tokensSaved || 0,
           groundingPassed: compactionTelemetry.groundingPassed || false,
-          groundingDetails: compactionTelemetry.details || {}
+          groundingDetails: compactionTelemetry.details || {},
+          triggerType: compactionTelemetry.triggerType || 'token_threshold'
         });
       }
 

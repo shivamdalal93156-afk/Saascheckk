@@ -160,9 +160,36 @@ export function detectConversationalSupersession(candidateTurns, recentTurns) {
 }
 
 /**
- * Checks if candidate turns contain superseded content (e.g. repeated files, tool outputs, fixed errors, or resolved conversational topics).
+ * Detects whether a model routing transition occurred mid-session.
+ * Triggered when the model used for the incoming turn differs from the model used
+ * in the immediately preceding turn of the same session, AND the session has >=2 prior turns to bridge.
  */
-export function detectSupersededContent(candidateTurns, recentTurns) {
+export function detectRoutingTransition(candidateTurns, recentTurns, options = {}) {
+  const previousModel = options.previousModel || options.lastModel || null;
+  const currentModel = options.currentModel || options.model || options.targetModel || null;
+
+  const isTransition = options.isRoutingTransition !== undefined
+    ? Boolean(options.isRoutingTransition)
+    : Boolean(previousModel && currentModel && previousModel.toLowerCase() !== currentModel.toLowerCase());
+
+  // Minimum prior turns guard: must have at least 2 prior turns in the session to warrant a bridge
+  const totalPriorTurns = candidateTurns.length + recentTurns.length;
+  const hasEnoughHistory = candidateTurns.length >= 1 && totalPriorTurns >= 2;
+
+  const isRoutingTransition = isTransition && hasEnoughHistory;
+
+  return {
+    isRoutingTransition,
+    previousModel,
+    currentModel,
+    totalPriorTurns
+  };
+}
+
+/**
+ * Checks if candidate turns contain superseded content (e.g. repeated files, tool outputs, fixed errors, resolved conversational topics, or model routing transitions).
+ */
+export function detectSupersededContent(candidateTurns, recentTurns, options = {}) {
   const candidateFiles = new Map(); // path -> list of candidate turn indices
   const recentFiles = new Set(); // paths appearing in recent turns
   const toolOutputs = [];
@@ -208,17 +235,33 @@ export function detectSupersededContent(candidateTurns, recentTurns) {
   // Verifies explicit topic closure or validated topic shift with zero unresolved complaints
   const convSupersession = detectConversationalSupersession(candidateTurns, recentTurns);
 
+  // Routing-Transition Context Bridge Trigger:
+  // Verifies model switch mid-session with >=2 prior turns
+  const routingTransition = detectRoutingTransition(candidateTurns, recentTurns, options);
+
+  let triggerType = 'token_threshold';
+  if (routingTransition.isRoutingTransition) {
+    triggerType = 'routing_transition';
+  } else if (convSupersession.hasSupersededTopic) {
+    triggerType = 'conversational_supersession';
+  } else if (supersededFiles.length > 0) {
+    triggerType = 'file_supersession';
+  }
+
   const isSuperseded = supersededFiles.length > 0 || 
                        toolOutputs.length > 0 || 
                        errorTraces.length > 0 || 
-                       convSupersession.hasSupersededTopic;
+                       convSupersession.hasSupersededTopic ||
+                       routingTransition.isRoutingTransition;
 
   return {
     isSuperseded,
     supersededFiles,
     toolOutputs,
     errorTraces,
-    convSupersession
+    convSupersession,
+    routingTransition,
+    triggerType
   };
 }
 
@@ -697,11 +740,18 @@ export async function compactSessionContext(sessionId, requestBody, options = {}
     candidateTokens += estimateTokens(t.text);
   }
 
-  // Check token threshold and superseded content presence
-  const supersededCheck = detectSupersededContent(candidateTurns, recentTurns);
+  // Check token threshold, superseded content, and routing transitions
+  const supersededCheck = detectSupersededContent(candidateTurns, recentTurns, options);
   const crossesThreshold = candidateTokens >= tokenThreshold;
+  const isRoutingTransitionTrigger = supersededCheck.routingTransition?.isRoutingTransition === true;
 
-  if (!forceSummarize && (!crossesThreshold || !supersededCheck.isSuperseded)) {
+  // Compaction triggers if:
+  // A. crossesThreshold (accumulated > 15,000 tokens) AND supersededCheck.isSuperseded, OR
+  // B. isRoutingTransitionTrigger (model transition mid-session with >=2 prior turns to bridge), OR
+  // C. forceSummarize (for tests)
+  const shouldCompact = forceSummarize || (crossesThreshold && supersededCheck.isSuperseded) || isRoutingTransitionTrigger;
+
+  if (!shouldCompact) {
     return {
       transformedBody: requestBody,
       telemetry: {
@@ -710,9 +760,10 @@ export async function compactSessionContext(sessionId, requestBody, options = {}
         candidateTokens,
         tokenThreshold,
         isSuperseded: supersededCheck.isSuperseded,
-        reason: !crossesThreshold 
-          ? `Candidate tokens (${candidateTokens}) below threshold (${tokenThreshold})`
-          : 'No superseded file states or tool executions detected'
+        isRoutingTransition: isRoutingTransitionTrigger,
+        reason: !crossesThreshold && !isRoutingTransitionTrigger
+          ? `Candidate tokens (${candidateTokens}) below threshold (${tokenThreshold}) and no routing transition detected`
+          : 'No superseded file states, tool outputs, or topic shifts detected'
       },
       tokensSaved: 0,
       wasCompacted: false
@@ -807,6 +858,7 @@ export async function compactSessionContext(sessionId, requestBody, options = {}
 
   const telemetry = {
     sessionId,
+    triggerType: supersededCheck.triggerType,
     turnsCompacted: candidateTurns.length,
     startTurn: startTurnIndex,
     endTurn: endTurnIndex,
@@ -816,7 +868,11 @@ export async function compactSessionContext(sessionId, requestBody, options = {}
     groundingPassed: true,
     wasCompacted: true,
     summaryObj: rawSummary,
-    details: groundingRes.details
+    details: {
+      ...groundingRes.details,
+      triggerType: supersededCheck.triggerType,
+      routingTransition: supersededCheck.routingTransition
+    }
   };
 
   return {
@@ -921,15 +977,17 @@ export async function logContextCompactionTelemetry({
   summaryTokens = 0,
   tokensSaved = 0,
   groundingPassed = false,
-  groundingDetails = {}
+  groundingDetails = {},
+  triggerType = 'token_threshold'
 }) {
   try {
+    const finalTriggerType = triggerType || groundingDetails?.triggerType || 'token_threshold';
     await query(
       `INSERT INTO public.context_compaction_telemetry (
         org_id, developer_key_id, session_id,
         turns_compacted, original_tokens, summary_tokens, tokens_saved,
-        grounding_passed, grounding_details
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        grounding_passed, grounding_details, trigger_type
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         orgId,
         developerKeyId,
@@ -939,7 +997,8 @@ export async function logContextCompactionTelemetry({
         summaryTokens,
         tokensSaved,
         groundingPassed,
-        JSON.stringify(groundingDetails || {})
+        JSON.stringify(groundingDetails || {}),
+        finalTriggerType
       ]
     );
   } catch (err) {

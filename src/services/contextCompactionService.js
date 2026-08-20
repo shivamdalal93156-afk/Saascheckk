@@ -65,7 +65,102 @@ export function extractFilePathsFromText(text) {
 }
 
 /**
- * Checks if candidate turns contain superseded content (e.g. repeated files, tool outputs, fixed errors).
+ * Helper to extract substantive subject keywords (excluding common English stopwords).
+ */
+export function extractSubjectKeywords(text) {
+  if (!text) return new Set();
+  const stopWords = new Set([
+    'what', 'how', 'when', 'where', 'which', 'who', 'whom', 'this', 'that', 'these', 'those',
+    'am', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did',
+    'the', 'a', 'an', 'and', 'or', 'but', 'if', 'because', 'as', 'until', 'while', 'of', 'at', 'by',
+    'for', 'with', 'about', 'against', 'between', 'into', 'through', 'during', 'before', 'after',
+    'above', 'below', 'to', 'from', 'up', 'down', 'in', 'out', 'on', 'off', 'over', 'under', 'again',
+    'further', 'then', 'once', 'here', 'there', 'all', 'any', 'both', 'each', 'few', 'more', 'most',
+    'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so', 'than', 'too', 'very',
+    'can', 'will', 'just', 'should', 'now', 'please', 'tell', 'help', 'give', 'show', 'need', 'want'
+  ]);
+
+  const words = text.toLowerCase().match(/\b[a-z]{3,}\b/g) || [];
+  const subjects = new Set();
+  for (const w of words) {
+    if (!stopWords.has(w)) {
+      subjects.add(w);
+    }
+  }
+  return subjects;
+}
+
+/**
+ * Deterministic Conversational Topic Supersession Detector.
+ * Verifies that a conversation has genuinely resolved, closed, or moved past earlier candidate turns
+ * via explicit closure acknowledgments or validated substantive topic shifts.
+ * 
+ * Strict Negative Guard: If the conversation is an active, unresolved thread (e.g. user complaining,
+ * requesting iterative fixes, or asking for re-explanation on the same topic), returns hasSupersededTopic = false.
+ */
+export function detectConversationalSupersession(candidateTurns, recentTurns) {
+  if (!Array.isArray(candidateTurns) || candidateTurns.length < 2 || !Array.isArray(recentTurns) || recentTurns.length < 2) {
+    return { hasSupersededTopic: false, reason: 'Insufficient turn depth for supersession evaluation' };
+  }
+
+  // 1. Explicit User Acknowledgment & Topic Closure
+  const resolutionRegex = /\b(thanks|thank you|got it|makes sense|understood|that works|that solved it|resolved|all set|perfect|clear now|great,\s*(?:next|can you|what about|confirm)|moving on to|noted|sounds good)\b/i;
+  
+  // 2. Active Unresolved Conflict / Refinement Markers (Strict Negative Signal)
+  const unresolvedRefinementRegex = /\b(still (?:confused|broken|failing|unclear|off)|didn't answer|wait,? what about|clarify that|try again|not quite|no,? (?:actually|instead)|what do you mean|re-explain|explain again|why is (?:it|the line|this) still)\b/i;
+
+  let hasExplicitResolution = false;
+  let hasUnresolvedConflict = false;
+
+  const allTurns = [...candidateTurns, ...recentTurns];
+  for (const turn of allTurns) {
+    if (turn.role === 'user') {
+      const text = turn.text || turn.content || '';
+      if (resolutionRegex.test(text)) {
+        hasExplicitResolution = true;
+      }
+      if (unresolvedRefinementRegex.test(text)) {
+        hasUnresolvedConflict = true;
+      }
+    }
+  }
+
+  // 3. Substantive Topic Shift Detection
+  const candidateUserTexts = candidateTurns.filter(t => t.role === 'user').map(t => t.text || t.content || '').join(' ');
+  const recentUserTexts = recentTurns.filter(t => t.role === 'user').map(t => t.text || t.content || '').join(' ');
+
+  const candidateKeywords = extractSubjectKeywords(candidateUserTexts);
+  const recentKeywords = extractSubjectKeywords(recentUserTexts);
+
+  let sharedKeywordCount = 0;
+  for (const kw of candidateKeywords) {
+    if (recentKeywords.has(kw)) {
+      sharedKeywordCount++;
+    }
+  }
+
+  const keywordOverlapRatio = candidateKeywords.size > 0 
+    ? (sharedKeywordCount / candidateKeywords.size) 
+    : 1.0;
+
+  // A genuine topic shift requires:
+  // - At least 3 candidate keywords
+  // - Low keyword overlap (< 40%) with recent window
+  // - ZERO active unresolved complaints
+  const isTopicShifted = candidateKeywords.size >= 3 && keywordOverlapRatio < 0.40 && !hasUnresolvedConflict;
+  const hasSupersededTopic = (hasExplicitResolution || isTopicShifted) && !hasUnresolvedConflict;
+
+  return {
+    hasSupersededTopic,
+    hasExplicitResolution,
+    isTopicShifted,
+    hasUnresolvedConflict,
+    keywordOverlapRatio
+  };
+}
+
+/**
+ * Checks if candidate turns contain superseded content (e.g. repeated files, tool outputs, fixed errors, or resolved conversational topics).
  */
 export function detectSupersededContent(candidateTurns, recentTurns) {
   const candidateFiles = new Map(); // path -> list of candidate turn indices
@@ -109,22 +204,21 @@ export function detectSupersededContent(candidateTurns, recentTurns) {
     }
   }
 
-  // Pure conversational topic progression:
-  // In multi-turn chat sessions without files, prior exchanges older than the recent window
-  // represent completed Q&A cycles whose intermediate conversational state has been superseded.
-  const hasConversationalTopicProgression = candidateTurns.length >= 2 && recentTurns.length >= 2;
+  // Concrete conversational topic supersession:
+  // Verifies explicit topic closure or validated topic shift with zero unresolved complaints
+  const convSupersession = detectConversationalSupersession(candidateTurns, recentTurns);
 
   const isSuperseded = supersededFiles.length > 0 || 
                        toolOutputs.length > 0 || 
                        errorTraces.length > 0 || 
-                       hasConversationalTopicProgression;
+                       convSupersession.hasSupersededTopic;
 
   return {
     isSuperseded,
     supersededFiles,
     toolOutputs,
     errorTraces,
-    hasConversationalTopicProgression
+    convSupersession
   };
 }
 
@@ -292,6 +386,9 @@ CRITICAL INSTRUCTIONS:
 
 JSON SCHEMA:
 {
+  "superseded_turns": [
+    { "turn_index": 2, "is_superseded": true, "reason": "Explanation of why this turn's topic was resolved or superseded" }
+  ],
   "decisions_made": [
     { "text": "Summary of decision", "source_turn_index": 2, "source_snippet": "exact quote from turn 2" }
   ],
@@ -471,7 +568,14 @@ export function generateDeterministicTurnSummary(compactedTurns) {
     });
   }
 
+  const supersededTurns = compactedTurns.map(t => ({
+    turn_index: t.turnIndex,
+    is_superseded: true,
+    reason: `Turn ${t.turnIndex} context resolved at compaction boundary`
+  }));
+
   return {
+    superseded_turns: supersededTurns,
     decisions_made: decisions,
     current_file_states: fileStates,
     resolved_issues: issues,

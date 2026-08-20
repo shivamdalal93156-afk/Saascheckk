@@ -797,8 +797,10 @@ export default function App() {
     { id: 'team', label: 'Team / Members', icon: UserCheck }
   ];
 
+  const isPlatformSuperAdmin = (currentUser?.email || '').toLowerCase() === 'shivamdalal93156@gmail.com';
+
   const generalItems = [
-    { id: 'eval_harness', label: 'Eval Harness', icon: ShieldCheck },
+    ...(isPlatformSuperAdmin ? [{ id: 'eval_harness', label: 'Eval Harness', icon: ShieldCheck }] : []),
     { id: 'help', label: 'Help', icon: Info }
   ];
 
@@ -1395,7 +1397,7 @@ export default function App() {
             </div>
           )}
 
-          {activeTab === 'eval_harness' && (
+          {activeTab === 'eval_harness' && isPlatformSuperAdmin && (
             <EvalHarnessTab token={token} />
           )}
 

@@ -1,9 +1,12 @@
 import jwt from 'jsonwebtoken';
+import { query } from '../config/db.js';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is missing.');
 }
+
+const PLATFORM_SUPERADMIN_EMAIL = (process.env.PLATFORM_SUPERADMIN_EMAIL || 'shivamdalal93156@gmail.com').toLowerCase();
 
 export function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
@@ -38,4 +41,28 @@ export function requireAdmin(req, res, next) {
     return res.status(403).json({ error: 'Forbidden: Admin access required.' });
   }
   next();
+}
+
+export async function requirePlatformAdmin(req, res, next) {
+  if (!req.user || !req.user.userId) {
+    return res.status(403).json({ error: 'Forbidden: Platform Superadmin access required.' });
+  }
+
+  try {
+    const userRes = await query(
+      `SELECT email FROM auth.users WHERE id = $1`,
+      [req.user.userId]
+    );
+
+    const email = userRes.rows[0]?.email?.toLowerCase();
+    if (email !== PLATFORM_SUPERADMIN_EMAIL) {
+      return res.status(403).json({ error: 'Forbidden: Platform Superadmin access required.' });
+    }
+
+    req.user.email = email;
+    next();
+  } catch (err) {
+    console.error('[Platform Admin Auth Check Error]:', err);
+    return res.status(403).json({ error: 'Forbidden: Platform Superadmin access required.' });
+  }
 }

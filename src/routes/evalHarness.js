@@ -1,12 +1,12 @@
 import express from 'express';
 import { query } from '../config/db.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAuth, requirePlatformAdmin } from '../middleware/auth.js';
 import { runEvalSuite, compareRuns, isOptimizationSafe } from '../services/evalHarnessService.js';
 
 const router = express.Router();
 
-// All internal eval harness routes are strictly auth-gated to admin/founder
-router.use(requireAuth, requireAdmin);
+// All internal eval harness routes are strictly auth-gated to platform superadmin (shivamdalal93156@gmail.com)
+router.use(requireAuth, requirePlatformAdmin);
 
 /**
  * GET /api/internal/eval-harness/tasks

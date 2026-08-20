@@ -540,10 +540,27 @@ export function getModelRates(model, provider) {
     outputRate = 60 / 1000000;
     cacheReadRate = 7.50 / 1000000;   // OpenAI o1 50% cache read ($7.50/MTok)
     cacheCreateRate = inputRate;
+  } else if (m.includes('deepseek-v4-pro')) {
+    inputRate = 0.435 / 1000000;
+    outputRate = 0.87 / 1000000;
+    cacheReadRate = 0.0435 / 1000000;
+    cacheCreateRate = inputRate;
   } else if (m.includes('deepseek')) {
     inputRate = 0.14 / 1000000;
     outputRate = 0.28 / 1000000;
     cacheReadRate = 0.014 / 1000000;  // DeepSeek cache hit discount
+    cacheCreateRate = inputRate;
+  } else if (m.includes('kimi-k2.7') || m.includes('kimi-k2.7-code')) {
+    // Official Moonshot Pricing: Kimi k2.7-code ($1.00/1M input, $3.00/1M output)
+    inputRate = 1.00 / 1000000;
+    outputRate = 3.00 / 1000000;
+    cacheReadRate = 0.10 / 1000000;
+    cacheCreateRate = inputRate;
+  } else if (m.includes('kimi-k2.6')) {
+    // Official Moonshot Pricing: Kimi k2.6 ($0.60/1M input, $1.80/1M output)
+    inputRate = 0.60 / 1000000;
+    outputRate = 1.80 / 1000000;
+    cacheReadRate = 0.06 / 1000000;
     cacheCreateRate = inputRate;
   } else if (prov === 'modal' || m.includes('modal') || (m.includes('kimi') && (m.includes('modal') || m.includes('moonshotai/')))) {
     inputRate = 5.0 / 1000000;         // Modal Kimi-K3 endpoint base input $5.00 per MTok

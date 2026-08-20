@@ -49,6 +49,11 @@ import {
   isDiffOptimizerEligible,
   logDiffContextTelemetry
 } from '../services/diffContextService.js';
+import {
+  compactSessionContext,
+  isCompactionEligible,
+  logContextCompactionTelemetry
+} from '../services/contextCompactionService.js';
 
 const router = express.Router();
 
@@ -2053,7 +2058,8 @@ export async function logRequestAsync({
   attachedFilesMeta = null,
   wastedCheapInputTokens = 0,
   wastedCheapOutputTokens = 0,
-  wastedCheapCostUsd = 0.0
+  wastedCheapCostUsd = 0.0,
+  contextCompacted = false
 }) {
   try {
     const rawInputTokens = usage 
@@ -2113,8 +2119,8 @@ export async function logRequestAsync({
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
         prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
-        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
       [
         orgId,
         developerKeyId,
@@ -2131,7 +2137,8 @@ export async function logRequestAsync({
         Number(cacheReadTokens),
         Number(cacheCreationTokens),
         attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
-        developerTurnNumber
+        developerTurnNumber,
+        Boolean(contextCompacted)
       ]
     );
 
@@ -2644,6 +2651,43 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     res.set('x-saascheck-reasoning-status', reasoningStatus);
     const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
 
+    let wasContextCompacted = false;
+    let compactionTelemetry = null;
+    let diffEvents = [];
+
+    // Evaluate Diff-Based Context Reconstruction eligibility and apply diffs
+    try {
+      const isDiffEligible = await isDiffOptimizerEligible(orgId, developerKeyId);
+      if (isDiffEligible) {
+        const diffResult = reconstructDiffContext(sessionId, outgoingBody, {
+          turnNumber: sessionUsage?.turnCount || 1
+        });
+        if (diffResult && diffResult.transformedBody) {
+          outgoingBody = diffResult.transformedBody;
+          diffEvents = diffResult.telemetryEvents;
+        }
+      }
+    } catch (diffErr) {
+      console.warn(`[Diff Context Proxy Fail-Open] Session ${sessionId}: ${diffErr.message}`);
+    }
+
+    // Evaluate Context Compaction eligibility and apply model-graded compaction
+    try {
+      const isCompEligible = await isCompactionEligible(orgId, developerKeyId);
+      if (isCompEligible) {
+        const compResult = await compactSessionContext(sessionId, outgoingBody, {
+          turnNumber: sessionUsage?.turnCount || 1
+        });
+        if (compResult && compResult.wasCompacted && compResult.transformedBody) {
+          outgoingBody = compResult.transformedBody;
+          wasContextCompacted = true;
+          compactionTelemetry = compResult.telemetry;
+        }
+      }
+    } catch (compErr) {
+      console.warn(`[Context Compaction Proxy Fail-Open] Session ${sessionId}: ${compErr.message}`);
+    }
+
     if (targetProvider === 'anthropic' && !cleanBase.includes('anthropic.com')) {
       outgoingBody = hubRequestToAnthropic(req.body);
       headers['x-api-key'] = realApiKey;
@@ -2985,8 +3029,32 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         attachedFilesMeta,
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
-        wastedCheapCostUsd
+        wastedCheapCostUsd,
+        contextCompacted: wasContextCompacted
       });
+
+      if (diffEvents && diffEvents.length > 0) {
+        logDiffContextTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          telemetryEvents: diffEvents
+        });
+      }
+
+      if (compactionTelemetry && compactionTelemetry.wasCompacted) {
+        logContextCompactionTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          turnsCompacted: compactionTelemetry.turnsCompacted || 0,
+          originalTokens: compactionTelemetry.originalTokens || 0,
+          summaryTokens: compactionTelemetry.summaryTokens || 0,
+          tokensSaved: compactionTelemetry.tokensSaved || 0,
+          groundingPassed: compactionTelemetry.groundingPassed || false,
+          groundingDetails: compactionTelemetry.details || {}
+        });
+      }
 
       // PART B: Post-stream validation (async out-of-band telemetry only)
       if (routingRes.shouldRoute) {
@@ -3064,8 +3132,32 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         attachedFilesMeta,
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
-        wastedCheapCostUsd
+        wastedCheapCostUsd,
+        contextCompacted: wasContextCompacted
       });
+
+      if (diffEvents && diffEvents.length > 0) {
+        logDiffContextTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          telemetryEvents: diffEvents
+        });
+      }
+
+      if (compactionTelemetry && compactionTelemetry.wasCompacted) {
+        logContextCompactionTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          turnsCompacted: compactionTelemetry.turnsCompacted || 0,
+          originalTokens: compactionTelemetry.originalTokens || 0,
+          summaryTokens: compactionTelemetry.summaryTokens || 0,
+          tokensSaved: compactionTelemetry.tokensSaved || 0,
+          groundingPassed: compactionTelemetry.groundingPassed || false,
+          groundingDetails: compactionTelemetry.details || {}
+        });
+      }
 
       if (routingRes.shouldRoute) {
         const postCheck = validatePostStreamOutput({ promptText, completionText, finishReason });
@@ -3228,6 +3320,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
     let breakpointPlan = [];
     let diffEvents = [];
+    let wasContextCompacted = false;
+    let compactionTelemetry = null;
     if (targetProvider === 'anthropic') {
       outgoingBody = req.body;
       headers = { ...req.headers };
@@ -3269,6 +3363,23 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         }
       } catch (diffErr) {
         console.warn(`[Diff Context Proxy Fail-Open] Session ${sessionId}: ${diffErr.message}`);
+      }
+
+      // Evaluate Context Compaction eligibility and apply model-graded compaction
+      try {
+        const isCompEligible = await isCompactionEligible(orgId, developerKeyId);
+        if (isCompEligible) {
+          const compResult = await compactSessionContext(sessionId, outgoingBody, {
+            turnNumber: sessionUsage?.turnCount || 1
+          });
+          if (compResult && compResult.wasCompacted && compResult.transformedBody) {
+            outgoingBody = compResult.transformedBody;
+            wasContextCompacted = true;
+            compactionTelemetry = compResult.telemetry;
+          }
+        }
+      } catch (compErr) {
+        console.warn(`[Context Compaction Proxy Fail-Open] Session ${sessionId}: ${compErr.message}`);
       }
     } else if (targetProvider === 'google' && !cleanBase.endsWith('/openai')) {
       outgoingBody = hubRequestToGemini(hubReq);
@@ -3576,7 +3687,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         attachedFilesMeta,
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
-        wastedCheapCostUsd
+        wastedCheapCostUsd,
+        contextCompacted: wasContextCompacted
       });
 
       if (breakpointPlan && breakpointPlan.length > 0) {
@@ -3599,6 +3711,20 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           developerKeyId,
           sessionId,
           telemetryEvents: diffEvents
+        });
+      }
+
+      if (compactionTelemetry && compactionTelemetry.wasCompacted) {
+        logContextCompactionTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          turnsCompacted: compactionTelemetry.turnsCompacted || 0,
+          originalTokens: compactionTelemetry.originalTokens || 0,
+          summaryTokens: compactionTelemetry.summaryTokens || 0,
+          tokensSaved: compactionTelemetry.tokensSaved || 0,
+          groundingPassed: compactionTelemetry.groundingPassed || false,
+          groundingDetails: compactionTelemetry.details || {}
         });
       }
 
@@ -3639,7 +3765,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         attachedFilesMeta,
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
-        wastedCheapCostUsd
+        wastedCheapCostUsd,
+        contextCompacted: wasContextCompacted
       });
 
       if (breakpointPlan && breakpointPlan.length > 0) {
@@ -3662,6 +3789,20 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           developerKeyId,
           sessionId,
           telemetryEvents: diffEvents
+        });
+      }
+
+      if (compactionTelemetry && compactionTelemetry.wasCompacted) {
+        logContextCompactionTelemetry({
+          orgId,
+          developerKeyId,
+          sessionId,
+          turnsCompacted: compactionTelemetry.turnsCompacted || 0,
+          originalTokens: compactionTelemetry.originalTokens || 0,
+          summaryTokens: compactionTelemetry.summaryTokens || 0,
+          tokensSaved: compactionTelemetry.tokensSaved || 0,
+          groundingPassed: compactionTelemetry.groundingPassed || false,
+          groundingDetails: compactionTelemetry.details || {}
         });
       }
 

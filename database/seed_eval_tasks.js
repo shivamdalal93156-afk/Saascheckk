@@ -444,6 +444,160 @@ class MetricsCollector {
         { check: 'REDACTED', description: 'Redaction string present' }
       ]
     }
+  },
+
+  // --- 8. LONG MULTI-TURN SESSIONS (6+ turns with Superseded State & Tool Outputs) ---
+  {
+    name: 'Multi-Turn Full-Stack Refactor with Superseded File States',
+    category: 'coding',
+    expected_turns: 7,
+    prompt_sequence: [
+      {
+        role: 'user',
+        content: 'We need to build a distributed rate limiting middleware in TypeScript for Express using Redis with sliding window algorithm.'
+      },
+      {
+        role: 'assistant',
+        content: 'I will help design the distributed rate limiter. Let us start by examining the current implementation.'
+      },
+      {
+        role: 'user',
+        content: `<file path="src/middleware/rateLimiter.ts">
+export class RateLimiter {
+  private count = 0;
+  check(req, res, next) {
+    this.count++;
+    next();
+  }
+}
+</file>
+Replace this in-memory mock with an ioredis connection pool and multi pipeline.`
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the updated RateLimiter with ioredis pipeline implementation.'
+      },
+      {
+        role: 'user',
+        content: `<tool_result name="npm_test">
+TypeError: redis.multi is not a function
+    at RateLimiter.consume (src/middleware/rateLimiter.ts:42:15)
+    at Context.<anonymous> (test/rateLimiter.test.ts:18:24)
+</tool_result>
+The test suite failed with the above stack trace. We need to fix the mock instantiation in the test suite and update the rate limiter to use Redis cluster-safe Lua scripts.`
+      },
+      {
+        role: 'assistant',
+        content: 'Fixed the Redis pipeline by wrapping the atomic token decrement in an EVALSHA Lua script.'
+      },
+      {
+        role: 'user',
+        content: 'Now provide the final production `src/middleware/rateLimiter.ts` including `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` HTTP headers, custom key generators by IP or API key, and sliding window rate limiting.'
+      }
+    ],
+    success_criteria: {
+      type: 'test_pass',
+      test_assertions: [
+        { check: 'RateLimiter', description: 'RateLimiter class definition' },
+        { check: 'ioredis', description: 'Redis connection client' },
+        { check: 'X-RateLimit-Remaining', description: 'HTTP headers for rate limit remaining' },
+        { check: 'sliding', description: 'Sliding window algorithm logic' }
+      ]
+    }
+  },
+  {
+    name: 'Multi-Stage Microservice Migration with Obsolete Debug Traces',
+    category: 'debugging',
+    expected_turns: 6,
+    prompt_sequence: [
+      {
+        role: 'user',
+        content: 'We are migrating a legacy gRPC service to a high-performance Fastify REST service with PostgreSQL connection pooling.'
+      },
+      {
+        role: 'assistant',
+        content: 'I will guide the gRPC to Fastify migration. Let us review the target route definitions.'
+      },
+      {
+        role: 'user',
+        content: `<file path="src/routes/customers.ts">
+export async function customerRoutes(fastify) {
+  fastify.get('/customers', async () => ({ status: 'pending' }));
+}
+</file>
+<tool_result name="server_log">
+[DEBUG] [2026-08-20T10:00:00Z] FST_ERR_CTP_INVALID_MEDIA_TYPE: Unsupported Media Type: application/grpc
+[DEBUG] Stack trace: fastify/lib/contentTypeParser.js:142
+</tool_result>
+Add JSON body parser to fix the content-type error and integrate pg-pool connection pool query.'`
+      },
+      {
+        role: 'assistant',
+        content: 'Content type parser configured and basic pool query added.'
+      },
+      {
+        role: 'user',
+        content: 'Now update `src/routes/customers.ts` with cursor-based pagination using `before` and `after` opaque base64 tokens, limit clamping between 1 and 100, and Zod query string validation.'
+      },
+      {
+        role: 'assistant',
+        content: 'Added cursor pagination with Zod schema validation.'
+      },
+      {
+        role: 'user',
+        content: 'Complete the entire `src/routes/customers.ts` file with cursor pagination, Zod schema validation, pg-pool query execution, and robust error handling.'
+      }
+    ],
+    success_criteria: {
+      type: 'diff_match',
+      required_snippets: [
+        'customerRoutes',
+        'cursor',
+        'pg-pool',
+        'zod',
+        'fastify'
+      ],
+      similarity_threshold: 0.70
+    }
+  },
+  {
+    name: 'Iterative State Machine Engine with Deprecated Intermediate Specs',
+    category: 'reasoning',
+    expected_turns: 6,
+    prompt_sequence: [
+      {
+        role: 'user',
+        content: 'Design a deterministic, fault-tolerant Payment State Machine in TypeScript for managing async webhook transactions.'
+      },
+      {
+        role: 'assistant',
+        content: 'Here is the initial 3-state transition skeleton (PENDING -> SUCCESS / FAILED).'
+      },
+      {
+        role: 'user',
+        content: 'Spec v1 is deprecated. Spec v2 requires 5 explicit states: `INITIATED`, `AUTHORIZED`, `CAPTURED`, `VOIDED`, and `CHARGEBACK`, with idempotent replay guarantees.'
+      },
+      {
+        role: 'assistant',
+        content: 'Updated state diagram to support the 5 lifecycle states with transition guard checks.'
+      },
+      {
+        role: 'user',
+        content: 'We noticed a race condition where out-of-order webhook delivery causes `CHARGEBACK` or `CAPTURE` events to arrive before `AUTHORIZE` completes. Explain how out-of-order event buffering works.'
+      },
+      {
+        role: 'assistant',
+        content: 'Out-of-order webhooks are placed in a pending event buffer keyed by idempotency key until prerequisites are satisfied.'
+      },
+      {
+        role: 'user',
+        content: 'Write the complete TypeScript implementation of `PaymentStateMachine` class with transition table, out-of-order event buffering queue, and transition guards.'
+      }
+    ],
+    success_criteria: {
+      type: 'model_graded',
+      rubric: 'Must implement PaymentStateMachine class with explicit states (INITIATED, AUTHORIZED, CAPTURED, VOIDED), transition guards, out-of-order event buffering queue, and idempotency guarantees.'
+    }
   }
 ];
 

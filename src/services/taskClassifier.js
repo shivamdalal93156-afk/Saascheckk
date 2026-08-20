@@ -42,36 +42,111 @@ export const CATEGORY_SKILL_MAP = {
   }
 };
 
+/**
+ * Detects whether a prompt contains concrete technical / software engineering context signals.
+ * Used to disambiguate natural language words (e.g. "fix", "route", "design", "table", "report")
+ * from authentic programming tasks.
+ */
+export function hasTechnicalContext(promptText) {
+  if (!promptText || typeof promptText !== 'string') return false;
+  const text = promptText;
+  const lower = text.toLowerCase();
+
+  // 1. Code blocks or file content markers
+  if (/```|<file|<file_content|<attached_file|git diff|diff --git/i.test(text)) {
+    return true;
+  }
+
+  // 2. File extensions and code paths
+  if (/\.(js|ts|jsx|tsx|py|sql|go|java|rs|cpp|c|html|css|scss|json|yaml|yml|sh|bash|env|md)\b/i.test(text) ||
+      /\b(src\/|components\/|lib\/|routes\/|controllers\/|models\/|services\/|utils\/|node_modules\/|public\/)/i.test(text)) {
+    return true;
+  }
+
+  // 3. Programming language keywords & constructs
+  if (/\b(const|let|var|function|def|class|import|export|return|async|await|console\.log|print\(|throw new|public static|interface|enum|typedef|struct|lambda|try|catch|finally)\b/i.test(text)) {
+    return true;
+  }
+
+  // 4. SQL keywords
+  if (/\b(SELECT|INSERT INTO|UPDATE|DELETE FROM|FROM|WHERE|JOIN|GROUP BY|ORDER BY|FOREIGN KEY|PRIMARY KEY|CREATE TABLE|ALTER TABLE|CREATE INDEX)\b/i.test(text)) {
+    return true;
+  }
+
+  // 5. HTML / XML tags or JSX elements
+  if (/<[a-zA-Z0-9_-]+(\s+[^>]*)?>[\s\S]*?<\/[a-zA-Z0-9_-]+>|<[a-zA-Z0-9_-]+(\s+[^>]*)?\/>/i.test(text)) {
+    return true;
+  }
+
+  // 6. Explicit technical nouns / error terms
+  if (/\b(stacktrace|traceback|typeerror|referenceerror|syntaxerror|nullpointer|runtime|exception|npm|pip|cargo|docker|kubernetes|postgres|postgresql|mongodb|prisma|knex|endpoint|api|webhook|json|jwt|uuid|sdk|cli|rest api|http|https|localhost|graphql|tailwind|flexbox|css|dom)\b/i.test(lower)) {
+    return true;
+  }
+
+  return false;
+}
+
 export function classifyTaskCategory(promptText) {
   const text = (promptText || '').toLowerCase();
+  const isTech = hasTechnicalContext(promptText);
 
   // 1. Debugging & Troubleshooting (Highest Priority — active bug context dominates)
-  if (/\b(error|exception|traceback|stacktrace|bug|fix|failed|typeerror|referenceerror|crash|uncaught)\b/i.test(text)) {
+  // Unambiguous technical errors:
+  if (/\b(typeerror|referenceerror|syntaxerror|stacktrace|traceback|uncaught|segfault|nullpointer|runtimeerror|assertionerror|npm err!)\b/i.test(text)) {
+    return 'debugging';
+  }
+  // Context-dependent debugging:
+  if (isTech && /\b(error|exception|bug|fix|failed|crash)\b/i.test(text)) {
     return 'debugging';
   }
 
   // 2. Database Schema & Queries
-  if (/\b(sql|postgres|postgresql|mongodb|schema|migration|foreign key|orm|prisma|knex|db index|create index|add index|sql index|db table|database table|create table|alter table)\b/i.test(text)) {
+  // Unambiguous database terms:
+  if (/\b(postgres|postgresql|mongodb|prisma|knex|foreign key|create table|alter table|create index|db index|db schema|migration script|sql query)\b/i.test(text)) {
+    return 'database';
+  }
+  // Context-dependent database terms:
+  if (isTech && /\b(sql|schema|migration|orm|db table|database table)\b/i.test(text)) {
     return 'database';
   }
 
   // 3. API Integration / Backend Endpoints
-  if (/\b(api|endpoint|express|route|controller|axios|fetch|rest|webhook|payload|http status)\b/i.test(text)) {
+  // Unambiguous API terms:
+  if (/\b(express\.js|fastapi|graphql|rest api|webhook payload|http status|request body|bearer token|cors header|status 200|status 404|status 500|api endpoint)\b/i.test(text)) {
+    return 'api';
+  }
+  // Context-dependent API terms:
+  if (isTech && /\b(api|endpoint|express|route|controller|axios|fetch|rest|webhook|payload)\b/i.test(text)) {
     return 'api';
   }
 
   // 4. Data Analysis / Data Processing
-  if (/\b(pandas|dataframe|chart|recharts|data processing|dataset|csv|json parse|transform data|aggregate)\b/i.test(text)) {
+  // Unambiguous data analysis terms:
+  if (/\b(pandas|dataframe|recharts|numpy|matplotlib|seaborn|json\.parse|json stringify|csv dataset|data aggregate)\b/i.test(text)) {
+    return 'data-analysis';
+  }
+  // Context-dependent data terms:
+  if (isTech && /\b(chart|data processing|dataset|csv|transform data|aggregate)\b/i.test(text)) {
     return 'data-analysis';
   }
 
   // 5. PDF / Document / Report Generation
-  if (/\b(pdf|doc|docx|pptx|excel|report|export pdf|jspdf|html2canvas|generate pdf)\b/i.test(text)) {
+  // Unambiguous document generation terms:
+  if (/\b(jspdf|html2canvas|pdfkit|export as pdf|generate pdf document|markdown to pdf)\b/i.test(text)) {
+    return 'document-generation';
+  }
+  // Context-dependent document terms:
+  if (isTech && /\b(pdf|docx?|pptx|excel|export pdf|generate pdf)\b/i.test(text)) {
     return 'document-generation';
   }
 
   // 6. Frontend / UI Design
-  if (/\b(component|css|jsx|tsx|react|ui|tailwind|flexbox|button|layout|styling|design|dark mode|glassmorphism)\b/i.test(text)) {
+  // Unambiguous frontend terms:
+  if (/\b(tailwind|flexbox|tailwindcss|jsx|tsx|react component|css module|glassmorphism|styled-components|lucide-react)\b/i.test(text)) {
+    return 'frontend-ui';
+  }
+  // Context-dependent UI terms:
+  if (isTech && /\b(component|css|react|ui|button|layout|styling|design|dark mode)\b/i.test(text)) {
     return 'frontend-ui';
   }
 

@@ -510,7 +510,14 @@ export async function getBenchmarkAwareSuggestedModel({
   }
 
   const codingCategories = new Set(['debugging', 'database', 'api', 'frontend-ui']);
-  const targetBenchmarkType = codingCategories.has(category) ? 'SWE-bench Pro' : 'GPQA';
+  let targetBenchmarkType = 'GPQA';
+  if (codingCategories.has(category)) {
+    targetBenchmarkType = 'SWE-bench Pro';
+  } else if (category === 'general') {
+    targetBenchmarkType = 'MMLU';
+  } else {
+    targetBenchmarkType = 'GPQA';
+  }
 
   let allBenchmarkScores = getBenchmarkScoresCached();
 

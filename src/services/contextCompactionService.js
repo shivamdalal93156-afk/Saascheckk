@@ -109,13 +109,22 @@ export function detectSupersededContent(candidateTurns, recentTurns) {
     }
   }
 
-  const isSuperseded = supersededFiles.length > 0 || toolOutputs.length > 0 || errorTraces.length > 0;
+  // Pure conversational topic progression:
+  // In multi-turn chat sessions without files, prior exchanges older than the recent window
+  // represent completed Q&A cycles whose intermediate conversational state has been superseded.
+  const hasConversationalTopicProgression = candidateTurns.length >= 2 && recentTurns.length >= 2;
+
+  const isSuperseded = supersededFiles.length > 0 || 
+                       toolOutputs.length > 0 || 
+                       errorTraces.length > 0 || 
+                       hasConversationalTopicProgression;
 
   return {
     isSuperseded,
     supersededFiles,
     toolOutputs,
-    errorTraces
+    errorTraces,
+    hasConversationalTopicProgression
   };
 }
 

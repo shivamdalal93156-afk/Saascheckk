@@ -1,5 +1,5 @@
 import { query } from '../config/db.js';
-import { getModelRates } from './wasteLedgerService.js';
+import { getModelRates } from './modelPricingService.js';
 import { classifyComplexity } from './taskClassifier.js';
 import { getBenchmarkScoresCached, setBenchmarkScoresCached } from '../utils/backendCache.js';
 import { extractCanonicalReasoning } from './schemaTranslationService.js';
@@ -524,7 +524,7 @@ export async function getBenchmarkAwareSuggestedModel({
   if (!allBenchmarkScores) {
     try {
       const res = await query(
-        `SELECT model, task_category, benchmark_type, benchmark_score, cost_per_1m_input, cost_per_1m_output, benchmark_source, benchmark_source_url, reasoning_effort
+        `SELECT model, task_category, benchmark_type, benchmark_score, benchmark_source, benchmark_source_url, reasoning_effort
          FROM public.model_benchmark_scores`
       );
       allBenchmarkScores = res.rows || [];
@@ -602,9 +602,8 @@ export async function getBenchmarkAwareSuggestedModel({
     if (!matchedRow) continue;
 
     // Calculate candidate cost with forced cold cache on model switch (all input tokens billed at full cold rate)
-    const candidateInputRate = parseFloat(matchedRow.cost_per_1m_input) / 1000000;
-    const candidateOutputRate = parseFloat(matchedRow.cost_per_1m_output) / 1000000;
-    const candidateCost = (inputTokens * candidateInputRate) + (outputTokens * candidateOutputRate);
+    const candidateRates = getModelRates(modelName, provider);
+    const candidateCost = (inputTokens * candidateRates.inputRate) + (outputTokens * candidateRates.outputRate);
 
     // Rule C: Must offer real net cost savings vs. requested model after accounting for prompt cache invalidation
     if (actualCost > 0 && candidateCost >= actualCost) continue;

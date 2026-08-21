@@ -22,7 +22,7 @@ import { generateManualStuckResolution } from '../services/suggestionGenerator.j
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
 import { fetchModelRoutingSummary } from '../services/weeklyDigestService.js';
-import { getModelRates } from '../services/wasteLedgerService.js';
+import { getModelRates } from '../services/modelPricingService.js';
 import {
   extractCanonicalReasoning,
   anthropicRequestToHub,

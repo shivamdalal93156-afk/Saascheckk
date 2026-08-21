@@ -23,57 +23,81 @@ const MODEL_GROUPS = [
   {
     provider: 'OpenAI',
     models: [
-      { id: 'gpt-4o', label: 'GPT-4o (Flagship Multimodal)' },
-      { id: 'gpt-4o-mini', label: 'GPT-4o-mini (Fast & Cost-Efficient)' },
-      { id: 'gpt-4.1', label: 'GPT-4.1 (Advanced Reasoning)' },
-      { id: 'o3', label: 'o3 (High-Reasoning Benchmark)' }
+      { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol (Flagship Reasoning & Coding)' },
+      { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra (High-Throughput Reasoning)' },
+      { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna (Lightweight Fast Tier)' },
+      { id: 'gpt-4o', label: 'GPT-4o (Legacy Multimodal)' },
+      { id: 'gpt-4o-mini', label: 'GPT-4o-mini (Legacy Cost-Efficient)' },
+      { id: 'o3', label: 'o3 (Legacy Reasoning Benchmark)' }
     ]
   },
   {
     provider: 'Anthropic',
     models: [
-      { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (Coding & Intelligence)' },
-      { id: 'claude-3-opus', label: 'Claude 3 Opus (Complex Analysis)' },
-      { id: 'claude-3-5-haiku', label: 'Claude 3.5 Haiku (Ultra-Fast)' },
-      { id: 'claude-sonnet-4.5', label: 'Claude Sonnet 4.5 (Next-Gen)' }
-    ]
-  },
-  {
-    provider: 'DeepSeek',
-    models: [
-      { id: 'deepseek-v3', label: 'DeepSeek-V3 (Open MoE Model)' },
-      { id: 'deepseek-r1', label: 'DeepSeek-R1 (Reasoning Open-Source)' }
+      { id: 'claude-opus-5', label: 'Claude Opus 5 (Heavyweight Reasoning & Analysis)' },
+      { id: 'claude-sonnet-5', label: 'Claude Sonnet 5 (Coding & Agentic Intelligence)' },
+      { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (Legacy Coding)' },
+      { id: 'claude-3-5-haiku', label: 'Claude 3.5 Haiku (Legacy Fast)' },
+      { id: 'claude-3-opus', label: 'Claude 3 Opus (Legacy Analysis)' }
     ]
   },
   {
     provider: 'Google Gemini',
     models: [
-      { id: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro (2M Context Window)' },
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Low-Latency)' }
+      { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview (Deep Reasoning)' },
+      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Fast Multimodal)' },
+      { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash (Low-Latency High-Efficiency)' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Legacy)' },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Legacy)' },
+      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Legacy)' }
     ]
   },
   {
-    provider: 'OpenRouter',
+    provider: 'DeepSeek',
     models: [
-      { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-      { id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet' },
-      { id: 'deepseek/deepseek-r1', label: 'DeepSeek R1' },
-      { id: 'openai/gpt-4o', label: 'GPT-4o' }
+      { id: 'deepseek-v4-pro', label: 'DeepSeek-V4 Pro (High-Tier Reasoning)' },
+      { id: 'deepseek-v4-flash', label: 'DeepSeek-V4 Flash (Ultra-Fast MoE)' },
+      { id: 'deepseek-chat', label: 'DeepSeek-Chat (General MoE)' },
+      { id: 'deepseek-reasoner', label: 'DeepSeek-Reasoner (R1 Reasoning)' }
+    ]
+  },
+  {
+    provider: 'GLM (Zhipu)',
+    models: [
+      { id: 'glm-5.2', label: 'GLM-5.2 (Flagship Bilingual & Coding)' },
+      { id: 'glm-4.7-flash', label: 'GLM-4.7 Flash (Fast Bilingual)' }
+    ]
+  },
+  {
+    provider: 'Kimi (Moonshot)',
+    models: [
+      { id: 'kimi-k2.7-code', label: 'Kimi K2.7 Code (Coding Specialized)' },
+      { id: 'kimi-k2.6', label: 'Kimi K2.6 (High-Context General)' },
+      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Flagship Reasoning)' }
     ]
   },
   {
     provider: 'Amazon Bedrock',
     models: [
-      { id: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0', label: 'Claude 4.5 Sonnet (Bedrock Cross-Region)' },
-      { id: 'anthropic.claude-sonnet-4-5-20250929-v1:0', label: 'Claude 4.5 Sonnet (Bedrock On-Demand)' },
-      { id: 'us.anthropic.claude-haiku-4-5-20251001-v1:0', label: 'Claude 4.5 Haiku (Bedrock Cross-Region)' },
-      { id: 'anthropic.claude-haiku-4-5-20251001-v1:0', label: 'Claude 4.5 Haiku (Bedrock On-Demand)' }
+      { id: 'us.anthropic.claude-opus-5-20260723-v1:0', label: 'Claude Opus 5 (Bedrock Cross-Region)' },
+      { id: 'anthropic.claude-opus-5-20260723-v1:0', label: 'Claude Opus 5 (Bedrock On-Demand)' },
+      { id: 'us.anthropic.claude-sonnet-4-5-v1:0', label: 'Claude 4.5 Sonnet (Bedrock Cross-Region)' },
+      { id: 'us.anthropic.claude-3-5-sonnet-20241022-v2:0', label: 'Claude 3.5 Sonnet v2 (Bedrock)' }
     ]
   },
   {
     provider: 'Modal.com',
     models: [
       { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Modal Shared Endpoint)' }
+    ]
+  },
+  {
+    provider: 'OpenRouter',
+    models: [
+      { id: 'openai/gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+      { id: 'anthropic/claude-sonnet-5', label: 'Claude Sonnet 5' },
+      { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+      { id: 'z-ai/glm-5.2', label: 'GLM-5.2' }
     ]
   }
 ];
@@ -217,7 +241,7 @@ export default function IntegrationsTab({ token }) {
   // Form State & Live Model Catalog State
   const [modelCatalog, setModelCatalog] = useState(MODEL_GROUPS);
   const [selectedProvider, setSelectedProvider] = useState('OpenAI');
-  const [selectedModel, setSelectedModel] = useState('gpt-4o');
+  const [selectedModel, setSelectedModel] = useState('gpt-5.6-sol');
   const [providerApiKey, setProviderApiKey] = useState('');
   
   // Bedrock specific form states
@@ -315,7 +339,7 @@ export default function IntegrationsTab({ token }) {
   // Reset form to blank/fresh state
   const resetForm = () => {
     setSelectedProvider('OpenAI');
-    setSelectedModel('gpt-4o');
+    setSelectedModel('gpt-5.6-sol');
     setProviderApiKey('');
     setBedrockBearerToken('');
     setBedrockRegion('us-east-1');

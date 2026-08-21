@@ -191,27 +191,55 @@ export async function fetchLiveModelCatalog() {
     rawCatalog.bedrock = DEFAULT_BEDROCK_MODELS;
   }
 
-  // Fallback defaults if direct API calls did not return items
+  // Fallback defaults with confirmed active models and demoted legacy models
   if (rawCatalog.openai.length === 0) {
     rawCatalog.openai = [
-      { id: 'gpt-4o', label: 'GPT-4o (Flagship Multimodal)' },
-      { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Fast & Efficient)' },
-      { id: 'gpt-4.1', label: 'GPT-4.1 (Advanced Reasoning)' },
-      { id: 'o3', label: 'o3 (High-Reasoning Benchmark)' }
+      { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol (Flagship Reasoning & Coding)' },
+      { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra (High-Throughput Reasoning)' },
+      { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna (Lightweight Fast Tier)' },
+      { id: 'gpt-4o', label: 'GPT-4o (Legacy Multimodal)' },
+      { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Legacy Cost-Efficient)' },
+      { id: 'o3', label: 'o3 (Legacy Reasoning Benchmark)' }
     ];
   }
   if (rawCatalog.anthropic.length === 0) {
     rawCatalog.anthropic = [
-      { id: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet' },
-      { id: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' },
-      { id: 'claude-3-opus-20240229', label: 'Claude 3 Opus' }
+      { id: 'claude-opus-5', label: 'Claude Opus 5 (Heavyweight Reasoning & Analysis)' },
+      { id: 'claude-sonnet-5', label: 'Claude Sonnet 5 (Coding & Agentic Intelligence)' },
+      { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (Legacy Coding)' },
+      { id: 'claude-3-5-haiku', label: 'Claude 3.5 Haiku (Legacy Fast)' },
+      { id: 'claude-3-opus', label: 'Claude 3 Opus (Legacy Analysis)' }
     ];
   }
   if (rawCatalog.gemini.length === 0) {
     rawCatalog.gemini = [
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' }
+      { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview (Deep Reasoning)' },
+      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Fast Multimodal)' },
+      { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash (Low-Latency High-Efficiency)' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Legacy)' },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Legacy)' },
+      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Legacy)' }
+    ];
+  }
+  if (rawCatalog.deepseek.length === 0) {
+    rawCatalog.deepseek = [
+      { id: 'deepseek-v4-pro', label: 'DeepSeek-V4 Pro (High-Tier Reasoning)' },
+      { id: 'deepseek-v4-flash', label: 'DeepSeek-V4 Flash (Ultra-Fast MoE)' },
+      { id: 'deepseek-chat', label: 'DeepSeek-Chat (General MoE)' },
+      { id: 'deepseek-reasoner', label: 'DeepSeek-Reasoner (R1 Reasoning)' }
+    ];
+  }
+  if (rawCatalog.zhipu.length === 0) {
+    rawCatalog.zhipu = [
+      { id: 'glm-5.2', label: 'GLM-5.2 (Flagship Bilingual & Coding)' },
+      { id: 'glm-4.7-flash', label: 'GLM-4.7 Flash (Fast Bilingual)' }
+    ];
+  }
+  if (rawCatalog.moonshot.length === 0) {
+    rawCatalog.moonshot = [
+      { id: 'kimi-k2.7-code', label: 'Kimi K2.7 Code (Coding Specialized)' },
+      { id: 'kimi-k2.6', label: 'Kimi K2.6 (High-Context General)' },
+      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Flagship Reasoning)' }
     ];
   }
 

@@ -43,9 +43,7 @@ const FALLBACK_PRICING = [
   { model: 'glm-5.2', provider: 'zhipu', input_rate_per_1m: 1.4, output_rate_per_1m: 4.4, cache_read_rate_per_1m: 0.7, cache_create_rate_per_1m: 1.4 },
 
   // Modal / Moonshot
-  { model: 'moonshotai/kimi-k3', provider: 'modal', input_rate_per_1m: 5.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 1.75, cache_create_rate_per_1m: 5.0 },
-  { model: 'kimi-k2.7-code', provider: 'moonshot', input_rate_per_1m: 1.0, output_rate_per_1m: 3.0, cache_read_rate_per_1m: 0.1, cache_create_rate_per_1m: 1.0 },
-  { model: 'kimi-k2.6', provider: 'moonshot', input_rate_per_1m: 0.6, output_rate_per_1m: 1.8, cache_read_rate_per_1m: 0.06, cache_create_rate_per_1m: 0.6 }
+  { model: 'moonshotai/kimi-k3', provider: 'modal', input_rate_per_1m: 5.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 1.75, cache_create_rate_per_1m: 5.0 }
 ];
 
 // Initialize with fallback rates immediately

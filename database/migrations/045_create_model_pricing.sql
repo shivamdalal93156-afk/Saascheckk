@@ -47,9 +47,7 @@ VALUES
   ('glm-5.2', 'zhipu', 1.4000, 4.4000, 0.7000, 1.4000),
 
   -- Modal / Moonshot
-  ('moonshotai/kimi-k3', 'modal', 5.0000, 15.0000, 1.7500, 5.0000),
-  ('kimi-k2.7-code', 'moonshot', 1.0000, 3.0000, 0.1000, 1.0000),
-  ('kimi-k2.6', 'moonshot', 0.6000, 1.8000, 0.0600, 0.6000)
+  ('moonshotai/kimi-k3', 'modal', 5.0000, 15.0000, 1.7500, 5.0000)
 ON CONFLICT (model) DO UPDATE SET
   provider = EXCLUDED.provider,
   input_rate_per_1m = EXCLUDED.input_rate_per_1m,

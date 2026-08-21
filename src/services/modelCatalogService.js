@@ -1,5 +1,6 @@
 import { query } from '../config/db.js';
 import { decrypt } from '../config/encrypt.js';
+import { getAllModelPricing } from './modelPricingService.js';
 
 let cachedCatalog = null;
 let lastFetchTimestamp = 0;

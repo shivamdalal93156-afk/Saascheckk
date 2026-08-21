@@ -529,41 +529,23 @@ export function getModelRates(model, provider) {
     outputRate = 10.0 / 1000000;
     cacheReadRate = 1.25 / 1000000;   // OpenAI gpt-4o 50% cache read ($1.25/MTok)
     cacheCreateRate = inputRate;
-  } else if (m.includes('gpt-5.6-luna') || m.includes('luna')) {
-    // Official OpenAI Pricing: GPT-5.6 Luna ($0.50/1M input, $2.00/1M output)
-    inputRate = 0.50 / 1000000;
-    outputRate = 2.00 / 1000000;
-    cacheReadRate = 0.25 / 1000000;
-    cacheCreateRate = inputRate;
-  } else if (m.includes('gpt-5.6-terra') || m.includes('terra')) {
-    // Official OpenAI Pricing: GPT-5.6 Terra ($3.00/1M input, $15.00/1M output)
-    inputRate = 3.00 / 1000000;
-    outputRate = 15.00 / 1000000;
-    cacheReadRate = 1.50 / 1000000;
-    cacheCreateRate = inputRate;
   } else if (m.includes('gpt-5.6') || m.includes('sol')) {
     // Official OpenAI Pricing: GPT-5.6 Sol ($5.00/1M input, $30.00/1M output)
     inputRate = 5.0 / 1000000;
     outputRate = 30.0 / 1000000;
     cacheReadRate = 2.50 / 1000000;   // OpenAI 50% prompt cache discount ($2.50/MTok)
     cacheCreateRate = inputRate;
-  } else if (m.includes('gemini-3.7-flash')) {
-    // Official Google Pricing: Gemini 3.7 Flash ($0.15/1M input, $0.60/1M output)
-    inputRate = 0.15 / 1000000;
-    outputRate = 0.60 / 1000000;
-    cacheReadRate = 0.0375 / 1000000;
-    cacheCreateRate = inputRate;
   } else if (m.includes('gemini-3.6-flash')) {
-    // Official Google Pricing: Gemini 3.6 Flash ($1.50/1M input, $7.50/1M output)
-    inputRate = 1.50 / 1000000;
-    outputRate = 7.50 / 1000000;
-    cacheReadRate = 0.375 / 1000000;
+    // Official Google Pricing: Gemini 3.6 Flash ($0.75/1M input, $3.75/1M output)
+    inputRate = 0.75 / 1000000;
+    outputRate = 3.75 / 1000000;
+    cacheReadRate = 0.1875 / 1000000; // 25% cache read discount
     cacheCreateRate = inputRate;
   } else if (m.includes('gemini-3.1-pro') || m.includes('gemini-3.1-pro-preview')) {
-    // Official Google Pricing: Gemini 3.1 Pro Preview ($2.00/1M input, $12.00/1M output)
-    inputRate = 2.00 / 1000000;
-    outputRate = 12.00 / 1000000;
-    cacheReadRate = 0.50 / 1000000;
+    // Official Google Pricing: Gemini 3.1 Pro Preview ($1.25/1M input, $5.00/1M output)
+    inputRate = 1.25 / 1000000;
+    outputRate = 5.00 / 1000000;
+    cacheReadRate = 0.3125 / 1000000; // 25% cache read discount
     cacheCreateRate = inputRate;
   } else if (m.includes('o1') || m.includes('o3')) {
     inputRate = 15 / 1000000;

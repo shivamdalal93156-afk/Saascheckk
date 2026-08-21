@@ -61,6 +61,21 @@ const MODEL_GROUPS = [
     models: [
       { id: 'glm-5.2', label: 'GLM-5.2 (Flagship Bilingual & Coding)' }
     ]
+  },
+  {
+    provider: 'Modal.com',
+    models: [
+      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Modal Shared Endpoint)' }
+    ]
+  },
+  {
+    provider: 'OpenRouter',
+    models: [
+      { id: 'openai/gpt-5.6-sol', label: 'GPT-5.6 Sol (OpenRouter)' },
+      { id: 'anthropic/claude-sonnet-5', label: 'Claude Sonnet 5 (OpenRouter)' },
+      { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro (OpenRouter)' },
+      { id: 'z-ai/glm-5.2', label: 'GLM-5.2 (OpenRouter)' }
+    ]
   }
 ];
 

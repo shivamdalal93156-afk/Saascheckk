@@ -230,13 +230,30 @@ export async function fetchLiveModelCatalog() {
     ];
   }
 
+  if (!rawCatalog.modal || rawCatalog.modal.length === 0) {
+    rawCatalog.modal = [
+      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Modal Shared Endpoint)' }
+    ];
+  }
+
+  if (!rawCatalog.openrouter || rawCatalog.openrouter.length === 0) {
+    rawCatalog.openrouter = [
+      { id: 'openai/gpt-5.6-sol', label: 'GPT-5.6 Sol (OpenRouter)' },
+      { id: 'anthropic/claude-sonnet-5', label: 'Claude Sonnet 5 (OpenRouter)' },
+      { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro (OpenRouter)' },
+      { id: 'z-ai/glm-5.2', label: 'GLM-5.2 (OpenRouter)' }
+    ];
+  }
+
   // Assemble into normalized provider groups
   const groupedCatalog = [
     { provider: 'OpenAI', models: rawCatalog.openai },
     { provider: 'Anthropic', models: rawCatalog.anthropic },
     { provider: 'Google Gemini', models: rawCatalog.gemini },
     { provider: 'DeepSeek', models: rawCatalog.deepseek },
-    { provider: 'GLM (Zhipu)', models: rawCatalog.zhipu }
+    { provider: 'GLM (Zhipu)', models: rawCatalog.zhipu },
+    { provider: 'Modal.com', models: rawCatalog.modal },
+    { provider: 'OpenRouter', models: rawCatalog.openrouter }
   ];
 
   cachedCatalog = groupedCatalog;

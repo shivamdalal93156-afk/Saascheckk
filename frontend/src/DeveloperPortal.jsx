@@ -456,8 +456,8 @@ export default function DeveloperPortal({ token, onLogout }) {
 
       {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Real-Time Skill Suggestions Banner */}
-        {skillSuggestions.length > 0 && (
+        {/* Real-Time Skill Suggestions Banner (Disabled: pending real skill file validation) */}
+        {false && skillSuggestions.length > 0 && (
           <div className="space-y-2">
             {skillSuggestions.map(s => (
               <div key={s.id} className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center justify-between shadow-sm animate-fade-in">

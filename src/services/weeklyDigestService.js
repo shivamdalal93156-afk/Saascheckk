@@ -674,17 +674,9 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
       }
     }
 
-    // Feature 2: Skill-File Coaching Tag (Attach suggestion note for unassisted high-turn or discarded-output sessions)
+    // Feature 2: Skill-File Coaching Tag (Disabled: pending real skill file validation)
     const turnCount = logsRes.rows.length;
-    const isHighTurn = turnCount >= 4;
-    const isDiscardedOutput = parseFloat(row.discarded_output_usd || 0) > 0;
-    const hasAttachedSkill = promptsSequence.some(p => /skill|rules|AGENTS\.md|SKILL\.md|\.agents/i.test(p));
-
     let coachingNote = null;
-    if ((isHighTurn || isDiscardedOutput) && !hasAttachedSkill) {
-      const fullText = promptsSequence.join(' ');
-      coachingNote = classifyTaskAndRecommendSkill(fullText, turnCount);
-    }
 
     incidents.push({
       session_id: row.session_id,

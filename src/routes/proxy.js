@@ -1860,34 +1860,10 @@ router.post('/developer/stuck', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/developer/skill-suggestions - Fetch active unacknowledged skill recommendations
+// GET /api/developer/skill-suggestions - Fetch active unacknowledged skill recommendations (Disabled: pending real skill file validation)
 router.get('/developer/skill-suggestions', requireAuth, async (req, res) => {
-  const userId = req.user.userId;
-  const orgId = req.user.orgId;
-  try {
-    const devKeyRes = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2`,
-      [userId, orgId]
-    );
-    const devKeyIds = devKeyRes.rows.map(r => r.id);
-    if (devKeyIds.length === 0) {
-      return res.json({ suggestions: [] });
-    }
-
-    const suggestionsRes = await query(
-      `SELECT id, session_id, category, skill_name, suggestion_text, turn_count, shown_at, developer_acknowledged
-       FROM public.skill_suggestions
-       WHERE org_id = $1 AND developer_key_id = ANY($2::uuid[]) AND developer_acknowledged = false
-       ORDER BY shown_at DESC
-       LIMIT 10`,
-      [orgId, devKeyIds]
-    );
-
-    return res.json({ suggestions: suggestionsRes.rows });
-  } catch (err) {
-    console.error('Error fetching skill suggestions:', err.message);
-    return res.status(500).json({ error: 'Internal server error.' });
-  }
+  // Return empty list to prevent rendering unvalidated skill recommendations
+  return res.json({ suggestions: [] });
 });
 
 // POST /api/developer/skill-suggestions/:id/acknowledge - Mark skill suggestion as acknowledged
@@ -2152,14 +2128,14 @@ export async function logRequestAsync({
       lastCacheCreationTokens: Number(cacheCreationTokens)
     });
 
-    // Evaluate Real-Time Skill Suggestions out-of-band (after N=3 logical developer turns)
-    const { evaluateRealtimeSkillSuggestion } = await import('../services/taskClassifier.js');
-    evaluateRealtimeSkillSuggestion({
-      orgId,
-      developerKeyId,
-      sessionId,
-      turnThreshold: 3
-    }).catch(e => console.warn('[Real-Time Skill Router Warning]:', e.message));
+    // Evaluate Real-Time Skill Suggestions out-of-band (Disabled: pending real skill file validation)
+    // const { evaluateRealtimeSkillSuggestion } = await import('../services/taskClassifier.js');
+    // evaluateRealtimeSkillSuggestion({
+    //   orgId,
+    //   developerKeyId,
+    //   sessionId,
+    //   turnThreshold: 3
+    // }).catch(e => console.warn('[Real-Time Skill Router Warning]:', e.message));
 
     // 1. Fetch recent prompts in the active session to perform loop detection
     const sessionLogs = await query(

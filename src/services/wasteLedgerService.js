@@ -490,11 +490,18 @@ export function getModelRates(model, provider) {
     outputRate = 4.40 / 1000000;
     cacheReadRate = 0.70 / 1000000;   // Zhipu 50% prompt cache read discount ($0.70/MTok)
     cacheCreateRate = inputRate;
+  } else if (m.includes('3-5-haiku') || m.includes('3.5-haiku')) {
+    // Official Anthropic Claude 3.5 Haiku: $0.80/1M input, $4.00/1M output
+    inputRate = 0.80 / 1000000;
+    outputRate = 4.00 / 1000000;
+    cacheReadRate = 0.08 / 1000000;   // Anthropic 10% prompt cache read ($0.08/MTok)
+    cacheCreateRate = 1.00 / 1000000; // Anthropic 125% prompt cache creation ($1.00/MTok)
   } else if (m.includes('haiku')) {
-    inputRate = 1 / 1000000;
-    outputRate = 5 / 1000000;
-    cacheReadRate = 0.10 / 1000000;   // Anthropic Haiku 10% cache read ($0.10/MTok)
-    cacheCreateRate = 1.25 / 1000000; // Anthropic Haiku 125% cache creation
+    // Legacy Claude 3 Haiku: $0.25/1M input, $1.25/1M output
+    inputRate = 0.25 / 1000000;
+    outputRate = 1.25 / 1000000;
+    cacheReadRate = 0.025 / 1000000;
+    cacheCreateRate = 0.3125 / 1000000;
   } else if (m.includes('sonnet-5') || m.includes('sonnet5')) {
     // Official Anthropic Sonnet 5 Pricing ($2.00/1M input, $10.00/1M output - Permanent Aug 10, 2026)
     inputRate = 2 / 1000000;
@@ -547,9 +554,16 @@ export function getModelRates(model, provider) {
     outputRate = 5.00 / 1000000;
     cacheReadRate = 0.3125 / 1000000; // 25% cache read discount
     cacheCreateRate = inputRate;
-  } else if (m.includes('o1') || m.includes('o3')) {
-    inputRate = 15 / 1000000;
-    outputRate = 60 / 1000000;
+  } else if (m.includes('o3')) {
+    // Official OpenAI Pricing: o3 / o3-mini ($2.00/1M input, $8.00/1M output)
+    inputRate = 2.0 / 1000000;
+    outputRate = 8.0 / 1000000;
+    cacheReadRate = 1.00 / 1000000;   // OpenAI 50% prompt cache read discount ($1.00/MTok)
+    cacheCreateRate = inputRate;
+  } else if (m.includes('o1')) {
+    // Legacy OpenAI Pricing: o1 ($15.00/1M input, $60.00/1M output)
+    inputRate = 15.0 / 1000000;
+    outputRate = 60.0 / 1000000;
     cacheReadRate = 7.50 / 1000000;   // OpenAI o1 50% cache read ($7.50/MTok)
     cacheCreateRate = inputRate;
   } else if (m.includes('deepseek-v4-pro')) {

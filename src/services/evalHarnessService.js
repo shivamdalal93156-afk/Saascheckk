@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { query } from '../config/db.js';
 import { calculateCost } from '../routes/proxy.js';
-import { getModelRates } from './wasteLedgerService.js';
+import { getModelRates } from './modelPricingService.js';
 import { fetchWithRetry } from './suggestionGenerator.js';
 import { computeBreakpoints, applyBreakpoints } from './cacheBreakpointOptimizer.js';
 import { reconstructDiffContext } from './diffContextService.js';

@@ -671,7 +671,7 @@ router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
 
     const loopsRes = await query(
       `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
-              lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
+              lr.loop_details, NULL::text as resolved_prompt, lr.failed_reason, 
               COALESCE(wl.loop_waste_tokens, 0)::bigint as estimated_tokens_saved, 
               COALESCE(wl.loop_waste_usd, 0.0)::numeric as estimated_cost_saved, 
               lr.status, u.email as developer_email
@@ -1693,7 +1693,7 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
 
     const suggestionsRes = await query(
       `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
-              lr.loop_details, lr.resolved_prompt, lr.failed_reason, 
+              lr.loop_details, NULL::text as resolved_prompt, lr.failed_reason, 
               COALESCE(wl.loop_waste_tokens, 0)::bigint as estimated_tokens_saved, 
               COALESCE(wl.loop_waste_usd, 0.0)::numeric as estimated_cost_saved, 
               lr.status, lr.developer_key_id
@@ -2116,16 +2116,16 @@ export async function logRequestAsync({
           ]
         );
 
-        // Async trigger suggestion generation out-of-band
-        const { generateLoopResolution } = await import('../services/suggestionGenerator.js');
-        generateLoopResolution(
-          orgId,
-          sessionId,
-          developerKeyId,
-          projectName,
-          provider,
-          detection.loopPrompts
-        ).catch(e => console.error('[Loop Resolution Trigger Error]:', e.message));
+        // Async trigger suggestion generation out-of-band (Commented out: Prompt Optimizations text generation paused)
+        // const { generateLoopResolution } = await import('../services/suggestionGenerator.js');
+        // generateLoopResolution(
+        //   orgId,
+        //   sessionId,
+        //   developerKeyId,
+        //   projectName,
+        //   provider,
+        //   detection.loopPrompts
+        // ).catch(e => console.error('[Loop Resolution Trigger Error]:', e.message));
       }
     }
   } catch (err) {

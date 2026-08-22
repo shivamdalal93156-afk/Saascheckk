@@ -173,116 +173,114 @@ export default function AlertsTab({ token }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="max-w-3xl mx-auto space-y-6">
 
-        {/* Left Side: Loop Alerts List */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-foreground">Active Loop Alerts</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Caught redundant infinite request sequences needing mitigation</p>
-            </div>
-            <span className="text-xs font-mono font-bold bg-secondary px-2.5 py-1 rounded text-muted-foreground">
-              {loops.length} Alert{loops.length !== 1 ? 's' : ''}
-            </span>
-          </div>
-
-          {loops.length === 0 ? (
-            <div className="p-12 rounded-lg bg-card border border-border text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-secondary/50 flex items-center justify-center mx-auto text-primary">
-                <Sparkles className="w-5 h-5 text-emerald-500" />
+        {/* Left Side: Loop Alerts List (Disabled/Paused for now) */}
+        {false && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">Active Loop Alerts</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Caught redundant infinite request sequences needing mitigation</p>
               </div>
-              <h4 className="text-xs font-bold text-foreground">Zero stuck loops detected</h4>
-              <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-                No active infinite loop diagnostics. All virtual cost proxies are operating efficiently.
-              </p>
+              <span className="text-xs font-mono font-bold bg-secondary px-2.5 py-1 rounded text-muted-foreground">
+                {loops.length} Alert{loops.length !== 1 ? 's' : ''}
+              </span>
             </div>
-          ) : (
-            <div className="space-y-3">
-              {loops.map(loop => {
-                const isExpanded = expandedLoopId === loop.id;
-                // Parse loop details
-                const detailReason = loop.loop_details?.reason || 'Redundant sequential calls';
-                const score = loop.loop_details?.jaccard_score || 0.95;
-                return (
-                  <div key={loop.id} className="rounded-lg bg-card border border-border overflow-hidden transition-all shadow-md">
-                    {/* Collapsed Header */}
-                    <div className="p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] px-2 py-0.5 rounded border border-amber-500/20 bg-amber-500/10 text-amber-500 font-extrabold uppercase font-mono">
-                            STUCK LOOP
-                          </span>
-                          <span className="text-xs text-muted-foreground font-mono">Project: {loop.project_name}</span>
-                        </div>
-                        <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                          <User className="w-3.5 h-3.5 text-primary" />
-                          <span>{loop.developer_name}</span>
-                          <span className="text-muted-foreground/60 font-normal">in session</span>
-                          <span className="font-mono text-muted-foreground text-[11px]">{loop.session_id}</span>
-                        </h4>
-                      </div>
 
-                      {/* Right-aligned Stats & Quick Actions */}
-                      <div className="flex items-center gap-4 sm:self-center self-stretch justify-between">
-                        <div className="text-right">
-                          <div className="font-mono font-bold text-amber-500 text-xs">
-                            {formatUsdPrecise(Number(loop.estimated_cost_saved))} wasted
+            {loops.length === 0 ? (
+              <div className="p-12 rounded-lg bg-card border border-border text-center space-y-3">
+                <div className="w-12 h-12 rounded-full bg-secondary/50 flex items-center justify-center mx-auto text-primary">
+                  <Sparkles className="w-5 h-5 text-emerald-500" />
+                </div>
+                <h4 className="text-xs font-bold text-foreground">Zero stuck loops detected</h4>
+                <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
+                  No active infinite loop diagnostics. All virtual cost proxies are operating efficiently.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {loops.map(loop => {
+                  const isExpanded = expandedLoopId === loop.id;
+                  const detailReason = loop.loop_details?.reason || 'Redundant sequential calls';
+                  const score = loop.loop_details?.jaccard_score || 0.95;
+                  return (
+                    <div key={loop.id} className="rounded-lg bg-card border border-border overflow-hidden transition-all shadow-md">
+                      <div className="p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] px-2 py-0.5 rounded border border-amber-500/20 bg-amber-500/10 text-amber-500 font-extrabold uppercase font-mono">
+                              STUCK LOOP
+                            </span>
+                            <span className="text-xs text-muted-foreground font-mono">Project: {loop.project_name}</span>
                           </div>
-                          <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
-                            {loop.estimated_tokens_saved} tokens
-                          </div>
+                          <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-primary" />
+                            <span>{loop.developer_name}</span>
+                            <span className="text-muted-foreground/60 font-normal">in session</span>
+                            <span className="font-mono text-muted-foreground text-[11px]">{loop.session_id}</span>
+                          </h4>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => setExpandedLoopId(isExpanded ? null : loop.id)}
-                            type="button"
-                            className="p-1.5 rounded hover:bg-secondary text-muted-foreground hover:text-foreground transition"
-                            title={isExpanded ? 'Collapse' : 'Expand Details'}
-                          >
-                            {isExpanded ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                          </button>
-                          <button
-                            onClick={() => handleDismissLoop(loop.id)}
-                            type="button"
-                            className="p-1.5 rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-500 transition"
-                            title="Dismiss Alert"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                        <div className="flex items-center gap-4 sm:self-center self-stretch justify-between">
+                          <div className="text-right">
+                            <div className="font-mono font-bold text-amber-500 text-xs">
+                              {formatUsdPrecise(Number(loop.estimated_cost_saved))} wasted
+                            </div>
+                            <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                              {loop.estimated_tokens_saved} tokens
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => setExpandedLoopId(isExpanded ? null : loop.id)}
+                              type="button"
+                              className="p-1.5 rounded hover:bg-secondary text-muted-foreground hover:text-foreground transition"
+                              title={isExpanded ? 'Collapse' : 'Expand Details'}
+                            >
+                              {isExpanded ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                            <button
+                              onClick={() => handleDismissLoop(loop.id)}
+                              type="button"
+                              className="p-1.5 rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-500 transition"
+                              title="Dismiss Alert"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                       </div>
+
+                      {isExpanded && (
+                        <div className="px-4 pb-4 pt-2 border-t border-border bg-secondary/20 space-y-3.5 animate-slide-in-up">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[11px]">
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">Diagnostic Detail</span>
+                              <div className="p-2.5 rounded bg-card border border-border space-y-1">
+                                <div><span className="text-muted-foreground">Trigger Reason:</span> <span className="font-semibold text-foreground">{detailReason}</span></div>
+                                <div><span className="text-muted-foreground">Similarity Coefficient:</span> <span className="font-mono text-foreground font-bold">{(score * 100).toFixed(1)}% match</span></div>
+                                <div><span className="text-muted-foreground">Detected:</span> <span className="font-mono text-foreground">{new Date(loop.flagged_at).toLocaleString()}</span></div>
+                              </div>
+                            </div>
+
+                            <div>
+                              <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">Grounding Recommendation</span>
+                              <div className="p-2.5 rounded bg-card border border-border text-foreground leading-relaxed whitespace-pre-line italic">
+                                {loop.resolved_prompt ? loop.resolved_prompt : "No mitigation suggestion generated. Check prompt configuration."}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
-
-                    {/* Expanded details panel */}
-                    {isExpanded && (
-                      <div className="px-4 pb-4 pt-2 border-t border-border bg-secondary/20 space-y-3.5 animate-slide-in-up">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[11px]">
-                          <div>
-                            <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">Diagnostic Detail</span>
-                            <div className="p-2.5 rounded bg-card border border-border space-y-1">
-                              <div><span className="text-muted-foreground">Trigger Reason:</span> <span className="font-semibold text-foreground">{detailReason}</span></div>
-                              <div><span className="text-muted-foreground">Similarity Coefficient:</span> <span className="font-mono text-foreground font-bold">{(score * 100).toFixed(1)}% match</span></div>
-                              <div><span className="text-muted-foreground">Detected:</span> <span className="font-mono text-foreground">{new Date(loop.flagged_at).toLocaleString()}</span></div>
-                            </div>
-                          </div>
-
-                          <div>
-                            <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">Grounding Recommendation</span>
-                            <div className="p-2.5 rounded bg-card border border-border text-foreground leading-relaxed whitespace-pre-line italic">
-                              {loop.resolved_prompt ? loop.resolved_prompt : "No mitigation suggestion generated. Check prompt configuration."}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Right Side: Budget Threshold Settings Card */}
         <div className="space-y-4">

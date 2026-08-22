@@ -34,24 +34,10 @@ export async function verifyLoopResolution(loopResolutionId) {
   const { org_id: orgId, session_id: sessionId, loop_details: loopDetails } = resolution;
   let candidatePrompt = resolution.resolved_prompt;
 
-  // If candidate prompt is not yet crafted, invoke platform AI candidate generator (§4.2)
+  // If candidate prompt is not crafted, return unverified (Prompt Optimizations text generation paused)
   if (!candidatePrompt) {
-    console.log(`[Loop Verification] Candidate prompt null for ${loopResolutionId}. Crafting candidate via platform AI...`);
-    try {
-      const { queryDeepSeekAnalyst } = await import('./suggestionGenerator.js');
-      const genResult = await queryDeepSeekAnalyst(orgId, sessionId, 1);
-      candidatePrompt = genResult.resolvedPrompt;
-      console.log(`[Loop Verification] Successfully crafted candidate prompt via platform AI: "${candidatePrompt}"`);
-    } catch (genErr) {
-      console.warn(`[Loop Verification] Candidate prompt crafting failed:`, genErr.message);
-      await query(
-        `UPDATE public.loop_resolutions 
-         SET verification_status = 'verification_failed', verified_at = NOW() 
-         WHERE id = $1`,
-        [loopResolutionId]
-      );
-      return { verified: false, reason: `Candidate generation failed: ${genErr.message}` };
-    }
+    console.log(`[Loop Verification] Candidate prompt null for ${loopResolutionId}. Skipping LLM prompt crafting (Prompt Optimizations feature disabled).`);
+    return { verified: false, reason: 'Prompt Optimizations feature disabled' };
   }
 
   // 2. Check Session Termination / Abandonment Status (Signal 5)

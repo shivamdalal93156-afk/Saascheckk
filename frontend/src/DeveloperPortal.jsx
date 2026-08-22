@@ -477,22 +477,25 @@ export default function DeveloperPortal({ token, onLogout }) {
             <span>Token Usage Breakdown</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('suggestions')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-              activeTab === 'suggestions'
-                ? 'bg-primary text-primary-foreground shadow-md'
-                : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-            }`}
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Prompt Optimizations</span>
-            {suggestions.length > 0 && (
-              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold">
-                {suggestions.length}
-              </span>
-            )}
-          </button>
+          {/* Prompt Optimizations Tab (Disabled/Paused) */}
+          {false && (
+            <button
+              onClick={() => setActiveTab('suggestions')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeTab === 'suggestions'
+                  ? 'bg-primary text-primary-foreground shadow-md'
+                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Prompt Optimizations</span>
+              {suggestions.length > 0 && (
+                <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold">
+                  {suggestions.length}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('library')}
@@ -841,8 +844,8 @@ EOF`;
           </div>
         )}
 
-        {/* TAB 3: MY SUGGESTIONS */}
-        {activeTab === 'suggestions' && (
+        {/* TAB 3: MY SUGGESTIONS (Disabled/Paused) */}
+        {false && activeTab === 'suggestions' && (
           <div className="space-y-4">
             {suggestionsLoading ? (
               <div className="p-8 text-center text-muted-foreground text-xs">Loading prompt suggestions...</div>

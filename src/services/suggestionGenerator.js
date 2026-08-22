@@ -248,44 +248,14 @@ Rules:
  */
 export async function generateLoopResolution(orgId, sessionId, developerKeyId, projectName, provider, loopPrompts) {
   try {
-    const result = await queryDeepSeekAnalyst(orgId, sessionId, 1);
-    
-    const resUpdate = await query(
-      `UPDATE loop_resolutions 
-       SET resolved_prompt = $1, 
-           failed_reason = $2, 
-           estimated_tokens_saved = $3, 
-           estimated_cost_saved = $4,
-           status = 'resolved'
-       WHERE org_id = $5 AND session_id = $6
-       RETURNING id`,
-      [
-        result.resolvedPrompt, 
-        result.failedReason, 
-        result.estimatedTokensSaved, 
-        result.estimatedCostSaved, 
-        orgId, 
-        sessionId
-      ]
-    );
-
-    console.log(`[SaaSCheck Loop Analyst] Successfully generated batch loop resolution for session ${sessionId}`);
-
-    // Trigger Out-of-Band Prompt-Optimization Verification Loop (§7)
-    if (resUpdate.rows.length > 0) {
-      const loopResId = resUpdate.rows[0].id;
-      const { verifyLoopResolution } = await import('./loopVerificationService.js');
-      await verifyLoopResolution(loopResId);
-    }
-
+    // Commented out: Prompt Optimizations text generation paused
+    // const result = await queryDeepSeekAnalyst(orgId, sessionId, 1);
+    // const resUpdate = await query(...);
+    console.log(`[SaaSCheck Loop Analyst] Skipped batch loop resolution LLM prompt text generation for session ${sessionId} (Prompt Optimizations feature disabled).`);
+    return null;
   } catch (err) {
-    console.error('[SaaSCheck Loop Analyst Exception] Fail-open catch:', err.message);
-    await query(
-      `UPDATE loop_resolutions 
-       SET status = 'failed_to_resolve', failed_reason = $1
-       WHERE org_id = $2 AND session_id = $3`,
-      [`Resolution failed: ${err.message}`, orgId, sessionId]
-    ).catch(e => console.error('Secondary error saving failed loop status:', e.message));
+    console.error('Error in generateLoopResolution:', err.message);
+    return null;
   }
 }
 

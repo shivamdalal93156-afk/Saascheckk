@@ -126,7 +126,11 @@ export async function cachedFetch(url, token, staleTime = 60000, onBackgroundUpd
             listeners[url].forEach(setter => setter(result));
           }
         })
-        .catch(err => console.warn('[Background Revalidate Error]:', err.message));
+        .catch(err => {
+          if (!err.message.includes('403') && !err.message.includes('401')) {
+            console.warn('[Background Revalidate Error]:', err.message);
+          }
+        });
     }
     return cached.data;
   }
@@ -173,7 +177,9 @@ export function prefetchData(url, token, staleTime = 60000) {
       }
     })
     .catch(err => {
-      console.warn('[Cache Prefetch Warning]:', err.message);
+      if (!err.message.includes('403') && !err.message.includes('401')) {
+        console.warn('[Cache Prefetch Warning]:', err.message);
+      }
     });
 }
 

@@ -186,11 +186,13 @@ export default function App() {
 
   useEffect(() => {
     if (token) {
-      // Background prefetch for all dashboard data to guarantee instant tab switches
-      prefetchData('/api/dashboard/rollup', token);
-      prefetchData('/api/teams/spend-summary', token);
-      prefetchData('/api/organization/waste-summary', token);
-      prefetchData('/api/organization/weekly-insights', token);
+      // Background prefetch for admin dashboard data (only for admin roles)
+      if (userRole !== 'developer') {
+        prefetchData('/api/dashboard/rollup', token);
+        prefetchData('/api/teams/spend-summary', token);
+        prefetchData('/api/organization/waste-summary', token);
+        prefetchData('/api/organization/weekly-insights', token);
+      }
 
       fetch('/api/auth/me', {
         headers: { 'Authorization': `Bearer ${token}` }
@@ -204,7 +206,7 @@ export default function App() {
         })
         .catch(err => console.error(err));
     }
-  }, [token]);
+  }, [token, userRole]);
 
   const handleConvertOrgSubmit = async (e) => {
     e.preventDefault();
@@ -369,9 +371,9 @@ export default function App() {
     localStorage.removeItem('saascheck_token');
   };
 
-  // Fetch integrations and usage data when orgId/token changes
+  // Fetch integrations and usage data when orgId/token changes (Admin roles only)
   useEffect(() => {
-    if (token && orgId) {
+    if (token && orgId && userRole !== 'developer') {
       fetchIntegrations();
       fetchUsageData();
       fetchInfraData();
@@ -382,7 +384,7 @@ export default function App() {
       setInfraRows([]);
       setManualRows([]);
     }
-  }, [token, orgId]);
+  }, [token, orgId, userRole]);
 
   // API Call: List Integrations
   const fetchIntegrations = async () => {

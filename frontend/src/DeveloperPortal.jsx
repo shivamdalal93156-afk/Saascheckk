@@ -14,7 +14,9 @@ import {
   User,
   Zap,
   X,
-  Loader2
+  Loader2,
+  Cpu,
+  DollarSign
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 export default function DeveloperPortal({ token, onLogout }) {

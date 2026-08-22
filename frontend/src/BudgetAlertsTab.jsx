@@ -284,111 +284,112 @@ export default function BudgetAlertsTab({ token }) {
         </div>
       </div>
 
-      {/* SECTION 2: Active Loop Alerts & Prompt Optimization Resolutions */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-4">
-          <div>
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-amber-400" />
-              <span>Active Loop Alerts & Prompt Optimizations</span>
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Automated detection of infinite loops, redundant tokens, and AI prompt fixes</p>
+      {/* SECTION 2: Active Loop Alerts & Prompt Optimization Resolutions (Disabled/Paused) */}
+      {false && (
+        <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
+          <div className="flex items-center justify-between border-b border-border/60 pb-4">
+            <div>
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-amber-400" />
+                <span>Active Loop Alerts & Prompt Optimizations</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Automated detection of infinite loops, redundant tokens, and AI prompt fixes</p>
+            </div>
+            <span className="px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-extrabold">
+              {loops.length} Alerts Active
+            </span>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-extrabold">
-            {loops.length} Alerts Active
-          </span>
-        </div>
 
-        {loops.length === 0 ? (
-          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border flex flex-col items-center gap-2">
-            <CheckCircle2 className="w-8 h-8 text-emerald-500 dark:text-sky-400" />
-            <span className="font-bold text-foreground">No active loop alerts detected!</span>
-            <span>Your AI prompt executions are operating cleanly with no infinite loops flagged.</span>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {loops.map((loop) => {
-              const isExpanded = expandedLoopId === loop.id;
-              let detailsObj = {};
-              try {
-                detailsObj = typeof loop.loop_details === 'string' ? JSON.parse(loop.loop_details) : (loop.loop_details || {});
-              } catch (e) {
-                detailsObj = {};
-              }
+          {loops.length === 0 ? (
+            <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border flex flex-col items-center gap-2">
+              <CheckCircle2 className="w-8 h-8 text-emerald-500 dark:text-sky-400" />
+              <span className="font-bold text-foreground">No active loop alerts detected!</span>
+              <span>Your AI prompt executions are operating cleanly with no infinite loops flagged.</span>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {loops.map((loop) => {
+                const isExpanded = expandedLoopId === loop.id;
+                let detailsObj = {};
+                try {
+                  detailsObj = typeof loop.loop_details === 'string' ? JSON.parse(loop.loop_details) : (loop.loop_details || {});
+                } catch (e) {
+                  detailsObj = {};
+                }
 
-              return (
-                <div key={loop.id} className="border border-border rounded-xl bg-secondary/20 overflow-hidden shadow-sm transition-all hover:border-border/80">
-                  <div className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
-                        <AlertTriangle className="w-5 h-5 text-amber-400" />
+                return (
+                  <div key={loop.id} className="border border-border rounded-xl bg-secondary/20 overflow-hidden shadow-sm transition-all hover:border-border/80">
+                    <div className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                          <AlertTriangle className="w-5 h-5 text-amber-400" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-bold text-sm text-foreground">{loop.project_name || 'Stuck Loop Flagged'}</h4>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase">
+                              {loop.status}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Developer: <span className="text-foreground font-semibold">{loop.developer_email || 'Dev Key'}</span> • Flagged: {new Date(loop.flagged_at).toLocaleString()}
+                          </p>
+                        </div>
                       </div>
-                      <div>
+
+                      <div className="flex items-center gap-4">
+                        <div className="text-right font-mono">
+                          <div className="text-xs font-bold text-amber-400">Save {formatUsdPrecise(loop.estimated_cost_saved)}</div>
+                          <div className="text-[10px] text-muted-foreground">{(loop.estimated_tokens_saved || 0).toLocaleString()} tokens saveable</div>
+                        </div>
+
                         <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-sm text-foreground">{loop.project_name || 'Stuck Loop Flagged'}</h4>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase">
-                            {loop.status}
-                          </span>
+                          <button
+                            onClick={() => setExpandedLoopId(isExpanded ? null : loop.id)}
+                            className="px-3 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all"
+                          >
+                            {isExpanded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            <span>{isExpanded ? 'Hide Fix' : 'View Fix'}</span>
+                          </button>
+                          <button
+                            onClick={() => handleDismissLoop(loop.id)}
+                            className="p-1.5 rounded-lg bg-destructive/10 hover:bg-destructive/20 text-destructive transition-all"
+                            title="Dismiss Alert"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Developer: <span className="text-foreground font-semibold">{loop.developer_email || 'Dev Key'}</span> • Flagged: {new Date(loop.flagged_at).toLocaleString()}
-                        </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-4">
-                      <div className="text-right font-mono">
-                        <div className="text-xs font-bold text-amber-400">Save {formatUsdPrecise(loop.estimated_cost_saved)}</div>
-                        <div className="text-[10px] text-muted-foreground">{(loop.estimated_tokens_saved || 0).toLocaleString()} tokens saveable</div>
-                      </div>
+                    {isExpanded && (
+                      <div className="p-4 bg-background border-t border-border space-y-3 text-xs animate-fade-in">
+                        <div className="flex items-center gap-2 font-bold text-primary">
+                          <Sparkles className="w-4 h-4" />
+                          <span>AI Optimization Recommendation</span>
+                        </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setExpandedLoopId(isExpanded ? null : loop.id)}
-                          className="px-3 py-1.5 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all"
-                        >
-                          {isExpanded ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          <span>{isExpanded ? 'Hide Fix' : 'View Fix'}</span>
-                        </button>
-                        <button
-                          onClick={() => handleDismissLoop(loop.id)}
-                          className="p-1.5 rounded-lg bg-destructive/10 hover:bg-destructive/20 text-destructive transition-all"
-                          title="Dismiss Alert"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {loop.resolved_prompt ? (
+                          <div className="space-y-2">
+                            <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Suggested Optimized Prompt:</span>
+                            <pre className="p-3 rounded-lg bg-card border border-border font-mono text-xs text-foreground overflow-x-auto whitespace-pre-wrap">
+                              {loop.resolved_prompt}
+                            </pre>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-muted-foreground italic">
+                            Reason: {loop.failed_reason || 'Loop pattern detected. Refactor prompt parameters to avoid repetitive generation.'}
+                          </p>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </div>
-
-                  {/* Expandable Prompt Resolution Suggestion Card */}
-                  {isExpanded && (
-                    <div className="p-4 bg-background border-t border-border space-y-3 text-xs animate-fade-in">
-                      <div className="flex items-center gap-2 font-bold text-primary">
-                        <Sparkles className="w-4 h-4" />
-                        <span>AI Optimization Recommendation</span>
-                      </div>
-
-                      {loop.resolved_prompt ? (
-                        <div className="space-y-2">
-                          <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Suggested Optimized Prompt:</span>
-                          <pre className="p-3 rounded-lg bg-card border border-border font-mono text-xs text-foreground overflow-x-auto whitespace-pre-wrap">
-                            {loop.resolved_prompt}
-                          </pre>
-                        </div>
-                      ) : (
-                        <p className="text-xs text-muted-foreground italic">
-                          Reason: {loop.failed_reason || 'Loop pattern detected. Refactor prompt parameters to avoid repetitive generation.'}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
     </div>
   );

@@ -655,39 +655,9 @@ router.get('/team-usage-summary', requireAuth, requireAdmin, async (req, res) =>
   }
 });
 
-// GET /api/loop-resolutions - List loop resolutions (Admin Only)
+// GET /api/loop-resolutions - List loop resolutions (Admin Only) - Disabled/Paused
 router.get('/loop-resolutions', requireAuth, requireAdmin, async (req, res) => {
-  const org_id = req.user.orgId;
-  const { developer_key_id } = req.query;
-
-  try {
-    let whereClause = `WHERE lr.org_id = $1 AND lr.status != 'dismissed'`;
-    const params = [org_id];
-
-    if (developer_key_id && developer_key_id.trim() !== '') {
-      params.push(developer_key_id.trim());
-      whereClause += ` AND lr.developer_key_id = $${params.length}`;
-    }
-
-    const loopsRes = await query(
-      `SELECT lr.id, lr.session_id, lr.project_name, lr.flagged_at::text as flagged_at, 
-              lr.loop_details, NULL::text as resolved_prompt, lr.failed_reason, 
-              COALESCE(wl.loop_waste_tokens, 0)::bigint as estimated_tokens_saved, 
-              COALESCE(wl.loop_waste_usd, 0.0)::numeric as estimated_cost_saved, 
-              lr.status, u.email as developer_email
-       FROM public.loop_resolutions lr
-       JOIN developer_keys dk ON lr.developer_key_id = dk.id
-       JOIN auth.users u ON dk.user_id = u.id
-       LEFT JOIN public.waste_ledger wl ON lr.session_id = wl.session_id AND lr.org_id = wl.org_id
-       ${whereClause}
-       ORDER BY lr.flagged_at DESC`,
-      params
-    );
-    return res.json(loopsRes.rows);
-  } catch (err) {
-    console.error('Error fetching loop resolutions:', err.message);
-    return res.status(500).json({ error: 'Internal server error.' });
-  }
+  return res.json([]);
 });
 
 // PATCH /api/loop-resolutions/:id - Dismiss loop resolution (Admin Only)

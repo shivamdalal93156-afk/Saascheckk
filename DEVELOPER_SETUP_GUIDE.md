@@ -8,9 +8,9 @@ Base requirement for all tools below: a SaaSCheck virtual key (`sk-live-...`) fr
 
 | Protocol | Base URL | Auth Header / Format |
 |---|---|---|
-| **Anthropic-compatible** | `https://www.saascheck.software/api/proxy/anthropic-compatible` | `x-api-key: sk-live-...` |
-| **OpenAI-compatible** | `https://www.saascheck.software/api/proxy/openai-compatible/v1` | `Authorization: Bearer sk-live-...` |
-| **Gemini-compatible** | `https://www.saascheck.software/api/proxy/gemini-compatible` | `x-api-key: sk-live-...` or `?key=sk-live-...` |
+| **Anthropic-compatible** | `https://api.saascheck.software/api/proxy/anthropic-compatible` | `x-api-key: sk-live-...` |
+| **OpenAI-compatible** | `https://api.saascheck.software/api/proxy/openai-compatible/v1` | `Authorization: Bearer sk-live-...` |
+| **Gemini-compatible** | `https://api.saascheck.software/api/proxy/gemini-compatible` | `x-api-key: sk-live-...` or `?key=sk-live-...` |
 
 ---
 
@@ -18,19 +18,19 @@ Base requirement for all tools below: a SaaSCheck virtual key (`sk-live-...`) fr
 
 ### Temporary (current session only)
 ```powershell
-$env:ANTHROPIC_BASE_URL = "https://www.saascheck.software/api/proxy/anthropic-compatible"
+$env:ANTHROPIC_BASE_URL = "https://api.saascheck.software/api/proxy/anthropic-compatible"
 $env:ANTHROPIC_API_KEY = "sk-live-xxxxxxxx"
 
-$env:OPENAI_BASE_URL = "https://www.saascheck.software/api/proxy/openai-compatible/v1"
+$env:OPENAI_BASE_URL = "https://api.saascheck.software/api/proxy/openai-compatible/v1"
 $env:OPENAI_API_KEY = "sk-live-xxxxxxxx"
 ```
 
 ### Permanent (persists across reboots)
 ```powershell
-[System.Environment]::SetEnvironmentVariable("ANTHROPIC_BASE_URL", "https://www.saascheck.software/api/proxy/anthropic-compatible", "User")
+[System.Environment]::SetEnvironmentVariable("ANTHROPIC_BASE_URL", "https://api.saascheck.software/api/proxy/anthropic-compatible", "User")
 [System.Environment]::SetEnvironmentVariable("ANTHROPIC_API_KEY", "sk-live-xxxxxxxx", "User")
 
-[System.Environment]::SetEnvironmentVariable("OPENAI_BASE_URL", "https://www.saascheck.software/api/proxy/openai-compatible/v1", "User")
+[System.Environment]::SetEnvironmentVariable("OPENAI_BASE_URL", "https://api.saascheck.software/api/proxy/openai-compatible/v1", "User")
 [System.Environment]::SetEnvironmentVariable("OPENAI_API_KEY", "sk-live-xxxxxxxx", "User")
 ```
 *Note: Restart your terminal after running the permanent commands.*
@@ -41,19 +41,19 @@ $env:OPENAI_API_KEY = "sk-live-xxxxxxxx"
 
 ### Temporary (current session only)
 ```bash
-export ANTHROPIC_BASE_URL="https://www.saascheck.software/api/proxy/anthropic-compatible"
+export ANTHROPIC_BASE_URL="https://api.saascheck.software/api/proxy/anthropic-compatible"
 export ANTHROPIC_API_KEY="sk-live-xxxxxxxx"
 
-export OPENAI_BASE_URL="https://www.saascheck.software/api/proxy/openai-compatible/v1"
+export OPENAI_BASE_URL="https://api.saascheck.software/api/proxy/openai-compatible/v1"
 export OPENAI_API_KEY="sk-live-xxxxxxxx"
 ```
 
 ### Permanent (add to shell profile)
 ```bash
 cat >> ~/.bashrc << 'EOF'
-export ANTHROPIC_BASE_URL="https://www.saascheck.software/api/proxy/anthropic-compatible"
+export ANTHROPIC_BASE_URL="https://api.saascheck.software/api/proxy/anthropic-compatible"
 export ANTHROPIC_API_KEY="sk-live-xxxxxxxx"
-export OPENAI_BASE_URL="https://www.saascheck.software/api/proxy/openai-compatible/v1"
+export OPENAI_BASE_URL="https://api.saascheck.software/api/proxy/openai-compatible/v1"
 export OPENAI_API_KEY="sk-live-xxxxxxxx"
 EOF
 source ~/.bashrc
@@ -68,14 +68,14 @@ Claude Code automatically reads `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY`. On
 
 **Linux / macOS:**
 ```bash
-export ANTHROPIC_BASE_URL="https://www.saascheck.software/api/proxy/anthropic-compatible"
+export ANTHROPIC_BASE_URL="https://api.saascheck.software/api/proxy/anthropic-compatible"
 export ANTHROPIC_API_KEY="sk-live-xxxxxxxx"
 claude
 ```
 
 **PowerShell:**
 ```powershell
-$env:ANTHROPIC_BASE_URL = "https://www.saascheck.software/api/proxy/anthropic-compatible"
+$env:ANTHROPIC_BASE_URL = "https://api.saascheck.software/api/proxy/anthropic-compatible"
 $env:ANTHROPIC_API_KEY = "sk-live-xxxxxxxx"
 claude
 ```
@@ -93,7 +93,7 @@ cat > ~/.config/opencode/config.json << 'EOF'
   "provider": {
     "anthropic": {
       "options": {
-        "baseURL": "https://www.saascheck.software/api/proxy/anthropic-compatible",
+        "baseURL": "https://api.saascheck.software/api/proxy/anthropic-compatible",
         "apiKey": "sk-live-xxxxxxxx"
       }
     }
@@ -110,7 +110,7 @@ EOF
 1. Open **Settings → Cursor Settings → Models**.
 2. Toggle **OpenAI API Key** ON, and click **Override OpenAI Base URL**.
 3. Configure:
-   - **Base URL**: `https://www.saascheck.software/api/proxy/openai-compatible/v1`
+   - **Base URL**: `https://api.saascheck.software/api/proxy/openai-compatible/v1`
    - **API Key**: `sk-live-xxxxxxxx`
 4. Click **Verify** to confirm the connection.
 5. Select and enable the models you want routed through SaaSCheck.
@@ -128,7 +128,7 @@ Edit `~/.continue/config.json`:
       "title": "SaaSCheck - Claude Sonnet 5",
       "provider": "anthropic",
       "model": "claude-sonnet-5",
-      "apiBase": "https://www.saascheck.software/api/proxy/anthropic-compatible",
+      "apiBase": "https://api.saascheck.software/api/proxy/anthropic-compatible",
       "apiKey": "sk-live-xxxxxxxx"
     }
   ]
@@ -138,7 +138,7 @@ Edit `~/.continue/config.json`:
 ### Cline Extension
 1. Open Cline sidebar → **Settings** (gear icon).
 2. **API Provider**: Select `Anthropic`.
-3. **Anthropic Base URL**: `https://www.saascheck.software/api/proxy/anthropic-compatible`
+3. **Anthropic Base URL**: `https://api.saascheck.software/api/proxy/anthropic-compatible`
 4. **API Key**: `sk-live-xxxxxxxx`
 5. Click **Save**.
 

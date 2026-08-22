@@ -738,7 +738,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                 {/* Setup Instructions Card */}
                 {(() => {
                   const virtualKey = activeKeyObject.api_key || 'sk-live-xxxxxxxx';
-                  const rawUrl = activeKeyObject.custom_domain || activeKeyObject.proxy_base_url || 'https://www.saascheck.software/api/proxy/anthropic-compatible';
+                  const rawUrl = activeKeyObject.custom_domain || activeKeyObject.proxy_base_url || 'https://api.saascheck.software/api/proxy/anthropic-compatible';
 
                   let hostBase = rawUrl;
                   if (hostBase.startsWith('http://') && (hostBase.includes('saascheck.software') || hostBase.includes('vercel.app'))) {
@@ -750,7 +750,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                   } else if (hostBase.includes('/api')) {
                     hostBase = hostBase.split('/api')[0] + '/api/proxy';
                   } else {
-                    hostBase = 'https://www.saascheck.software/api/proxy';
+                    hostBase = 'https://api.saascheck.software/api/proxy';
                   }
 
                   const anthropicBaseUrl = `${hostBase}/anthropic-compatible`;

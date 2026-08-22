@@ -42,11 +42,11 @@
     },
     {
       "src": "/api/(.*)",
-      "dest": "api/index.js"
+      "dest": "https://saascheckk.onrender.com/api/$1"
     },
     {
       "src": "/health",
-      "dest": "api/index.js"
+      "dest": "https://saascheckk.onrender.com/health"
     },
     {
       "src": "/sitemap.xml",

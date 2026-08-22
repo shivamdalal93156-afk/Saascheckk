@@ -1157,9 +1157,10 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
       );
     }
     const baseMode = compatibilityMode || 'openai-compatible';
-    const host = req.get('host') || 'www.saascheck.software';
+    const host = req.get('host') || 'api.saascheck.software';
     const proto = host.includes('localhost') ? req.protocol : 'https';
-    const proxyBaseUrl = `${proto}://${host}/api/proxy/${baseMode}${baseMode === 'openai-compatible' ? '/v1' : ''}`;
+    const proxyBase = host.includes('localhost') ? `${proto}://${host}` : 'https://api.saascheck.software';
+    const proxyBaseUrl = `${proxyBase}/api/proxy/${baseMode}${baseMode === 'openai-compatible' ? '/v1' : ''}`;
 
     const generatedKeys = [];
 
@@ -1508,9 +1509,10 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
 
     const keys = keyRes.rows.map(row => {
       const mode = row.compatibility_mode || 'openai-compatible';
-      const host = req.get('host') || 'www.saascheck.software';
+      const host = req.get('host') || 'api.saascheck.software';
       const proto = host.includes('localhost') ? req.protocol : 'https';
-      let proxyBaseUrl = row.custom_domain || `${proto}://${host}/api/proxy/${mode}`;
+      const proxyHost = host.includes('localhost') ? `${proto}://${host}` : 'https://api.saascheck.software';
+      let proxyBaseUrl = row.custom_domain || `${proxyHost}/api/proxy/${mode}`;
       if (proxyBaseUrl.startsWith('http://') && (proxyBaseUrl.includes('saascheck.software') || proxyBaseUrl.includes('vercel.app'))) {
         proxyBaseUrl = proxyBaseUrl.replace('http://', 'https://');
       }

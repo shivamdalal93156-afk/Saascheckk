@@ -2938,6 +2938,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         const reader = activeReader || upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
         let isFirstChunk = true;
+        let sseBuffer = '';
 
         try {
           while (true) {
@@ -2958,8 +2959,9 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
             }
 
             try {
-              const chunkStr = decoder.decode(value, { stream: true });
-              const lines = chunkStr.split('\n');
+              sseBuffer += decoder.decode(value, { stream: true });
+              const lines = sseBuffer.split('\n');
+              sseBuffer = lines.pop() || '';
               for (const line of lines) {
                 const trimmed = line.trim();
                 if (trimmed.startsWith('data: ')) {
@@ -2983,6 +2985,17 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
               }
             } catch (err) {
               // Fail-open response parsing error
+            }
+          }
+          if (sseBuffer.trim().startsWith('data: ')) {
+            const dataStr = sseBuffer.trim().slice(6);
+            if (dataStr !== '[DONE]') {
+              try {
+                const parsed = JSON.parse(dataStr);
+                if (parsed.choices?.[0]?.delta?.content) {
+                  fullCompletionText += parsed.choices[0].delta.content;
+                }
+              } catch (e) {}
             }
           }
         } catch (streamErr) {

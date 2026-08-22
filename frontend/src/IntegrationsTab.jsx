@@ -2,212 +2,143 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   HardDrive,
   Key,
-  Layers,
-  PlusCircle,
-  Trash2,
   Copy,
   Check,
   Loader2,
   Sparkles,
   CheckCircle2,
   Terminal,
-  ShieldCheck,
-  Users,
-  User,
-  ArrowRight,
-  Search,
-  ChevronDown
+  ChevronDown,
+  Globe,
+  Lock
 } from 'lucide-react';
 
-const MODEL_GROUPS = [
+const PROVIDER_OPTIONS = [
   {
-    provider: 'OpenAI',
-    models: [
-      { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol (Flagship Reasoning & Coding)' },
-      { id: 'gpt-4o', label: 'GPT-4o (Legacy Multimodal)' },
-      { id: 'gpt-4o-mini', label: 'GPT-4o-mini (Legacy Cost-Efficient)' },
-      { id: 'o3', label: 'o3 (Legacy Reasoning Benchmark)' }
-    ]
+    id: 'OpenAI',
+    name: 'OpenAI',
+    badge: 'Tier 1 Flagship',
+    badgeColor: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
+    description: 'GPT-5.6 Sol, GPT-4o, o3, and GPT-4o-mini',
+    placeholder: 'sk-proj-... or sk-...'
   },
   {
-    provider: 'Anthropic',
-    models: [
-      { id: 'claude-opus-5', label: 'Claude Opus 5 (Heavyweight Reasoning & Analysis)' },
-      { id: 'claude-sonnet-5', label: 'Claude Sonnet 5 (Coding & Agentic Intelligence)' },
-      { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (Legacy Coding)' },
-      { id: 'claude-3-5-haiku', label: 'Claude 3.5 Haiku (Legacy Fast)' },
-      { id: 'claude-3-opus', label: 'Claude 3 Opus (Legacy Analysis)' }
-    ]
+    id: 'Anthropic',
+    name: 'Anthropic',
+    badge: 'Coding & Agents',
+    badgeColor: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+    description: 'Claude Opus 5, Claude Sonnet 5, Claude 3.5 Haiku',
+    placeholder: 'sk-ant-api03-...'
   },
   {
-    provider: 'Google Gemini',
-    models: [
-      { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview (Deep Reasoning)' },
-      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Fast Multimodal)' },
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Legacy)' },
-      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Legacy)' },
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Legacy)' }
-    ]
+    id: 'Google Gemini',
+    name: 'Google Gemini',
+    badge: 'Multimodal',
+    badgeColor: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20',
+    description: 'Gemini 3.1 Pro Preview, Gemini 3.6 Flash',
+    placeholder: 'AIzaSy...'
   },
   {
-    provider: 'DeepSeek',
-    models: [
-      { id: 'deepseek-v4-pro', label: 'DeepSeek-V4 Pro (High-Tier Reasoning)' },
-      { id: 'deepseek-v4-flash', label: 'DeepSeek-V4 Flash (Ultra-Fast MoE)' }
-    ]
+    id: 'DeepSeek',
+    name: 'DeepSeek',
+    badge: 'Dynamic Peak/Off-Peak',
+    badgeColor: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20',
+    description: 'DeepSeek-V4 Pro, DeepSeek-V4 Flash',
+    placeholder: 'sk-...'
   },
   {
-    provider: 'GLM (Zhipu)',
-    models: [
-      { id: 'glm-5.2', label: 'GLM-5.2 (Flagship Bilingual & Coding)' }
-    ]
+    id: 'Zhipu (GLM)',
+    name: 'Zhipu (GLM)',
+    badge: 'Bilingual Reasoning',
+    badgeColor: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20',
+    description: 'GLM-5.2 Flagship Reasoning',
+    placeholder: 'api_key.secret_key...'
   },
   {
-    provider: 'Modal.com',
-    models: [
-      { id: 'moonshotai/Kimi-K3', label: 'Kimi K3 (Modal Shared Endpoint)' }
-    ]
+    id: 'Modal.com',
+    name: 'Modal.com',
+    badge: 'Custom Deployment',
+    badgeColor: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20',
+    description: 'Modal Serverless Container Endpoint',
+    placeholder: 'sk-modal-... or endpoint token'
   },
   {
-    provider: 'OpenRouter',
-    models: [
-      { id: 'openai/gpt-5.6-sol', label: 'GPT-5.6 Sol (OpenRouter)' },
-      { id: 'anthropic/claude-sonnet-5', label: 'Claude Sonnet 5 (OpenRouter)' },
-      { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro (OpenRouter)' },
-      { id: 'z-ai/glm-5.2', label: 'GLM-5.2 (OpenRouter)' }
-    ]
+    id: 'OpenRouter',
+    name: 'OpenRouter',
+    badge: 'Unified Gateway',
+    badgeColor: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20',
+    description: 'Universal Gateway for all AI Models',
+    placeholder: 'sk-or-v1-...'
   }
 ];
 
-function SearchableModelCombobox({ modelCatalog, selectedModel, onSelectModel }) {
+function ProviderDropdown({ selectedProvider, onSelectProvider }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const comboboxRef = useRef(null);
-  const searchInputRef = useRef(null);
+  const dropdownRef = useRef(null);
 
-  // Find currently selected model object & provider
-  const allModels = modelCatalog.flatMap(g => g.models.map(m => ({ ...m, provider: g.provider })));
-  const selectedObj = allModels.find(m => m.id === selectedModel) || { id: selectedModel, label: selectedModel, provider: 'AI' };
+  const selected = PROVIDER_OPTIONS.find(p => p.id === selectedProvider) || PROVIDER_OPTIONS[0];
 
-  // Handle click-outside to close panel
   useEffect(() => {
     function handleClickOutside(event) {
-      if (comboboxRef.current && !comboboxRef.current.contains(event.target)) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
-        setSearchQuery('');
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Handle Escape key to close
-  useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape' && isOpen) {
-        setIsOpen(false);
-        setSearchQuery('');
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
-
-  // Auto-focus search input when panel opens
-  useEffect(() => {
-    if (isOpen && searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
-  }, [isOpen]);
-
-  // Filter catalog by searchQuery
-  const filteredGroups = modelCatalog.map(group => {
-    if (!searchQuery.trim()) return group;
-    const q = searchQuery.toLowerCase().trim();
-    const matching = group.models.filter(m =>
-      m.id.toLowerCase().includes(q) ||
-      (m.label || '').toLowerCase().includes(q) ||
-      group.provider.toLowerCase().includes(q)
-    );
-    return { ...group, models: matching };
-  }).filter(group => group.models.length > 0);
-
   return (
-    <div className="relative w-full" ref={comboboxRef}>
-      {/* Closed State Button (looks like a standard dropdown) */}
+    <div className="relative w-full" ref={dropdownRef}>
       <button
         type="button"
-        onClick={() => {
-          setIsOpen(!isOpen);
-          if (!isOpen) setSearchQuery('');
-        }}
-        className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold flex items-center justify-between focus:outline-none focus:border-primary shadow-sm hover:bg-accent/40 transition-colors"
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full h-10 px-3 rounded-lg bg-background border border-border text-left text-xs font-semibold flex items-center justify-between transition-all focus:outline-none focus:border-primary cursor-pointer"
       >
-        <span className="truncate pr-2">
-          <span className="text-muted-foreground mr-1.5 font-normal">[{selectedObj.provider}]</span>
-          {selectedObj.label}
-        </span>
-        <ChevronDown className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+        <div className="flex items-center gap-2 min-w-0 pr-2">
+          <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${selected.badgeColor}`}>
+            {selected.name}
+          </span>
+          <span className="text-muted-foreground truncate text-xs font-medium">
+            {selected.description}
+          </span>
+        </div>
+        <ChevronDown className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180 text-primary' : ''}`} />
       </button>
 
-      {/* Opened Dropdown Panel */}
       {isOpen && (
-        <div className="absolute z-50 left-0 right-0 mt-1 rounded-xl bg-card border border-border shadow-xl overflow-hidden max-h-80 flex flex-col animate-in fade-in-50 zoom-in-95">
-          {/* Search Input (First item inside opened panel) */}
-          <div className="p-2 border-b border-border/80 bg-background/90 backdrop-blur-sm sticky top-0 z-10">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Type to filter models in real time..."
-                className="w-full h-8 pl-8 pr-3 rounded-md bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-          </div>
-
-          {/* Grouped Options List */}
-          <div className="overflow-y-auto p-1.5 space-y-2 text-xs">
-            {filteredGroups.length === 0 ? (
-              <div className="p-4 text-center text-muted-foreground text-xs font-normal">
-                No matching models found for "{searchQuery}".
-              </div>
-            ) : (
-              filteredGroups.map(group => (
-                <div key={group.provider} className="space-y-1">
-                  <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider bg-accent/30 rounded">
-                    {group.provider}
+        <div className="absolute z-50 left-0 right-0 mt-1.5 rounded-xl bg-card border border-border shadow-2xl overflow-hidden p-1.5 space-y-1 animate-slide-in-up">
+          {PROVIDER_OPTIONS.map(prov => {
+            const isSelected = prov.id === selectedProvider;
+            return (
+              <button
+                key={prov.id}
+                type="button"
+                onClick={() => {
+                  onSelectProvider(prov.id);
+                  setIsOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-primary/10 text-primary font-bold'
+                    : 'hover:bg-secondary text-foreground'
+                }`}
+              >
+                <div className="min-w-0 pr-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-xs">{prov.name}</span>
+                    <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono ${prov.badgeColor}`}>
+                      {prov.badge}
+                    </span>
                   </div>
-                  <div className="space-y-0.5">
-                    {group.models.map(m => {
-                      const isSelected = m.id === selectedModel;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectModel(m.id, group.provider);
-                            setIsOpen(false);
-                            setSearchQuery('');
-                          }}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${
-                            isSelected
-                              ? 'bg-primary/15 text-primary font-bold'
-                              : 'hover:bg-accent/60 text-foreground font-medium'
-                          }`}
-                        >
-                          <span className="truncate pr-2">{m.label}</span>
-                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-primary" />}
-                        </button>
-                      );
-                    })}
+                  <div className="text-[10px] text-muted-foreground mt-0.5">
+                    {prov.description}
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+                {isSelected && <Check className="w-4 h-4 shrink-0 text-primary" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -215,11 +146,9 @@ function SearchableModelCombobox({ modelCatalog, selectedModel, onSelectModel })
 }
 
 export default function IntegrationsTab({ token }) {
-  // Form State & Live Model Catalog State
-  const [modelCatalog, setModelCatalog] = useState(MODEL_GROUPS);
   const [selectedProvider, setSelectedProvider] = useState('OpenAI');
-  const [selectedModel, setSelectedModel] = useState('gpt-5.6-sol');
   const [providerApiKey, setProviderApiKey] = useState('');
+  const [modalBaseUrl, setModalBaseUrl] = useState('');
   
   // Bedrock specific form states
   const [bedrockBearerToken, setBedrockBearerToken] = useState('');
@@ -240,26 +169,6 @@ export default function IntegrationsTab({ token }) {
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [copiedEnv, setCopiedEnv] = useState(false);
 
-  // Fetch live model catalog from backend API (/api/models/catalog)
-  useEffect(() => {
-    async function loadModelCatalog() {
-      try {
-        const res = await fetch('/api/models/catalog', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            setModelCatalog(data);
-          }
-        }
-      } catch (err) {
-        console.error('Error fetching live model catalog:', err);
-      }
-    }
-    if (token) loadModelCatalog();
-  }, [token]);
-
   // Fetch teams and members for visual assignees picker
   useEffect(() => {
     async function loadAssignments() {
@@ -277,15 +186,6 @@ export default function IntegrationsTab({ token }) {
     }
     if (token) loadAssignments();
   }, [token]);
-
-  // Handle changes to provider dropdown
-  const handleProviderChange = (prov) => {
-    setSelectedProvider(prov);
-    const group = modelCatalog.find(g => g.provider === prov);
-    if (group && group.models.length > 0) {
-      setSelectedModel(group.models[0].id);
-    }
-  };
 
   // Handle changes to integer N numKeys
   const handleNumKeysChange = (count) => {
@@ -316,8 +216,8 @@ export default function IntegrationsTab({ token }) {
   // Reset form to blank/fresh state
   const resetForm = () => {
     setSelectedProvider('OpenAI');
-    setSelectedModel('gpt-5.6-sol');
     setProviderApiKey('');
+    setModalBaseUrl('');
     setBedrockBearerToken('');
     setBedrockRegion('us-east-1');
     setNumKeys(1);
@@ -331,6 +231,7 @@ export default function IntegrationsTab({ token }) {
     setError('');
 
     const isBedrock = selectedProvider.toLowerCase().includes('bedrock');
+    const isModal = selectedProvider.toLowerCase().includes('modal');
 
     if (isBedrock) {
       if (!bedrockBearerToken.trim()) {
@@ -339,6 +240,15 @@ export default function IntegrationsTab({ token }) {
       }
       if (!bedrockRegion.trim()) {
         setError('Please provide the AWS Region.');
+        return;
+      }
+    } else if (isModal) {
+      if (!modalBaseUrl.trim()) {
+        setError('Please provide the Modal endpoint base URL (e.g. https://<org>--<endpoint>.modal.direct).');
+        return;
+      }
+      if (!providerApiKey.trim()) {
+        setError('Please provide the Modal endpoint token/key (or enter "modal" if public).');
         return;
       }
     } else {
@@ -352,8 +262,8 @@ export default function IntegrationsTab({ token }) {
       setSubmitting(true);
       const payload = {
         provider: selectedProvider.toLowerCase(),
-        model: selectedModel,
         upstream_api_key: isBedrock ? 'bedrock' : providerApiKey.trim(),
+        upstream_base_url: isModal ? modalBaseUrl.trim() : undefined,
         bedrock_bearer_token: isBedrock ? bedrockBearerToken.trim() : undefined,
         bedrock_region: isBedrock ? bedrockRegion.trim() : undefined,
         keys: keyEntries.map(k => ({
@@ -397,6 +307,8 @@ export default function IntegrationsTab({ token }) {
     }
   };
 
+  const currentProviderObj = PROVIDER_OPTIONS.find(p => p.id === selectedProvider) || PROVIDER_OPTIONS[0];
+
   return (
     <div className="max-w-4xl mx-auto space-y-8">
 
@@ -420,35 +332,31 @@ export default function IntegrationsTab({ token }) {
 
         <form onSubmit={handleSubmit} className="space-y-6">
 
-          {/* STEP 1 & 2: Provider, Model & Real API Key */}
+          {/* STEP 1: Provider & Upstream Key */}
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
-              {/* Model Selector searchable combobox */}
+              {/* Provider Selector Dropdown */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center justify-between">
-                  <span>1. Select AI Model</span>
-                  <span className="text-[10px] text-muted-foreground font-normal lowercase">Live Catalog</span>
+                  <span>1. Select AI Provider</span>
+                  <span className="text-[10px] text-muted-foreground font-normal lowercase">Universal Gateway</span>
                 </label>
-                <SearchableModelCombobox
-                  modelCatalog={modelCatalog}
-                  selectedModel={selectedModel}
-                  onSelectModel={(mId, prov) => {
-                    setSelectedModel(mId);
-                    setSelectedProvider(prov);
-                  }}
+                <ProviderDropdown
+                  selectedProvider={selectedProvider}
+                  onSelectProvider={setSelectedProvider}
                 />
               </div>
 
-              {/* Real Provider API Key (only shown for non-Bedrock) */}
+              {/* Real Provider API Key (Non-Bedrock) */}
               {!selectedProvider.toLowerCase().includes('bedrock') && (
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    2. Real Upstream Provider API Key
+                    2. Upstream Provider API Key
                   </label>
                   <input
                     type="password"
-                    placeholder="Paste real provider key (e.g. sk-proj-... or sk-ant-...)"
+                    placeholder={currentProviderObj.placeholder}
                     value={providerApiKey}
                     onChange={(e) => setProviderApiKey(e.target.value)}
                     className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
@@ -456,6 +364,35 @@ export default function IntegrationsTab({ token }) {
                 </div>
               )}
             </div>
+
+            {/* Modal.com Specific Endpoint URL Field */}
+            {selectedProvider.toLowerCase().includes('modal') && (
+              <div className="p-4 rounded-lg bg-secondary/30 border border-border space-y-2 animate-slide-in-up">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-primary" />
+                    <span>Modal Endpoint Base URL</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setModalBaseUrl('https://example@gmail.com--ep-kimi-k3-server.us-west.modal.direct')}
+                    className="text-[10px] font-mono text-primary hover:underline cursor-pointer"
+                  >
+                    Fill Shared Kimi-K3 Default
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="https://example@gmail.com--ep-kimi-k3-server.us-west.modal.direct"
+                  value={modalBaseUrl}
+                  onChange={(e) => setModalBaseUrl(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:border-primary"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Enter your custom Modal container endpoint URL, or click above to use the shared Kimi-K3 deployment.
+                </p>
+              </div>
+            )}
 
             {/* AWS Bedrock Specific Fields */}
             {selectedProvider.toLowerCase().includes('bedrock') && (
@@ -488,7 +425,7 @@ export default function IntegrationsTab({ token }) {
             )}
           </div>
 
-          {/* STEP 3: Number of Virtual Keys (N) */}
+          {/* STEP 2: Number of Virtual Keys (N) */}
           <div className="space-y-2 pt-2 border-t border-border/50">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-foreground uppercase tracking-wider">
@@ -508,7 +445,7 @@ export default function IntegrationsTab({ token }) {
             />
           </div>
 
-          {/* STEP 4: Dynamic N Key Names & Assignees */}
+          {/* STEP 3: Key Names & Assignees */}
           <div className="space-y-3 pt-2">
             <label className="text-xs font-bold text-foreground uppercase tracking-wider block">
               4. Key Names & Assignment Pickers
@@ -528,45 +465,45 @@ export default function IntegrationsTab({ token }) {
                     className="flex-1 h-9 px-3 rounded-lg bg-background border border-border text-xs font-medium focus:outline-none focus:border-primary"
                   />
 
-                   {/* Grouped Assignee Picker */}
-                   <select
-                     value={entry.assignee_value || ''}
-                     onChange={(e) => {
-                       const val = e.target.value;
-                       if (!val) {
-                         handleEntryChange(idx, 'assignee_value', '');
-                         handleEntryChange(idx, 'assignee_type', 'user');
-                         handleEntryChange(idx, 'assignee_id', '');
-                       } else {
-                         const [type, id] = val.split(':');
-                         handleEntryChange(idx, 'assignee_value', val);
-                         handleEntryChange(idx, 'assignee_type', type);
-                         handleEntryChange(idx, 'assignee_id', id);
-                       }
-                     }}
-                     className="h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary min-w-[220px]"
-                   >
-                     <option value="">Unassigned (Defaults to Admin)</option>
-                     {assignmentOptions.people && assignmentOptions.people.length > 0 && (
-                       <optgroup label="People">
-                         {assignmentOptions.people.map(p => (
-                           <option key={`user:${p.id}`} value={`user:${p.id}`}>
-                             {p.name} ({p.email})
-                           </option>
-                         ))}
-                       </optgroup>
-                     )}
-                     {assignmentOptions.teams && assignmentOptions.teams.length > 0 && (
-                       <optgroup label="Teams">
-                         {assignmentOptions.teams.map(t => (
-                           <option key={`team:${t.id}`} value={`team:${t.id}`}>
-                             {t.name} (Team)
-                           </option>
-                         ))}
-                       </optgroup>
-                     )}
-                   </select>
-                 </div>
+                  {/* Grouped Assignee Picker */}
+                  <select
+                    value={entry.assignee_value || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        handleEntryChange(idx, 'assignee_value', '');
+                        handleEntryChange(idx, 'assignee_type', 'user');
+                        handleEntryChange(idx, 'assignee_id', '');
+                      } else {
+                        const [type, id] = val.split(':');
+                        handleEntryChange(idx, 'assignee_value', val);
+                        handleEntryChange(idx, 'assignee_type', type);
+                        handleEntryChange(idx, 'assignee_id', id);
+                      }
+                    }}
+                    className="h-9 px-3 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary min-w-[220px]"
+                  >
+                    <option value="">Unassigned (Defaults to Admin)</option>
+                    {assignmentOptions.people && assignmentOptions.people.length > 0 && (
+                      <optgroup label="People">
+                        {assignmentOptions.people.map(p => (
+                          <option key={`user:${p.id}`} value={`user:${p.id}`}>
+                            {p.name} ({p.email})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {assignmentOptions.teams && assignmentOptions.teams.length > 0 && (
+                      <optgroup label="Teams">
+                        {assignmentOptions.teams.map(t => (
+                          <option key={`team:${t.id}`} value={`team:${t.id}`}>
+                            {t.name} (Team)
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
               ))}
             </div>
           </div>
@@ -592,12 +529,12 @@ export default function IntegrationsTab({ token }) {
           <div className="flex items-center justify-between border-b border-border/60 pb-4">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-500" />
               </div>
               <div>
                 <h3 className="text-base font-bold text-foreground">Successfully Generated Virtual Keys!</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Created {resultData.generated_keys.length} virtual keys linked to proxy route <code className="text-primary font-mono">{resultData.proxy_base_url}</code>
+                  Created {resultData.generated_keys.length} virtual keys linked to <span className="font-mono text-primary font-bold">{selectedProvider}</span> route <code className="text-primary font-mono">{resultData.proxy_base_url}</code>
                 </p>
               </div>
             </div>
@@ -620,14 +557,14 @@ export default function IntegrationsTab({ token }) {
                   <span className="text-muted-foreground font-mono">Assigned to: {k.assigned_to}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-emerald-400 font-bold overflow-x-auto">
+                  <div className="flex-1 bg-background border border-border rounded-lg px-3 py-2 font-mono text-xs text-emerald-600 dark:text-emerald-400 font-bold overflow-x-auto">
                     {k.virtual_key}
                   </div>
                   <button
                     onClick={() => copyToClipboard(k.virtual_key, 'key', idx)}
-                    className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
+                    className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all cursor-pointer"
                   >
-                    {copiedIndex === idx ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                    {copiedIndex === idx ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
                     <span>{copiedIndex === idx ? 'Copied' : 'Copy Key'}</span>
                   </button>
                 </div>
@@ -644,9 +581,9 @@ export default function IntegrationsTab({ token }) {
               </span>
               <button
                 onClick={() => copyToClipboard(resultData.setup_instructions.env_var, 'env')}
-                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
               >
-                {copiedEnv ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedEnv ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedEnv ? 'Env Copied' : 'Copy Env Var'}</span>
               </button>
             </div>

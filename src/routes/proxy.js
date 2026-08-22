@@ -1072,9 +1072,6 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
   if (!provider || typeof provider !== 'string' || provider.trim() === '') {
     return res.status(400).json({ error: 'provider is required.' });
   }
-  if (!model || typeof model !== 'string' || model.trim() === '') {
-    return res.status(400).json({ error: 'model is required (e.g. gpt-5.6-sol, claude-opus-5).' });
-  }
 
   const pLower = provider.trim().toLowerCase();
   const isBedrock = pLower.includes('bedrock');
@@ -1118,10 +1115,19 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
     if (pLower.includes('anthropic')) {
       compatibilityMode = 'anthropic-compatible';
       baseUrl = 'https://api.anthropic.com';
+    } else if (pLower.includes('google') || pLower.includes('gemini')) {
+      compatibilityMode = 'openai-compatible';
+      baseUrl = 'https://generativelanguage.googleapis.com/v1beta/openai';
+    } else if (pLower.includes('deepseek')) {
+      compatibilityMode = 'openai-compatible';
+      baseUrl = 'https://api.deepseek.com/v1';
+    } else if (pLower.includes('zhipu') || pLower.includes('glm')) {
+      compatibilityMode = 'openai-compatible';
+      baseUrl = 'https://open.bigmodel.cn/api/paas/v4';
     } else if (pLower.includes('openrouter')) {
       compatibilityMode = 'openai-compatible';
       baseUrl = 'https://openrouter.ai/api/v1';
-    } else if (pLower.includes('modal')) {
+    } else if (pLower.includes('modal') || pLower.includes('kimi')) {
       compatibilityMode = 'openai-compatible';
       baseUrl = req.body.upstream_base_url || process.env.MODAL_KIMI_BASE_URL || 'https://shivamnoob66--ep-kimi-k3-server.us-west.modal.direct';
     } else if (isBedrock) {
@@ -1130,7 +1136,7 @@ router.post('/integrations/batch-generate-keys', requireAuth, requireAdmin, asyn
       finalApiKey = req.body.bedrock_bearer_token;
     }
 
-    const label = `${provider.toUpperCase()} (${model.trim()})`;
+    const label = model && typeof model === 'string' && model.trim() ? `${provider.trim()} (${model.trim()})` : provider.trim();
     const encryptedKey = encrypt(finalApiKey.trim());
 
     const routeRes = await client.query(

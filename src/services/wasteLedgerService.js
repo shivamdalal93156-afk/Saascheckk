@@ -213,7 +213,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
           if (isDiscarded) {
             const rates = getModelRates(priorLog.model, priorLog.provider, priorLog.created_at);
             const priorOutput = parseInt(priorLog.output_tokens || 0, 10);
-            
+
             turnDiscardedTokens.set(priorLog.id, priorOutput);
             turnDiscardedUsd.set(priorLog.id, priorOutput * rates.outputRate);
           }
@@ -356,7 +356,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
     }
 
     // 6. SIGNAL 5: Session Termination Pattern (Abandonment detection)
-    const hasUnresolvedLoop = loopRes.rows.length > 0 && 
+    const hasUnresolvedLoop = loopRes.rows.length > 0 &&
       ['pending', 'failed_to_resolve'].includes(loopRes.rows[0].status);
 
     let isInactiveFor30Min = false;
@@ -697,7 +697,7 @@ function getFileContentLength(promptText, fileName) {
 function extractFileIdentifiers(content) {
   if (!content) return [];
   const ids = new Set();
-  
+
   // Match declarations: function, const, let, var, class, def, interface, type
   const declRegex = /(?:function|const|let|var|class|def|interface|type)\s+([a-zA-Z0-9_$]+)/g;
   let match;
@@ -706,7 +706,7 @@ function extractFileIdentifiers(content) {
       ids.add(match[1].toLowerCase());
     }
   }
-  
+
   // Match function calls or invocations
   const funcRegex = /([a-zA-Z0-9_$]+)\s*\(/g;
   while ((match = funcRegex.exec(content)) !== null) {
@@ -714,7 +714,7 @@ function extractFileIdentifiers(content) {
       ids.add(match[1].toLowerCase());
     }
   }
-  
+
   return Array.from(ids);
 }
 
@@ -724,10 +724,10 @@ function extractFileIdentifiers(content) {
  */
 export function calculateLineBasedOverlap(prevText, currText) {
   if (!prevText || !currText) return 0;
-  
+
   const prevLines = prevText.split('\n');
   const currLines = currText.split('\n');
-  
+
   const filterLine = (line) => {
     const trimmed = line.trim();
     if (trimmed.length < 20) return null;

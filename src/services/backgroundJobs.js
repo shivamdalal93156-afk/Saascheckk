@@ -81,8 +81,8 @@ export function startBackgroundJobs() {
     }
   }
 
-  // Start the first runs 5, 10, and 15 seconds after server startup
+  // Start the first runs 5 and 15 seconds after server startup
   setTimeout(runLLMLinguaJob, 5000);
-  setTimeout(runWasteLedgerJob, 10000);
+  // setTimeout(runWasteLedgerJob, 10000); // Commented out: Waste Ledger background recomputation disabled
   setTimeout(runIntegrationSyncJob, 15000);
 }

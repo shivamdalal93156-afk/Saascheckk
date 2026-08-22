@@ -501,38 +501,13 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
       rawTimeframeClause = " AND created_at >= NOW() - INTERVAL '30 days'";
     }
 
-    const res = await query(
-      `SELECT 
-        COALESCE(SUM(loop_waste_usd), 0.0) as loop_waste_usd,
-        COALESCE(SUM(loop_waste_tokens), 0) as loop_waste_tokens,
-        COALESCE(SUM(missed_cache_savings_usd), 0.0) as missed_cache_savings_usd,
-        COALESCE(SUM(missed_cache_savings_tokens), 0) as missed_cache_savings_tokens,
-        COALESCE(SUM(discarded_output_usd), 0.0) as discarded_output_usd,
-        COALESCE(SUM(discarded_output_tokens), 0) as discarded_output_tokens,
-        COALESCE(SUM(unused_file_bloat_usd), 0.0) as unused_file_bloat_usd,
-        COALESCE(SUM(unused_file_bloat_tokens), 0) as unused_file_bloat_tokens,
-        COALESCE(SUM(structural_overhead_usd), 0.0) as structural_overhead_usd,
-        COALESCE(SUM(structural_overhead_tokens), 0) as structural_overhead_tokens,
-        COALESCE(SUM(potential_optimization_usd), 0.0) as potential_optimization_usd,
-        COALESCE(SUM(potential_optimization_tokens), 0) as potential_optimization_tokens,
-        COALESCE(SUM(thinking_mode_overhead_usd), 0.0) as thinking_mode_overhead_usd,
-        COALESCE(SUM(thinking_mode_overhead_tokens), 0) as thinking_mode_overhead_tokens
-       FROM public.waste_ledger
-       WHERE org_id = $1 ${timeframeClause}`,
-      [orgId]
-    );
-
-    const r = res.rows[0] || {};
-    const loopWasteUsd = Number(parseFloat(r.loop_waste_usd || 0).toFixed(4));
-    const missedCacheUsd = Number(parseFloat(r.missed_cache_savings_usd || 0).toFixed(4));
-    const discardedOutputUsd = Number(parseFloat(r.discarded_output_usd || 0).toFixed(4));
-    const unusedFileUsd = Number(parseFloat(r.unused_file_bloat_usd || 0).toFixed(4));
-
-    const wasteDetectedUsd = Number((loopWasteUsd + missedCacheUsd + discardedOutputUsd + unusedFileUsd).toFixed(4));
-    const structuralOverheadUsd = Number(parseFloat(r.structural_overhead_usd || 0).toFixed(4));
-    const potentialOptimizationUsd = Number(parseFloat(r.potential_optimization_usd || 0).toFixed(4));
-    const reasoningModeOverheadUsd = Number(parseFloat(r.thinking_mode_overhead_usd || 0).toFixed(4));
-    const reasoningModeOverheadTokens = parseInt(r.thinking_mode_overhead_tokens || 0, 10);
+    // Waste Ledger table query commented out (Feature disabled)
+    // const res = await query(`SELECT ... FROM public.waste_ledger ...`);
+    const wasteDetectedUsd = 0;
+    const structuralOverheadUsd = 0;
+    const potentialOptimizationUsd = 0;
+    const reasoningModeOverheadUsd = 0;
+    const reasoningModeOverheadTokens = 0;
 
     // REAL TOTAL SAVED CALCULATION (Per-workspace actual computed savings from 4 real sources)
     // 1. Auto-Routing Savings
@@ -618,20 +593,20 @@ export async function getFounderWasteSummary(orgId, timeframe = 'all') {
         }
       },
       waste_breakdown: {
-        loop_waste_usd: loopWasteUsd,
-        missed_cache_savings_usd: missedCacheUsd,
-        discarded_output_usd: discardedOutputUsd,
-        unused_file_bloat_usd: unusedFileUsd,
-        reasoning_mode_overhead_usd: reasoningModeOverheadUsd
+        loop_waste_usd: 0,
+        missed_cache_savings_usd: 0,
+        discarded_output_usd: 0,
+        unused_file_bloat_usd: 0,
+        reasoning_mode_overhead_usd: 0
       },
       tokens_summary: {
-        loop_waste_tokens: parseInt(r.loop_waste_tokens || 0, 10),
-        missed_cache_savings_tokens: parseInt(r.missed_cache_savings_tokens || 0, 10),
-        discarded_output_tokens: parseInt(r.discarded_output_tokens || 0, 10),
-        unused_file_bloat_tokens: parseInt(r.unused_file_bloat_tokens || 0, 10),
-        structural_overhead_tokens: parseInt(r.structural_overhead_tokens || 0, 10),
-        potential_optimization_tokens: parseInt(r.potential_optimization_tokens || 0, 10),
-        reasoning_mode_overhead_tokens: reasoningModeOverheadTokens
+        loop_waste_tokens: 0,
+        missed_cache_savings_tokens: 0,
+        discarded_output_tokens: 0,
+        unused_file_bloat_tokens: 0,
+        structural_overhead_tokens: 0,
+        potential_optimization_tokens: 0,
+        reasoning_mode_overhead_tokens: 0
       }
     };
   } catch (err) {

@@ -385,7 +385,7 @@ export default function Dashboard({ token, refreshKey }) {
       </div>
 
       {/* SECONDARY ROW: Primary Savings & Audit Stat Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
         {/* CARD 1: Model Auto-Routing Savings (Flagship Verified Savings Card) */}
         <div 
@@ -466,98 +466,100 @@ export default function Dashboard({ token, refreshKey }) {
           </div>
         </div>
 
-        {/* CARD 2: Waste Detected (Headline Audit Bucket) */}
-        <div 
-          onMouseEnter={() => setHoveredCard('waste')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${
-            isCardActive('waste')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-              : 'bg-card border border-amber-200/80 shadow-sm'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className={`w-4 h-4 ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`} />
-              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('waste') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Waste Detected</span>
-            </div>
-            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-              isCardActive('waste') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-amber-50 border border-amber-200 text-amber-700'
-            }`}>
-              Audit-Grade Fact
-            </div>
-          </div>
-
-          <div>
-            <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`}>
-              {formatUsd(wasteSummary?.waste_detected_usd || 0)}
-            </div>
-            <p className={`text-[11px] mt-1 ${isCardActive('waste') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-              Direct dollar loss from loops, missed cache hits, and discarded prompt outputs.
-            </p>
-          </div>
-
-          {/* Interactive Sub-Breakdown Toggle */}
-          <div className={`pt-2 border-t ${isCardActive('waste') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
-            <button
-              onClick={() => setShowBreakdown(!showBreakdown)}
-              className={`w-full flex items-center justify-between text-xs font-semibold transition-colors py-1 ${
-                isCardActive('waste') ? 'text-primary-foreground hover:text-primary-foreground/90' : 'text-amber-700 hover:text-amber-800'
-              }`}
-            >
-              <span>Sub-Signal Breakdown ({formatUsd(wasteSummary?.waste_detected_usd || 0)})</span>
-              {showBreakdown ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-
-            {showBreakdown && (
-              <div className="mt-2 p-3 rounded-lg bg-amber-50/60 border border-amber-200/60 space-y-2 animate-fade-in">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    <Repeat className="w-3 h-3 text-amber-600" /> Loop Repeat Waste
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {formatUsd(wasteSummary?.waste_breakdown?.loop_waste_usd || 0)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3 text-amber-600" /> Missed Cache Savings
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {formatUsd(wasteSummary?.waste_breakdown?.missed_cache_savings_usd || 0)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    <FileText className="w-3 h-3 text-amber-600" /> Discarded Prompt Output
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {formatUsd(wasteSummary?.waste_breakdown?.discarded_output_usd || 0)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    <Cpu className="w-3 h-3 text-indigo-600" /> Reasoning-Mode Overhead
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {formatUsd(wasteSummary?.reasoning_mode_overhead_usd || 0)}
-                  </span>
-                </div>
-                <div className="text-[10px] text-muted-foreground italic px-1 pt-0.5">
-                  Cost delta on extended thinking mode on simple prompts. Flagged for review, not a verdict.
-                </div>
-                <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    <Info className="w-3 h-3 text-muted-foreground" /> Unused File Bloat
-                  </span>
-                  <span className="font-mono text-muted-foreground text-[11px]">
-                    $0.00 (Parked)
-                  </span>
-                </div>
+        {/* CARD 2: Waste Detected (Headline Audit Bucket - Disabled) */}
+        {false && (
+          <div 
+            onMouseEnter={() => setHoveredCard('waste')}
+            onMouseLeave={() => setHoveredCard(null)}
+            className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${
+              isCardActive('waste')
+                ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
+                : 'bg-card border border-amber-200/80 shadow-sm'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className={`w-4 h-4 ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`} />
+                <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('waste') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Waste Detected</span>
               </div>
-            )}
+              <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                isCardActive('waste') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-amber-50 border border-amber-200 text-amber-700'
+              }`}>
+                Audit-Grade Fact
+              </div>
+            </div>
+
+            <div>
+              <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`}>
+                {formatUsd(wasteSummary?.waste_detected_usd || 0)}
+              </div>
+              <p className={`text-[11px] mt-1 ${isCardActive('waste') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                Direct dollar loss from loops, missed cache hits, and discarded prompt outputs.
+              </p>
+            </div>
+
+            {/* Interactive Sub-Breakdown Toggle */}
+            <div className={`pt-2 border-t ${isCardActive('waste') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
+              <button
+                onClick={() => setShowBreakdown(!showBreakdown)}
+                className={`w-full flex items-center justify-between text-xs font-semibold transition-colors py-1 ${
+                  isCardActive('waste') ? 'text-primary-foreground hover:text-primary-foreground/90' : 'text-amber-700 hover:text-amber-800'
+                }`}
+              >
+                <span>Sub-Signal Breakdown ({formatUsd(wasteSummary?.waste_detected_usd || 0)})</span>
+                {showBreakdown ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+
+              {showBreakdown && (
+                <div className="mt-2 p-3 rounded-lg bg-amber-50/60 border border-amber-200/60 space-y-2 animate-fade-in">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                      <Repeat className="w-3 h-3 text-amber-600" /> Loop Repeat Waste
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {formatUsd(wasteSummary?.waste_breakdown?.loop_waste_usd || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                      <Sparkles className="w-3 h-3 text-amber-600" /> Missed Cache Savings
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {formatUsd(wasteSummary?.waste_breakdown?.missed_cache_savings_usd || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                      <FileText className="w-3 h-3 text-amber-600" /> Discarded Prompt Output
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {formatUsd(wasteSummary?.waste_breakdown?.discarded_output_usd || 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                      <Cpu className="w-3 h-3 text-indigo-600" /> Reasoning-Mode Overhead
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {formatUsd(wasteSummary?.reasoning_mode_overhead_usd || 0)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground italic px-1 pt-0.5">
+                    Cost delta on extended thinking mode on simple prompts. Flagged for review, not a verdict.
+                  </div>
+                  <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                      <Info className="w-3 h-3 text-muted-foreground" /> Unused File Bloat
+                    </span>
+                    <span className="font-mono text-muted-foreground text-[11px]">
+                      $0.00 (Parked)
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* CARD 3: Total Saved (Real Verified Multi-Optimizer Impact) */}
         <div 
@@ -607,28 +609,30 @@ export default function Dashboard({ token, refreshKey }) {
 
       </div>
 
-      {/* SECONDARY INFORMATIONAL PANEL: Relocated Structural Overhead Detail */}
-      <div className="bg-secondary/40 border border-border/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-            <Layers className="w-4 h-4 text-muted-foreground" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-foreground uppercase tracking-wider text-[11px]">Secondary Context: Structural Overhead</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-200/60 dark:bg-slate-800 text-muted-foreground font-semibold">
-                Informational • Excluded from Waste
-              </span>
+      {/* SECONDARY INFORMATIONAL PANEL: Relocated Structural Overhead Detail (Disabled) */}
+      {false && (
+        <div className="bg-secondary/40 border border-border/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4 text-muted-foreground" />
             </div>
-            <p className="text-muted-foreground text-[11px] mt-0.5">
-              Unavoidable cost of resending conversation context below provider discount thresholds ({formatUsd(wasteSummary?.structural_overhead_usd || 0)} calculated).
-            </p>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-foreground uppercase tracking-wider text-[11px]">Secondary Context: Structural Overhead</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-200/60 dark:bg-slate-800 text-muted-foreground font-semibold">
+                  Informational • Excluded from Waste
+                </span>
+              </div>
+              <p className="text-muted-foreground text-[11px] mt-0.5">
+                Unavoidable cost of resending conversation context below provider discount thresholds ({formatUsd(wasteSummary?.structural_overhead_usd || 0)} calculated).
+              </p>
+            </div>
+          </div>
+          <div className="font-mono font-bold text-foreground text-sm self-start sm:self-center px-3 py-1 bg-background rounded-md border border-border shrink-0">
+            {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
           </div>
         </div>
-        <div className="font-mono font-bold text-foreground text-sm self-start sm:self-center px-3 py-1 bg-background rounded-md border border-border shrink-0">
-          {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
-        </div>
-      </div>
+      )}
 
       {/* TEAM USAGE CHART */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">

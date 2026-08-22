@@ -2044,12 +2044,12 @@ export async function logRequestAsync({
   contextCompacted = false
 }) {
   try {
-    const rawInputTokens = usage 
-      ? (usage.input_tokens || usage.prompt_tokens || 0) 
-      : 0;
-    const rawOutputTokens = usage 
-      ? (usage.output_tokens || usage.completion_tokens || 0) 
-      : 0;
+    const rawInputTokens = (usage && (usage.input_tokens || usage.prompt_tokens))
+      ? Number(usage.input_tokens || usage.prompt_tokens)
+      : Math.max(1, Math.ceil((promptText || '').length / 4));
+    const rawOutputTokens = (usage && (usage.output_tokens || usage.completion_tokens))
+      ? Number(usage.output_tokens || usage.completion_tokens)
+      : Math.ceil((completionText || '').length / 4);
     const cacheReadTokens = usage
       ? (usage.cache_read_input_tokens || usage.prompt_tokens_details?.cached_tokens || 0)
       : 0;

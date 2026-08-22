@@ -1,4 +1,5 @@
 import { query } from '../config/db.js';
+import { getModelRates } from './modelPricingService.js';
 
 /**
  * Cron Job Task: Scans active sessions (created or updated in the last 7 days)
@@ -452,7 +453,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
  * Resolves standard pricing rates per 1,000,000 tokens for calculation.
  * Delegated to unified ModelPricingService.
  */
-export { getModelRates } from './modelPricingService.js';
+export { getModelRates };
 
 /**
  * Extracts only the raw content of the latest user message from a prompt_text string or JSON array.

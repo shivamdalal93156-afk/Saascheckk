@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: saascheck-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 5000
+      - key: ANALYSIS_PROVIDER
+        value: deepseek
+      - key: PLATFORM_SUPERADMIN_EMAIL
+        value: shivamdalal93156@gmail.com
+      # Secrets to be populated in the Render Dashboard
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MOONSHOT_API_KEY
+        sync: false
+      - key: OPENROUTER_KEY_4
+        sync: false
+      - key: MODAL_KIMI_BASE_URL
+        sync: false
+      - key: SAASCHECK_ANALYSIS_API_KEY
+        sync: false
+      - key: SAASCHECK_ANALYSIS_API_KEY_POOL
+        sync: false
+      - key: SAASCHECK_EMBEDDING_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: RESEND_TO_EMAIL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "*"

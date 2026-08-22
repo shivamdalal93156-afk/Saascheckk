@@ -87,8 +87,8 @@ app.use((err, req, res, next) => {
 
 // Start Server if not imported by test suites
 if (process.env.NODE_ENV !== 'test' || process.env.LISTEN_IN_TEST === 'true') {
-  app.listen(PORT, () => {
-    console.log(`[SaaSCheck Backend] Server is running on port ${PORT}`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[SaaSCheck Backend] Server is running on port ${PORT} (0.0.0.0)`);
     
     // Start background jobs out of band
     import('./services/backgroundJobs.js')

@@ -2,7 +2,7 @@ import { query } from '../config/db.js';
 
 /**
  * Unified Model Pricing Service
- * Single source of truth for token and cache rates across SaaSCheck.
+ * Single source of truth for token, cache, and dynamic time-of-day rates across SaaSCheck.
  */
 
 // In-memory cache of model pricing rows
@@ -35,9 +35,29 @@ const FALLBACK_PRICING = [
   { model: 'gemini-1.5-pro', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25 },
   { model: 'gemini-1.5-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075 },
 
-  // DeepSeek
-  { model: 'deepseek-v4-pro', provider: 'deepseek', input_rate_per_1m: 0.435, output_rate_per_1m: 0.87, cache_read_rate_per_1m: 0.0435, cache_create_rate_per_1m: 0.435 },
-  { model: 'deepseek-v4-flash', provider: 'deepseek', input_rate_per_1m: 0.14, output_rate_per_1m: 0.28, cache_read_rate_per_1m: 0.014, cache_create_rate_per_1m: 0.14 },
+  // DeepSeek (Dynamic Time-of-Day Billing: Off-Peak / Peak)
+  { 
+    model: 'deepseek-v4-pro', 
+    provider: 'deepseek', 
+    input_rate_per_1m: 0.66, 
+    output_rate_per_1m: 1.98, 
+    cache_read_rate_per_1m: 0.066, 
+    cache_create_rate_per_1m: 0.66,
+    input_rate_peak: 1.32,
+    output_rate_peak: 3.96,
+    cache_read_rate_peak: 0.132
+  },
+  { 
+    model: 'deepseek-v4-flash', 
+    provider: 'deepseek', 
+    input_rate_per_1m: 0.22, 
+    output_rate_per_1m: 0.66, 
+    cache_read_rate_per_1m: 0.022, 
+    cache_create_rate_per_1m: 0.22,
+    input_rate_peak: 0.44,
+    output_rate_peak: 1.32,
+    cache_read_rate_peak: 0.044
+  },
 
   // Zhipu AI (GLM)
   { model: 'glm-5.2', provider: 'zhipu', input_rate_per_1m: 1.4, output_rate_per_1m: 4.4, cache_read_rate_per_1m: 0.7, cache_create_rate_per_1m: 1.4 },
@@ -54,7 +74,10 @@ for (const item of FALLBACK_PRICING) {
     input_rate_per_1m: parseFloat(item.input_rate_per_1m),
     output_rate_per_1m: parseFloat(item.output_rate_per_1m),
     cache_read_rate_per_1m: parseFloat(item.cache_read_rate_per_1m),
-    cache_create_rate_per_1m: parseFloat(item.cache_create_rate_per_1m)
+    cache_create_rate_per_1m: parseFloat(item.cache_create_rate_per_1m),
+    input_rate_peak: item.input_rate_peak != null ? parseFloat(item.input_rate_peak) : null,
+    output_rate_peak: item.output_rate_peak != null ? parseFloat(item.output_rate_peak) : null,
+    cache_read_rate_peak: item.cache_read_rate_peak != null ? parseFloat(item.cache_read_rate_peak) : null
   });
 }
 
@@ -64,7 +87,8 @@ for (const item of FALLBACK_PRICING) {
 export async function loadModelPricing() {
   try {
     const res = await query(`
-      SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m
+      SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m,
+             input_rate_peak, output_rate_peak, cache_read_rate_peak
       FROM public.model_pricing
       WHERE effective_until IS NULL OR effective_until > NOW()
     `);
@@ -77,7 +101,10 @@ export async function loadModelPricing() {
           input_rate_per_1m: parseFloat(row.input_rate_per_1m),
           output_rate_per_1m: parseFloat(row.output_rate_per_1m),
           cache_read_rate_per_1m: parseFloat(row.cache_read_rate_per_1m),
-          cache_create_rate_per_1m: parseFloat(row.cache_create_rate_per_1m)
+          cache_create_rate_per_1m: parseFloat(row.cache_create_rate_per_1m),
+          input_rate_peak: row.input_rate_peak != null ? parseFloat(row.input_rate_peak) : null,
+          output_rate_peak: row.output_rate_peak != null ? parseFloat(row.output_rate_peak) : null,
+          cache_read_rate_peak: row.cache_read_rate_peak != null ? parseFloat(row.cache_read_rate_peak) : null
         });
       }
       pricingCache = newCache;
@@ -90,6 +117,31 @@ export async function loadModelPricing() {
 
 // Trigger initial load asynchronously
 loadModelPricing().catch(() => {});
+
+/**
+ * Evaluates whether a given timestamp falls within DeepSeek's off-peak window.
+ * Schedule: Beijing Time (UTC+8) 00:30–08:30 is off-peak -> UTC 16:30–00:30.
+ *
+ * @param {number|Date|string} [timestamp=Date.now()] - Timestamp to evaluate
+ * @returns {boolean} True if off-peak, false if peak
+ */
+export function isDeepSeekOffPeak(timestamp = Date.now()) {
+  const date = (typeof timestamp === 'number' || typeof timestamp === 'string')
+    ? new Date(timestamp)
+    : (timestamp instanceof Date ? timestamp : new Date());
+
+  if (isNaN(date.getTime())) return false; // Fail safe to standard peak on invalid date
+
+  const utcHours = date.getUTCHours();
+  const utcMinutes = date.getUTCMinutes();
+  const utcSeconds = date.getUTCSeconds();
+  const totalUtcSeconds = (utcHours * 3600) + (utcMinutes * 60) + utcSeconds;
+
+  // 16:30:00 UTC = 59,400 seconds (16 * 3600 + 30 * 60)
+  // 00:30:00 UTC = 1,800 seconds  (0 * 3600 + 30 * 60)
+  // Off-peak spans across midnight: [16:30:00 through 23:59:59] OR [00:00:00 through 00:30:00]
+  return totalUtcSeconds >= 59400 || totalUtcSeconds <= 1800;
+}
 
 /**
  * Returns all active model pricing records
@@ -109,89 +161,98 @@ export async function reloadPricingCache() {
 /**
  * Canonical pricing function used across the entire application.
  * Returns rates per individual token (i.e. rate_per_1m / 1,000,000).
+ * Supports dynamic peak / off-peak time-of-day billing when timestamp is provided.
  *
  * @param {string} model - Name or ID of the model
  * @param {string} [provider] - Optional provider hint
- * @returns {{ inputRate: number, cacheReadRate: number, cacheCreateRate: number, outputRate: number }}
+ * @param {number|Date|string} [timestamp=Date.now()] - Request timestamp for time-of-day rates
+ * @returns {{ inputRate: number, cacheReadRate: number, cacheCreateRate: number, outputRate: number, isPeak?: boolean }}
  */
-export function getModelRates(model, provider) {
+export function getModelRates(model, provider, timestamp = Date.now()) {
   const m = (model || '').toLowerCase().trim();
   const prov = (provider || '').toLowerCase().trim();
 
-  // 1. Direct exact match in pricing cache
-  if (pricingCache.has(m)) {
-    const entry = pricingCache.get(m);
-    return {
-      inputRate: entry.input_rate_per_1m / 1000000,
-      outputRate: entry.output_rate_per_1m / 1000000,
-      cacheReadRate: entry.cache_read_rate_per_1m / 1000000,
-      cacheCreateRate: entry.cache_create_rate_per_1m / 1000000
-    };
-  }
-
-  // 2. Exact match with provider prefix stripped (e.g. 'openai/gpt-5.6-sol' -> 'gpt-5.6-sol')
-  const strippedModel = m.includes('/') ? m.split('/').slice(1).join('/') : m;
-  if (pricingCache.has(strippedModel)) {
-    const entry = pricingCache.get(strippedModel);
-    return {
-      inputRate: entry.input_rate_per_1m / 1000000,
-      outputRate: entry.output_rate_per_1m / 1000000,
-      cacheReadRate: entry.cache_read_rate_per_1m / 1000000,
-      cacheCreateRate: entry.cache_create_rate_per_1m / 1000000
-    };
-  }
-
-  // 3. Fallback Substring / Alias Matching
   let matchedEntry = null;
 
-  if (m.includes('sonnet-5') || m.includes('sonnet5')) {
-    matchedEntry = pricingCache.get('claude-sonnet-5');
-  } else if (m.includes('opus-5') || m.includes('opus5')) {
-    matchedEntry = pricingCache.get('claude-opus-5');
-  } else if (m.includes('3-5-sonnet') || m.includes('3.5-sonnet')) {
-    matchedEntry = pricingCache.get('claude-3-5-sonnet');
-  } else if (m.includes('3-5-haiku') || m.includes('3.5-haiku')) {
-    matchedEntry = pricingCache.get('claude-3-5-haiku');
-  } else if (m.includes('opus')) {
-    matchedEntry = pricingCache.get('claude-3-opus');
-  } else if (m.includes('sonnet')) {
-    matchedEntry = pricingCache.get('claude-3-5-sonnet');
-  } else if (m.includes('haiku')) {
-    matchedEntry = pricingCache.get('claude-3-haiku');
-  } else if (m.includes('gpt-5.6') || m.includes('sol')) {
-    matchedEntry = pricingCache.get('gpt-5.6-sol');
-  } else if (m.includes('gpt-4o-mini')) {
-    matchedEntry = pricingCache.get('gpt-4o-mini');
-  } else if (m.includes('gpt-4o')) {
-    matchedEntry = pricingCache.get('gpt-4o');
-  } else if (m.includes('o3')) {
-    matchedEntry = pricingCache.get('o3');
-  } else if (m.includes('o1')) {
-    matchedEntry = pricingCache.get('o1');
-  } else if (m.includes('gemini-3.1-pro') || m.includes('gemini-3.1-pro-preview')) {
-    matchedEntry = pricingCache.get('gemini-3.1-pro-preview');
-  } else if (m.includes('gemini-3.6-flash')) {
-    matchedEntry = pricingCache.get('gemini-3.6-flash');
-  } else if (m.includes('gemini-2.5-pro') || m.includes('gemini-1.5-pro') || m.includes('pro')) {
-    matchedEntry = pricingCache.get('gemini-2.5-pro');
-  } else if (m.includes('gemini-2.5-flash') || m.includes('gemini-2.0-flash') || m.includes('gemini-1.5-flash') || m.includes('gemini') || m.includes('flash')) {
-    matchedEntry = pricingCache.get('gemini-2.5-flash');
-  } else if (m.includes('deepseek-v4-pro')) {
-    matchedEntry = pricingCache.get('deepseek-v4-pro');
-  } else if (m.includes('deepseek')) {
-    matchedEntry = pricingCache.get('deepseek-v4-flash');
-  } else if (m.includes('glm') || m.includes('z-ai')) {
-    matchedEntry = pricingCache.get('glm-5.2');
-  } else if (prov === 'modal' || m.includes('modal') || m.includes('kimi')) {
-    matchedEntry = pricingCache.get('moonshotai/kimi-k3');
+  // 1. Direct exact match in pricing cache
+  if (pricingCache.has(m)) {
+    matchedEntry = pricingCache.get(m);
+  } else {
+    // 2. Exact match with provider prefix stripped (e.g. 'deepseek/deepseek-v4-pro' -> 'deepseek-v4-pro')
+    const strippedModel = m.includes('/') ? m.split('/').slice(1).join('/') : m;
+    if (pricingCache.has(strippedModel)) {
+      matchedEntry = pricingCache.get(strippedModel);
+    }
+  }
+
+  // 3. Fallback Substring / Alias Matching if no direct key matched
+  if (!matchedEntry) {
+    if (m.includes('sonnet-5') || m.includes('sonnet5')) {
+      matchedEntry = pricingCache.get('claude-sonnet-5');
+    } else if (m.includes('opus-5') || m.includes('opus5')) {
+      matchedEntry = pricingCache.get('claude-opus-5');
+    } else if (m.includes('3-5-sonnet') || m.includes('3.5-sonnet')) {
+      matchedEntry = pricingCache.get('claude-3-5-sonnet');
+    } else if (m.includes('3-5-haiku') || m.includes('3.5-haiku')) {
+      matchedEntry = pricingCache.get('claude-3-5-haiku');
+    } else if (m.includes('opus')) {
+      matchedEntry = pricingCache.get('claude-3-opus');
+    } else if (m.includes('sonnet')) {
+      matchedEntry = pricingCache.get('claude-3-5-sonnet');
+    } else if (m.includes('haiku')) {
+      matchedEntry = pricingCache.get('claude-3-haiku');
+    } else if (m.includes('gpt-5.6') || m.includes('sol')) {
+      matchedEntry = pricingCache.get('gpt-5.6-sol');
+    } else if (m.includes('gpt-4o-mini')) {
+      matchedEntry = pricingCache.get('gpt-4o-mini');
+    } else if (m.includes('gpt-4o')) {
+      matchedEntry = pricingCache.get('gpt-4o');
+    } else if (m.includes('o3')) {
+      matchedEntry = pricingCache.get('o3');
+    } else if (m.includes('o1')) {
+      matchedEntry = pricingCache.get('o1');
+    } else if (m.includes('gemini-3.1-pro') || m.includes('gemini-3.1-pro-preview')) {
+      matchedEntry = pricingCache.get('gemini-3.1-pro-preview');
+    } else if (m.includes('gemini-3.6-flash')) {
+      matchedEntry = pricingCache.get('gemini-3.6-flash');
+    } else if (m.includes('gemini-2.5-pro') || m.includes('gemini-1.5-pro') || m.includes('pro')) {
+      matchedEntry = pricingCache.get('gemini-2.5-pro');
+    } else if (m.includes('gemini-2.5-flash') || m.includes('gemini-2.0-flash') || m.includes('gemini-1.5-flash') || m.includes('gemini') || m.includes('flash')) {
+      matchedEntry = pricingCache.get('gemini-2.5-flash');
+    } else if (m.includes('deepseek-v4-pro')) {
+      matchedEntry = pricingCache.get('deepseek-v4-pro');
+    } else if (m.includes('deepseek')) {
+      matchedEntry = pricingCache.get('deepseek-v4-flash');
+    } else if (m.includes('glm') || m.includes('z-ai')) {
+      matchedEntry = pricingCache.get('glm-5.2');
+    } else if (prov === 'modal' || m.includes('modal') || m.includes('kimi')) {
+      matchedEntry = pricingCache.get('moonshotai/kimi-k3');
+    }
   }
 
   if (matchedEntry) {
+    // Check if model has dynamic peak pricing (e.g. DeepSeek)
+    if (matchedEntry.input_rate_peak != null) {
+      const isOffPeak = isDeepSeekOffPeak(timestamp);
+      if (!isOffPeak) {
+        // Peak Time-of-Day Rates
+        return {
+          inputRate: matchedEntry.input_rate_peak / 1000000,
+          outputRate: matchedEntry.output_rate_peak / 1000000,
+          cacheReadRate: matchedEntry.cache_read_rate_peak / 1000000,
+          cacheCreateRate: matchedEntry.input_rate_peak / 1000000,
+          isPeak: true
+        };
+      }
+    }
+
+    // Standard Flat or Off-Peak Rates
     return {
       inputRate: matchedEntry.input_rate_per_1m / 1000000,
       outputRate: matchedEntry.output_rate_per_1m / 1000000,
       cacheReadRate: matchedEntry.cache_read_rate_per_1m / 1000000,
-      cacheCreateRate: matchedEntry.cache_create_rate_per_1m / 1000000
+      cacheCreateRate: matchedEntry.cache_create_rate_per_1m / 1000000,
+      isPeak: false
     };
   }
 
@@ -200,6 +261,7 @@ export function getModelRates(model, provider) {
     inputRate: 2.50 / 1000000,
     outputRate: 10.00 / 1000000,
     cacheReadRate: 1.25 / 1000000,
-    cacheCreateRate: 2.50 / 1000000
+    cacheCreateRate: 2.50 / 1000000,
+    isPeak: false
   };
 }

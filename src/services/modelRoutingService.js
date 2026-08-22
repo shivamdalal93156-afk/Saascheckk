@@ -498,7 +498,8 @@ export async function getBenchmarkAwareSuggestedModel({
   reasoningEffort = null,
   inputTokens = 1000,
   outputTokens = 500,
-  cacheReadTokens = 0
+  cacheReadTokens = 0,
+  timestamp = Date.now()
 }) {
   // If complexity score is high (4 or 5), do NOT route to cheap model
   if (typeof complexityScore === 'number' && complexityScore >= 4) {
@@ -544,7 +545,7 @@ export async function getBenchmarkAwareSuggestedModel({
     return staticModel ? { model: staticModel, isFallback: true } : null;
   }
 
-  const actualRates = getModelRates(actualModel);
+  const actualRates = getModelRates(actualModel, undefined, timestamp);
   const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
   const actualCost = (uncachedInput * actualRates.inputRate) + 
                      (cacheReadTokens * actualRates.cacheReadRate) + 
@@ -602,7 +603,7 @@ export async function getBenchmarkAwareSuggestedModel({
     if (!matchedRow) continue;
 
     // Calculate candidate cost with forced cold cache on model switch (all input tokens billed at full cold rate)
-    const candidateRates = getModelRates(modelName, provider);
+    const candidateRates = getModelRates(modelName, provider, timestamp);
     const candidateCost = (inputTokens * candidateRates.inputRate) + (outputTokens * candidateRates.outputRate);
 
     // Rule C: Must offer real net cost savings vs. requested model after accounting for prompt cache invalidation
@@ -705,6 +706,7 @@ export async function resolveModelRouting({
     const inputTokens = options.sessionUsage?.lastInputTokens || 1000;
     const outputTokens = options.sessionUsage?.lastOutputTokens || 500;
     const cacheReadTokens = options.sessionUsage?.lastCacheReadTokens || 0;
+    const requestTimestamp = options.timestamp || Date.now();
 
     // 3. Resolve benchmark-aware cheaper model target with real cache-aware gating and effort-tier awareness
     const benchmarkTarget = await getBenchmarkAwareSuggestedModel({
@@ -718,7 +720,8 @@ export async function resolveModelRouting({
       reasoningEffort,
       inputTokens,
       outputTokens,
-      cacheReadTokens
+      cacheReadTokens,
+      timestamp: requestTimestamp
     });
 
     let targetModel = benchmarkTarget ? benchmarkTarget.model : null;

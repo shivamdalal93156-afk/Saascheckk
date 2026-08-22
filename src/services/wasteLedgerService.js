@@ -138,7 +138,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       const uncachedPrefixTokens = Math.max(0, prefixTokens - cacheReadTokens);
       const isAnthropic = provider === 'anthropic';
       const threshold = isAnthropic ? 1024 : 2048;
-      const rates = getModelRates(model, provider);
+      const rates = getModelRates(model, provider, currLog.created_at);
 
       if (prefixTokens > 0) {
         // ROUTING RULE:
@@ -211,7 +211,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
           }
 
           if (isDiscarded) {
-            const rates = getModelRates(priorLog.model, priorLog.provider);
+            const rates = getModelRates(priorLog.model, priorLog.provider, priorLog.created_at);
             const priorOutput = parseInt(priorLog.output_tokens || 0, 10);
             
             turnDiscardedTokens.set(priorLog.id, priorOutput);
@@ -230,7 +230,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       if (loopPromptIds.has(log.id)) continue;
       const savingsTokens = parseInt(log.llmlingua_savings_tokens || 0, 10);
       if (savingsTokens > 0) {
-        const rates = getModelRates(log.model, log.provider);
+        const rates = getModelRates(log.model, log.provider, log.created_at);
         potentialOptimizationTokens += savingsTokens;
         potentialOptimizationUsd += savingsTokens * rates.inputRate;
       }
@@ -261,7 +261,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
         continue;
       }
 
-      const rates = getModelRates(currLog.model, currLog.provider);
+      const rates = getModelRates(currLog.model, currLog.provider, currLog.created_at);
 
       for (const file of relevantFiles) {
         const baseName = getBaseName(file.name);
@@ -382,7 +382,7 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
 
       if (wordCount < 50 && !hasCode && !hasErrorTrace) {
         const outTokens = parseInt(log.output_tokens || 0, 10);
-        const rates = getModelRates(log.model, log.provider);
+        const rates = getModelRates(log.model, log.provider, log.created_at);
         if (outTokens > 0) {
           thinkingModeOverheadTokens += outTokens;
           thinkingModeOverheadUsd += outTokens * rates.outputRate;

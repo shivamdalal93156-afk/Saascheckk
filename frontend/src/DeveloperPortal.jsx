@@ -62,34 +62,7 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [latestRoutingSuggestion, setLatestRoutingSuggestion] = useState(null);
   const [routingToast, setRoutingToast] = useState('');
 
-  // Real-Time Skill Suggestions State
-  const [skillSuggestions, setSkillSuggestions] = useState([]);
 
-  const fetchSkillSuggestions = async () => {
-    try {
-      const res = await fetch('/api/developer/skill-suggestions', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setSkillSuggestions(data.suggestions || []);
-      }
-    } catch (err) {
-      console.error('Error fetching skill suggestions:', err);
-    }
-  };
-
-  const handleAcknowledgeSkillSuggestion = async (id) => {
-    try {
-      await fetch(`/api/developer/skill-suggestions/${id}/acknowledge`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      setSkillSuggestions(prev => prev.filter(s => s.id !== id));
-    } catch (err) {
-      console.error('Error acknowledging skill suggestion:', err);
-    }
-  };
 
   const fetchRoutingPreferences = async () => {
     try {
@@ -183,14 +156,13 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
-  // Initial Fetch of Key Details, Profile, Routing, Skill Suggestions
+  // Initial Fetch of Key Details, Profile, Routing
   useEffect(() => {
     fetchKeyDetails();
     if (token) {
       fetchUserProfile();
       fetchRoutingPreferences();
       fetchLatestRoutingSuggestion();
-      fetchSkillSuggestions();
     }
   }, [token]);
 
@@ -456,54 +428,7 @@ export default function DeveloperPortal({ token, onLogout }) {
 
       {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {/* Real-Time Skill Suggestions Banner (Disabled: pending real skill file validation) */}
-        {false && skillSuggestions.length > 0 && (
-          <div className="space-y-2">
-            {skillSuggestions.map(s => (
-              <div key={s.id} className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center justify-between shadow-sm animate-fade-in">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400">
-                    <BookOpen className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-                      <span>Real-Time Skill Recommendation (Turn {s.turn_count})</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 uppercase font-mono">{s.category}</span>
-                    </div>
-                    <p className="text-xs text-foreground mt-0.5">{s.suggestion_text}</p>
-                    {(s.verification || {
-                      'debugging': 'Error reproduction test passes and root cause log trace is confirmed',
-                      'database': 'Migration runs cleanly and rollback is tested',
-                      'api': 'Endpoint returns expected 200 payload and matches contract schema',
-                      'data-analysis': 'Output data matches target schema and aggregation numbers reconcile',
-                      'document-generation': 'Document builds without overflow and visual export layout passes',
-                      'frontend-ui': 'Component renders without console errors and matches design tokens'
-                    }[s.category]) && (
-                      <p className="text-[11px] text-emerald-400 font-mono mt-1 flex items-center gap-1.5">
-                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                        <span>Verification Step: {s.verification || {
-                          'debugging': 'Error reproduction test passes and root cause log trace is confirmed',
-                          'database': 'Migration runs cleanly and rollback is tested',
-                          'api': 'Endpoint returns expected 200 payload and matches contract schema',
-                          'data-analysis': 'Output data matches target schema and aggregation numbers reconcile',
-                          'document-generation': 'Document builds without overflow and visual export layout passes',
-                          'frontend-ui': 'Component renders without console errors and matches design tokens'
-                        }[s.category]}</span>
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <button
-                  onClick={() => handleAcknowledgeSkillSuggestion(s.id)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-all cursor-pointer flex items-center gap-1"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Acknowledge</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+
 
         {/* KEY SWITCHER BAR (If multiple keys assigned) */}
         {keysList.length > 1 && (
@@ -582,23 +507,25 @@ export default function DeveloperPortal({ token, onLogout }) {
             <span className="text-[9px] px-1.5 py-0.2 rounded bg-secondary text-muted-foreground uppercase font-bold">Soon</span>
           </button>
 
-          {/* MANUAL I'M STUCK ACTION BUTTON */}
-          <button
-            onClick={handleTriggerStuck}
-            disabled={stuckLoading || stuckStatus?.remaining_assists === 0}
-            className="ml-auto flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-            title="Request an instant breakout prompt suggestion for your active session"
-          >
-            {stuckLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Zap className="w-3.5 h-3.5 fill-current" />
-            )}
-            <span>{stuckLoading ? 'Analyzing Context...' : "⚡ I'm Stuck"}</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/20 text-slate-950 font-mono font-extrabold">
-              {stuckStatus?.remaining_assists ?? 5}/5 Left
-            </span>
-          </button>
+          {/* MANUAL I'M STUCK ACTION BUTTON (Disabled/Paused) */}
+          {false && (
+            <button
+              onClick={handleTriggerStuck}
+              disabled={stuckLoading || stuckStatus?.remaining_assists === 0}
+              className="ml-auto flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              title="Request an instant breakout prompt suggestion for your active session"
+            >
+              {stuckLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Zap className="w-3.5 h-3.5 fill-current" />
+              )}
+              <span>{stuckLoading ? 'Analyzing Context...' : "⚡ I'm Stuck"}</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/20 text-slate-950 font-mono font-extrabold">
+                {stuckStatus?.remaining_assists ?? 5}/5 Left
+              </span>
+            </button>
+          )}
         </div>
 
         {/* TAB 1: MY KEY DETAILS */}

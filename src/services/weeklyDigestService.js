@@ -8,9 +8,21 @@ import { fetchWithRetry } from './suggestionGenerator.js';
 export function redactSecrets(text) {
   if (!text) return '';
   return text
-    .replace(/sk-[a-zA-Z0-9_-]{20,}/g, '[REDACTED_API_KEY]')
-    .replace(/Bearer\s+[a-zA-Z0-9\._\-]+/g, 'Bearer [REDACTED_TOKEN]')
-    .replace(/(postgres|postgresql|mongodb|mysql):\/\/[^\s]+/g, '[REDACTED_DATABASE_URI]');
+    // 1. Specific known provider prefix patterns
+    .replace(/AQ\.[a-zA-Z0-9_-]{15,}/gi, '[REDACTED_API_KEY]')
+    .replace(/AIza[a-zA-Z0-9_-]{30,}/gi, '[REDACTED_API_KEY]')
+    .replace(/sk-ant-[a-zA-Z0-9_-]{15,}/gi, '[REDACTED_API_KEY]')
+    .replace(/sk-[a-zA-Z0-9_-]{15,}/gi, '[REDACTED_API_KEY]')
+    .replace(/xox[baprs]-[a-zA-Z0-9_-]{10,}/gi, '[REDACTED_TOKEN]')
+    
+    // 2. Auth tokens & DB URIs
+    .replace(/Bearer\s+[a-zA-Z0-9\._\-]{15,}/gi, 'Bearer [REDACTED_TOKEN]')
+    .replace(/(postgres|postgresql|mongodb|mysql):\/\/[^\s'"]+/gi, '[REDACTED_DATABASE_URI]')
+    
+    // 3. Generic context-based secret assignment (e.g. key = "xyz...", api_key: "abc...")
+    .replace(/(?:key|token|secret|api_key|apikey|password|auth)\s*[:=]\s*['"]?([a-zA-Z0-9._-]{20,})['"]?/gi, (match, secret) => {
+      return match.replace(secret, '[REDACTED_SECRET]');
+    });
 }
 
 /**
@@ -393,6 +405,76 @@ export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, 
   return `This week your team logged $${totalWaste.toFixed(4)} in analyzed AI spend across ${sessionText}, yielding ${claimCountText}.${patternText}${routingText}`;
 }
 
+async function callDigestLLMApi(apiKey, provider, systemPrompt, userPrompt) {
+  const p = (provider || 'deepseek').toLowerCase();
+  if (p === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
+    const res = await fetchWithRetry(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+      })
+    }, 2, 1000);
+    if (!res.ok) {
+      throw new Error(`Gemini API returned HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = await res.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  } else if (p === 'openrouter') {
+    const res = await fetchWithRetry('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: 'google/gemini-flash-1.5',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.1,
+        response_format: { type: 'json_object' }
+      })
+    }, 2, 1000);
+    if (!res.ok) {
+      throw new Error(`OpenRouter API returned HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content || '';
+  } else {
+    const endpoint = p === 'openai' 
+      ? 'https://api.openai.com/v1/chat/completions' 
+      : 'https://api.deepseek.com/chat/completions';
+    const model = p === 'openai' ? 'gpt-4o-mini' : 'deepseek-v4-flash';
+
+    const res = await fetchWithRetry(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.1,
+        response_format: { type: 'json_object' }
+      })
+    }, 2, 1000);
+    if (!res.ok) {
+      throw new Error(`LLM API returned HTTP ${res.status}: ${await res.text()}`);
+    }
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content || '';
+  }
+}
+
 /**
  * Generates schema-grounded AI weekly digest for an organization.
  */
@@ -433,7 +515,8 @@ export async function generateWeeklyDigestForOrg(orgId) {
 
     const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
 Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
-Every claim MUST cite valid session_id strings and be strictly grounded in the prompt snippets provided.`;
+Every claim MUST cite valid evidence_row_id session_ids and be strictly grounded in the prompt snippets provided.
+CRITICAL GROUNDING REQUIREMENT: Use exact words and phrases from the cited prompt_snippets in your claim text. Ensure at least 75% of the descriptive words in your claim are drawn directly from the prompt snippet text for that session. Include dollar waste amounts like $1.13 if applicable.`;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (attempt > 1) {
@@ -442,7 +525,7 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
 
       try {
         const userPrompt = `Evidence Packet:\n${JSON.stringify(evidencePacket, null, 2)}\n\nGenerate grounded claims adhering strictly to output schema.`;
-        const resText = await fetchWithRetry(apiKey, provider, systemPrompt, userPrompt);
+        const resText = await callDigestLLMApi(apiKey, provider, systemPrompt, userPrompt);
 
         let parsed = null;
         try {
@@ -464,17 +547,23 @@ Every claim MUST cite valid session_id strings and be strictly grounded in the p
               failReason = vRes.reason;
               break;
             }
+            c.grounding_ratio = vRes.ratio !== undefined ? vRes.ratio : 1.0;
           }
 
           if (allGrounded) {
             finalClaimsToSave = claims;
             break;
           } else {
+            console.log(`[Weekly Digest AI] Grounding validation failed: ${failReason}`);
             attemptErrors.push(`Attempt ${attempt} grounding validation failed: ${failReason}`);
           }
         }
       } catch (err) {
         attemptErrors.push(`Attempt ${attempt} LLM call error: ${err.message}`);
+        if (provider === 'gemini' && process.env.OPENROUTER_KEY_4) {
+          apiKey = process.env.OPENROUTER_KEY_4;
+          provider = 'openrouter';
+        }
       }
     }
   }

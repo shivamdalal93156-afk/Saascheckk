@@ -697,76 +697,78 @@ export default function Dashboard({ token, refreshKey }) {
       </div>
 
       {/* WEEKLY INSIGHTS & AI DIGEST (SCHEMA-GROUNDED) */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-primary" />
-            <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-teal-200 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-emerald-600" /> Non-LLM Grounded
-            </span>
-            {weeklyInsights?.week_start_date && (
-              <span className="text-xs text-muted-foreground font-mono">
-                Week of {weeklyInsights.week_start_date}
-              </span>
-            )}
-            <button
-              onClick={handleDownloadPDF}
-              type="button"
-              className="px-2.5 py-1 text-xs font-semibold rounded-md bg-secondary hover:bg-secondary/80 text-foreground border border-border flex items-center gap-1.5 transition ml-2 shadow-xs cursor-pointer"
-              title="Export Digest as PDF"
-            >
-              <Download className="w-3.5 h-3.5 text-primary" />
-              Download PDF
-            </button>
-          </div>
-        </div>
-
-        {/* Executive Summary Narrative Callout Block */}
-        {weeklyInsights?.narrative_summary && (
-          <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1.5 shadow-2xs">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-emerald-500" />
-              <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 font-mono">
-                Executive Summary Narrative
-              </span>
+      {false && (
+        <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-primary" />
+              <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
             </div>
-            <p className="text-xs text-foreground font-medium leading-relaxed">
-              {weeklyInsights.narrative_summary}
-            </p>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-teal-200 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-emerald-600" /> Non-LLM Grounded
+              </span>
+              {weeklyInsights?.week_start_date && (
+                <span className="text-xs text-muted-foreground font-mono">
+                  Week of {weeklyInsights.week_start_date}
+                </span>
+              )}
+              <button
+                onClick={handleDownloadPDF}
+                type="button"
+                className="px-2.5 py-1 text-xs font-semibold rounded-md bg-secondary hover:bg-secondary/80 text-foreground border border-border flex items-center gap-1.5 transition ml-2 shadow-xs cursor-pointer"
+                title="Export Digest as PDF"
+              >
+                <Download className="w-3.5 h-3.5 text-primary" />
+                Download PDF
+              </button>
+            </div>
           </div>
-        )}
 
-        {(!weeklyInsights?.grounded_claims_json || weeklyInsights.grounded_claims_json.length === 0) ? (
-          <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
-            <p className="font-semibold text-foreground mb-1">No AI waste patterns flagged this week.</p>
-            <p className="text-muted-foreground">All logged sessions met grounding safety & efficiency thresholds.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {weeklyInsights.grounded_claims_json.map((claim, idx) => (
-              <div key={idx} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-1.5 hover:bg-secondary/50 transition-colors">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                    {claim.category_enum}
-                  </span>
-                  <span className="text-[11px] font-semibold text-emerald-600 font-mono flex items-center gap-1">
-                    ✓ {Math.round((claim.grounding_ratio || 1) * 100)}% Verbatim Grounded
-                  </span>
-                </div>
-                <p className="text-xs text-foreground font-medium leading-relaxed">
-                  {claim.claim}
-                </p>
-                <div className="text-[10px] text-muted-foreground font-mono">
-                  Cited Session(s): {Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : claim.evidence_row_ids}
-                </div>
+          {/* Executive Summary Narrative Callout Block */}
+          {weeklyInsights?.narrative_summary && (
+            <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1.5 shadow-2xs">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-emerald-500" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 font-mono">
+                  Executive Summary Narrative
+                </span>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+              <p className="text-xs text-foreground font-medium leading-relaxed">
+                {weeklyInsights.narrative_summary}
+              </p>
+            </div>
+          )}
+
+          {(!weeklyInsights?.grounded_claims_json || weeklyInsights.grounded_claims_json.length === 0) ? (
+            <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
+              <p className="font-semibold text-foreground mb-1">No AI waste patterns flagged this week.</p>
+              <p className="text-muted-foreground">All logged sessions met grounding safety & efficiency thresholds.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {weeklyInsights.grounded_claims_json.map((claim, idx) => (
+                <div key={idx} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-1.5 hover:bg-secondary/50 transition-colors">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                      {claim.category_enum}
+                    </span>
+                    <span className="text-[11px] font-semibold text-emerald-600 font-mono flex items-center gap-1">
+                      ✓ {Math.round((claim.grounding_ratio || 1) * 100)}% Verbatim Grounded
+                    </span>
+                  </div>
+                  <p className="text-xs text-foreground font-medium leading-relaxed">
+                    {claim.claim}
+                  </p>
+                  <div className="text-[10px] text-muted-foreground font-mono">
+                    Cited Session(s): {Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : claim.evidence_row_ids}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
     </div>
   );

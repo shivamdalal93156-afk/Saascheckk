@@ -40,7 +40,7 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [rotating, setRotating] = useState(false);
 
   // Usage State
-  const [usage, setUsage] = useState({ tokens_used: 0, tokens_wasted: 0, cost_wasted: 0, waste_pct: 0 });
+  const [usage, setUsage] = useState({ tokens_used: 0, real_cost_usd: 0 });
   const [usageLoading, setUsageLoading] = useState(true);
 
   // Suggestions State
@@ -819,25 +819,23 @@ EOF`;
             {usageLoading ? (
               <div className="p-8 text-center text-muted-foreground text-xs">Loading token usage metrics...</div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
-                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Total Tokens Used</span>
-                  <div className="text-2xl font-black font-mono text-foreground">{usage.tokens_used.toLocaleString()}</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-card border border-border rounded-xl p-5 space-y-2 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Total Tokens Used</span>
+                    <Cpu className="w-4 h-4 text-primary" />
+                  </div>
+                  <div className="text-3xl font-black font-mono text-foreground">{(usage.tokens_used || 0).toLocaleString()}</div>
+                  <p className="text-[11px] text-muted-foreground">Total prompt & completion tokens processed</p>
                 </div>
 
-                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
-                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Tokens Wasted in Loops</span>
-                  <div className="text-2xl font-black font-mono text-amber-400">{usage.tokens_wasted.toLocaleString()}</div>
-                </div>
-
-                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
-                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Cost Wasted</span>
-                  <div className="text-2xl font-black font-mono text-rose-400">${usage.cost_wasted.toFixed(4)}</div>
-                </div>
-
-                <div className="bg-card border border-border rounded-xl p-5 space-y-2">
-                  <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Waste Ratio</span>
-                  <div className="text-2xl font-black font-mono text-primary">{usage.waste_pct}%</div>
+                <div className="bg-card border border-border rounded-xl p-5 space-y-2 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Real Accrued Cost</span>
+                    <DollarSign className="w-4 h-4 text-emerald-500" />
+                  </div>
+                  <div className="text-3xl font-black font-mono text-emerald-500">${Number(usage.real_cost_usd || 0).toFixed(4)}</div>
+                  <p className="text-[11px] text-muted-foreground">Actual AI provider expenditure logged for this key</p>
                 </div>
               </div>
             )}

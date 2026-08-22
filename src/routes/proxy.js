@@ -1614,39 +1614,26 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
     }
 
     if (keyIds.length === 0) {
-      return res.json({ tokens_used: 0, tokens_wasted: 0, cost_wasted: 0.0, waste_pct: 0.0 });
+      return res.json({ tokens_used: 0, real_cost_usd: 0.0, tokens_wasted: 0, cost_wasted: 0.0, waste_pct: 0.0 });
     }
 
     const usageRes = await query(
-      `SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as tokens_used
+      `SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint as tokens_used,
+              COALESCE(SUM(cost_usd), 0.0)::numeric as real_cost_usd
        FROM prompt_logs WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2`,
       [keyIds, orgId]
     );
 
-    const wasteRes = await query(
-      `SELECT COALESCE(SUM(loop_waste_tokens + missed_cache_savings_tokens + discarded_output_tokens + unused_file_bloat_tokens), 0)::bigint as tokens_wasted,
-              COALESCE(SUM(loop_waste_usd + missed_cache_savings_usd + discarded_output_usd + unused_file_bloat_usd), 0.0)::numeric as cost_wasted,
-              COALESCE(SUM(structural_overhead_tokens), 0)::bigint as structural_overhead_tokens,
-              COALESCE(SUM(structural_overhead_usd), 0.0)::numeric as structural_overhead_usd
-       FROM public.waste_ledger WHERE developer_key_id = ANY($1::uuid[]) AND org_id = $2`,
-      [keyIds, orgId]
-    );
-
     const tokensUsed = Number(usageRes.rows[0].tokens_used);
-    const tokensWasted = Number(wasteRes.rows[0].tokens_wasted);
-    const costWasted = Number(wasteRes.rows[0].cost_wasted);
-    const structuralTokens = Number(wasteRes.rows[0].structural_overhead_tokens);
-    const structuralUsd = Number(wasteRes.rows[0].structural_overhead_usd);
-    const wastePct = tokensUsed === 0 ? 0.0 : Number((tokensWasted / tokensUsed * 100).toFixed(2));
+    const realCostUsd = Number(parseFloat(usageRes.rows[0].real_cost_usd || 0).toFixed(4));
 
     return res.json({
       developer_key_id: developer_key_id || 'all',
       tokens_used: tokensUsed,
-      tokens_wasted: tokensWasted,
-      cost_wasted: Number(costWasted.toFixed(6)),
-      waste_pct: wastePct,
-      structural_overhead_tokens: structuralTokens,
-      structural_overhead_usd: Number(structuralUsd.toFixed(6))
+      real_cost_usd: realCostUsd,
+      tokens_wasted: 0,
+      cost_wasted: 0.0,
+      waste_pct: 0.0
     });
   } catch (err) {
     console.error('Error fetching developer usage:', err.message);

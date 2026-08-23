@@ -11,8 +11,8 @@ async function runPurgeTest() {
 
   try {
     // 1. Ensure test workspace rows exist
-    await query(`INSERT INTO public.workspaces (id, name, cache_eligible) VALUES ($1, $2, true) ON CONFLICT (id) DO NOTHING`, [wsA, 'Test Purge Workspace A']);
-    await query(`INSERT INTO public.workspaces (id, name, cache_eligible) VALUES ($1, $2, true) ON CONFLICT (id) DO NOTHING`, [wsB, 'Test Purge Workspace B']);
+    await query(`INSERT INTO public.organizations (id, name, cache_eligible) VALUES ($1, $2, true) ON CONFLICT (id) DO NOTHING`, [wsA, 'Test Purge Workspace A']);
+    await query(`INSERT INTO public.organizations (id, name, cache_eligible) VALUES ($1, $2, true) ON CONFLICT (id) DO NOTHING`, [wsB, 'Test Purge Workspace B']);
 
     // Clear pre-existing test data
     await query(`DELETE FROM public.response_cache WHERE workspace_id IN ($1, $2)`, [wsA, wsB]);
@@ -61,7 +61,7 @@ async function runPurgeTest() {
   } finally {
     // Cleanup
     await query(`DELETE FROM public.response_cache WHERE workspace_id IN ($1, $2)`, [wsA, wsB]);
-    await query(`DELETE FROM public.workspaces WHERE id IN ($1, $2)`, [wsA, wsB]);
+    await query(`DELETE FROM public.organizations WHERE id IN ($1, $2)`, [wsA, wsB]);
   }
 }
 

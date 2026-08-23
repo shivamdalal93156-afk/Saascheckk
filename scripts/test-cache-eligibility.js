@@ -16,7 +16,7 @@ async function runEligibilityTestSuite() {
 
   // Seed test workspace with cache_eligible = true for testing
   await query(`
-    INSERT INTO public.workspaces (id, name, cache_eligible)
+    INSERT INTO public.organizations (id, name, cache_eligible)
     VALUES ($1, 'Test Eligible Workspace', true)
     ON CONFLICT (id) DO UPDATE SET cache_eligible = true;
   `, [testWorkspaceId]);
@@ -210,7 +210,7 @@ async function runEligibilityTestSuite() {
   }
 
   // CLEANUP TEST WORKSPACE ROW
-  await query('DELETE FROM public.workspaces WHERE id = $1', [testWorkspaceId]);
+  await query('DELETE FROM public.organizations WHERE id = $1', [testWorkspaceId]);
   console.log('Test workspace row cleaned up from DB.');
 
   console.log('\n================================================================');

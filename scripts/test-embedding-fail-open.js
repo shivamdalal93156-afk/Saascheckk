@@ -74,7 +74,7 @@ async function runFailOpenTest() {
     orgId = orgRes.rows[0].id;
 
     // Setup Test Workspace (cache_eligible = true)
-    await query(`UPDATE public.workspaces SET cache_eligible = true WHERE id = $1`, [orgId]);
+    await query(`UPDATE public.organizations SET cache_eligible = true WHERE id = $1`, [orgId]);
 
     // Create Test Proxy Route & Developer Key
     const encKey = encrypt('sk-test-mock-upstream-key');

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import * as Diff from 'diff';
 import { query } from '../config/db.js';
+import { stripCodeContext, isSupportedLanguage } from './smartStrippingService.js';
 
 // Per-session transient shadow state store (30-minute inactivity TTL)
 const SESSION_SHADOW_STORE = new Map();
@@ -219,21 +220,35 @@ function processFileContent({
   fileContent,
   tagName,
   turnNumber,
-  forceCorruptGateForTesting
+  enableSmartStripping = true,
+  forceCorruptGateForTesting = false
 }) {
-  const currentHash = hashContent(fileContent);
-  const currentTokens = estimateTokens(fileContent);
-  const lineCount = fileContent.split('\n').length;
-  const isLargeFile = lineCount >= MIN_DIFF_LINES || fileContent.length >= MIN_DIFF_CHARS;
+  let effectiveContent = fileContent;
+  let lineMap = null;
+
+  if (enableSmartStripping && isSupportedLanguage(filePath)) {
+    const stripRes = stripCodeContext(filePath, fileContent);
+    if (stripRes.isStripped) {
+      effectiveContent = stripRes.strippedContent;
+      lineMap = stripRes.lineMap;
+    }
+  }
+
+  const currentHash = hashContent(effectiveContent);
+  const currentTokens = estimateTokens(effectiveContent);
+  const lineCount = effectiveContent.split('\n').length;
+  const isLargeFile = lineCount >= MIN_DIFF_LINES || effectiveContent.length >= MIN_DIFF_CHARS;
 
   const shadowFile = sessionData.files.get(filePath);
 
-  // CASE 1: File not seen before in this session -> Pass through full content, record baseline
+  // CASE 1: File not seen before in this session -> Pass through content, record baseline
   if (!shadowFile) {
     sessionData.files.set(filePath, {
-      lastSentContent: fileContent,
+      rawContent: fileContent,
+      lastSentContent: effectiveContent,
       lastSentHash: currentHash,
       lastSentTurn: turnNumber,
+      lineMap,
       updatedAt: Date.now()
     });
 
@@ -299,7 +314,7 @@ function processFileContent({
 
   // CASE 4: File modified and over size threshold -> Compute unified diff + Reconstructibility Gate
   try {
-    let patch = Diff.createPatch(filePath, shadowFile.lastSentContent, fileContent, '', '', { context: 3 });
+    let patch = Diff.createPatch(filePath, shadowFile.lastSentContent, effectiveContent, '', '', { context: 3 });
 
     if (forceCorruptGateForTesting) {
       // Deliberately corrupt patch header to test safety gate
@@ -310,14 +325,16 @@ function processFileContent({
     // Apply patch in-process against lastSentContent and verify byte-for-byte identity
     const reconstructed = Diff.applyPatch(shadowFile.lastSentContent, patch);
 
-    if (reconstructed === false || reconstructed !== fileContent) {
+    if (reconstructed === false || reconstructed !== effectiveContent) {
       console.warn(`[Diff Reconstructibility Gate FAILED] File ${filePath} diff failed verification. Falling back to full content.`);
       
       // Update baseline with full content
       sessionData.files.set(filePath, {
-        lastSentContent: fileContent,
+        rawContent: fileContent,
+        lastSentContent: effectiveContent,
         lastSentHash: currentHash,
         lastSentTurn: turnNumber,
+        lineMap,
         updatedAt: Date.now()
       });
 
@@ -341,11 +358,13 @@ function processFileContent({
     const diffTokens = estimateTokens(diffTag);
     const saved = Math.max(0, currentTokens - diffTokens);
 
-    // Update shadow state with current content
+    // Update shadow state with current content and raw content
     sessionData.files.set(filePath, {
-      lastSentContent: fileContent,
+      rawContent: fileContent,
+      lastSentContent: effectiveContent,
       lastSentHash: currentHash,
       lastSentTurn: turnNumber,
+      lineMap,
       updatedAt: Date.now()
     });
 

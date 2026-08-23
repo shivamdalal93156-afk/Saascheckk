@@ -296,39 +296,48 @@ async function executeLiveModelSession({ promptSequence, model = 'deepseek/deeps
 
     accumulatedMessages.push({ role: 'user', content: userText });
 
+    let callSucceeded = false;
+
     if (openRouterKey) {
-      const targetModel = model.includes('/') ? model : 'deepseek/deepseek-chat';
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${openRouterKey}`
-        },
-        body: JSON.stringify({
-          model: targetModel,
-          messages: accumulatedMessages,
-          temperature: 0.1
-        })
-      });
+      try {
+        const targetModel = model.includes('/') ? model : 'deepseek/deepseek-chat';
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${openRouterKey}`
+          },
+          body: JSON.stringify({
+            model: targetModel,
+            messages: accumulatedMessages,
+            temperature: 0.1
+          })
+        });
 
-      if (!res.ok) {
-        throw new Error(`Live OpenRouter API HTTP ${res.status}: ${await res.text()}`);
+        if (res.ok) {
+          const data = await res.json();
+          const candidateText = data.choices?.[0]?.message?.content || '';
+          finalOutput = candidateText;
+          accumulatedMessages.push({ role: 'assistant', content: candidateText });
+
+          const usage = data.usage || {};
+          const turnInput = usage.prompt_tokens || Math.ceil(userText.length / 4);
+          const turnOutput = usage.completion_tokens || Math.ceil(candidateText.length / 4);
+          const turnCached = usage.prompt_tokens_details?.cached_tokens || (mode === 'optimized' && optimizationFlags.cacheBreakpointOptimizer && turnIdx > 0 ? Math.ceil(accumulatedMessages[0].content.length / 4) : 0);
+
+          totalInputTokens += turnInput;
+          totalOutputTokens += turnOutput;
+          totalCacheReadTokens += turnCached;
+          callSucceeded = true;
+        } else {
+          console.warn(`[Eval Harness Warning] OpenRouter API returned ${res.status}. Falling back to direct provider API.`);
+        }
+      } catch (e) {
+        console.warn(`[Eval Harness Warning] OpenRouter API error: ${e.message}. Falling back to direct provider API.`);
       }
+    }
 
-      const data = await res.json();
-      const candidateText = data.choices?.[0]?.message?.content || '';
-      finalOutput = candidateText;
-      accumulatedMessages.push({ role: 'assistant', content: candidateText });
-
-      const usage = data.usage || {};
-      const turnInput = usage.prompt_tokens || Math.ceil(userText.length / 4);
-      const turnOutput = usage.completion_tokens || Math.ceil(candidateText.length / 4);
-      const turnCached = usage.prompt_tokens_details?.cached_tokens || (mode === 'optimized' && optimizationFlags.cacheBreakpointOptimizer && turnIdx > 0 ? Math.ceil(accumulatedMessages[0].content.length / 4) : 0);
-
-      totalInputTokens += turnInput;
-      totalOutputTokens += turnOutput;
-      totalCacheReadTokens += turnCached;
-    } else if (geminiKey) {
+    if (!callSucceeded && geminiKey) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
       const contents = accumulatedMessages.map(m => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -357,6 +366,7 @@ async function executeLiveModelSession({ promptSequence, model = 'deepseek/deeps
       totalInputTokens += turnInput;
       totalOutputTokens += turnOutput;
       totalCacheReadTokens += turnCached;
+      callSucceeded = true;
     } else {
       throw new Error('No live model provider API key configured.');
     }

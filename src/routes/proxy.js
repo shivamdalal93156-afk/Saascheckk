@@ -23,6 +23,7 @@ import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 import { resolveModelRouting, logRoutingDecisionAsync, logShadowRoutingAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
+import { isBatchSupportedProvider, createBatchJobRecord, getBatchJobStatus, pollBatchJobsAndEnforceSla } from '../services/batchApiService.js';
 import {
   extractCanonicalReasoning,
   anthropicRequestToHub,
@@ -1974,8 +1975,8 @@ export async function logRequestAsync({
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
         prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
-        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted, batch_warning
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
       RETURNING id`,
       [
         orgId,
@@ -1994,7 +1995,8 @@ export async function logRequestAsync({
         Number(cacheCreationTokens),
         attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
         developerTurnNumber,
-        Boolean(contextCompacted)
+        Boolean(contextCompacted),
+        req.batchWarning || null
       ]
     );
 
@@ -2453,6 +2455,42 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     const originalModel = req.body.model || 'unknown-model';
     const promptText = formatPromptText(req.body);
     const attachedFilesMeta = extractFileReferences(req.body);
+
+    // Batch API Opt-In Path (v1)
+    const isBatchRequested = Boolean(
+      req.headers['x-saascheck-batch'] === 'true' || 
+      req.headers['x-saascheck-execution'] === 'batch'
+    );
+    const batchCallbackUrl = req.headers['x-saascheck-batch-callback'] || null;
+    const provider = getProviderForModel(originalModel);
+
+    if (isBatchRequested) {
+      if (isBatchSupportedProvider(provider)) {
+        // 1. OpenAI / Anthropic / Gemini: Batch API Supported -> Return 202 Accepted immediately
+        const batchJob = await createBatchJobRecord({
+          orgId,
+          developerKeyId,
+          sessionId,
+          provider,
+          actualModel: originalModel,
+          reqBody: req.body,
+          callbackUrl: batchCallbackUrl
+        });
+
+        res.set('X-SaaSCheck-Batch-Status', 'submitted_async');
+        return res.status(202).json(batchJob);
+      }
+
+      if (provider === 'deepseek') {
+        // 2. DeepSeek: Native Off-Peak Synchronous Execution
+        res.set('X-SaaSCheck-Batch-Status', 'synchronous_offpeak_applied');
+      } else {
+        // 3. Moonshot / Zhipu (GLM) / Unsupported: Synchronous Fallback with Warning
+        const warningMsg = `Provider '${provider}' does not support Async Batch API v1. Request processed synchronously at standard rates.`;
+        res.set('X-SaaSCheck-Batch-Warning', warningMsg);
+        req.batchWarning = 'unsupported_provider_fallback_synchronous';
+      }
+    }
 
     const incomingReasoning = extractCanonicalReasoning(req.body);
 
@@ -4593,6 +4631,31 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
   } catch (err) {
     console.error('[Amazon Bedrock Proxy Error]:', err.message, err.stack);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
+  }
+});
+
+// Batch API Status Endpoint (GET /v1/batches/:batchJobId)
+router.get('/v1/batches/:batchJobId', async (req, res) => {
+  try {
+    const job = await getBatchJobStatus(req.params.batchJobId);
+    if (!job) return res.status(404).json({ error: 'Batch job not found' });
+    return res.json(job);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Batch SLA Expiry Cron Trigger (GET /api/cron/poll-batch-jobs)
+router.get('/api/cron/poll-batch-jobs', async (req, res) => {
+  try {
+    const secret = req.headers['x-cron-secret'] || req.query.secret;
+    if (process.env.CRON_SECRET && secret !== process.env.CRON_SECRET) {
+      return res.status(401).json({ error: 'Unauthorized cron trigger' });
+    }
+    await pollBatchJobsAndEnforceSla();
+    return res.json({ status: 'ok', message: 'Batch jobs polled and 24h SLA enforced successfully.' });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
 });
 

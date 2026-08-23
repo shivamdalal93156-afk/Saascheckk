@@ -20,7 +20,7 @@ import {
 } from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
-import { resolveModelRouting, logRoutingDecisionAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
+import { resolveModelRouting, logRoutingDecisionAsync, logShadowRoutingAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
 import {
@@ -1970,12 +1970,13 @@ export async function logRequestAsync({
     const safePromptText = redactSecrets(promptText);
     const safeCompletionText = redactSecrets(completionText);
 
-    await query(
+    const promptLogRes = await query(
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
         prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
         cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      RETURNING id`,
       [
         orgId,
         developerKeyId,
@@ -1996,6 +1997,24 @@ export async function logRequestAsync({
         Boolean(contextCompacted)
       ]
     );
+
+    const insertedPromptLogId = promptLogRes.rows[0]?.id || null;
+
+    if (routingRes && routingRes.isShadowMode) {
+      logShadowRoutingAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        promptLogId: insertedPromptLogId,
+        reasonCode: routingRes.reasonCode,
+        actualModel: originalModel,
+        shadowTargetModel: routingRes.shadowTargetModel,
+        inputTokens: Number(rawInputTokens || inputTokens || 0),
+        outputTokens: Number(rawOutputTokens || outputTokens || 0),
+        cacheReadTokens: Number(cacheReadTokens || 0),
+        requestTimestamp
+      }).catch(err => console.error('[Shadow Routing Trigger Error]:', err.message));
+    }
 
     // Persist real exact turn usage to session cache for next turn's routing gate
     setSessionUsageCached(sessionId, {

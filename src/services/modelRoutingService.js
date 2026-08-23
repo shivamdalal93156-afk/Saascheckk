@@ -732,13 +732,14 @@ export async function resolveModelRouting({
 
     // Gate 2: Routing preferences toggle check
     const prefsRes = await query(
-      `SELECT enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
+      `SELECT enabled, shadow_enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
       [developerKeyId]
     );
 
     const isEnabled = prefsRes.rows.length > 0 ? Boolean(prefsRes.rows[0].enabled) : false;
+    const isShadowEnabled = prefsRes.rows.length > 0 ? Boolean(prefsRes.rows[0].shadow_enabled) : false;
 
-    if (!isEnabled) {
+    if (!isEnabled && !isShadowEnabled) {
       console.log('[Model Routing Observability]', JSON.stringify({
         reason_code: 'routing_disabled_by_preference',
         category: null,
@@ -771,8 +772,12 @@ export async function resolveModelRouting({
     const routingDeadline = options.routingDeadline || (Date.now() + 250);
     const classifierTimeoutMs = Math.max(20, routingDeadline - Date.now());
 
-    // 1. Run complexity classifier (0ms heuristic or bounded LLM judge)
-    const complexityRes = await classifyComplexity(promptText, { ...options, timeoutMs: classifierTimeoutMs });
+    // 1. Run complexity classifier (skip LLM judge in shadow mode for 0ms zero-network guarantee)
+    const complexityRes = await classifyComplexity(promptText, {
+      ...options,
+      skipLlm: isShadowEnabled && !isEnabled ? true : options.skipLlm,
+      timeoutMs: classifierTimeoutMs
+    });
 
     // 2. Fetch active providers for org
     const configuredProviders = await getAvailableProvidersForOrg(orgId);
@@ -807,6 +812,38 @@ export async function resolveModelRouting({
 
     if (targetModel && targetModel === actualModel) {
       reasonCode = 'suggested_same_as_actual';
+    }
+
+    // Shadow Mode Branch: Routing is OFF for live traffic, but shadow_enabled = true
+    if (!isEnabled && isShadowEnabled) {
+      console.log('[Model Routing Shadow Observability]', JSON.stringify({
+        reason_code: reasonCode,
+        category: complexityRes.category,
+        candidate_pool: benchmarkTarget?.candidatePool || [],
+        computed_net_savings: benchmarkTarget?.computedNetSavings || 0,
+        actual_model: actualModel,
+        shadow_target_model: targetModel || actualModel,
+        complexity_score: complexityRes.complexityScore,
+        org_id: orgId,
+        developer_key_id: developerKeyId,
+        classification_method: 'heuristic_only',
+        is_cache_aware: true
+      }));
+
+      return {
+        shouldRoute: false, // NEVER MUTATE LIVE TARGET IN SHADOW MODE!
+        isShadowMode: true,
+        originalModel: actualModel,
+        targetModel: actualModel,
+        shadowTargetModel: targetModel || actualModel,
+        complexityScore: complexityRes.complexityScore,
+        category: complexityRes.category,
+        method: 'shadow-mode-simulated',
+        reasonCode,
+        candidatePool: benchmarkTarget?.candidatePool || [],
+        savingsPct: benchmarkTarget ? benchmarkTarget.savingsPct : 0,
+        savingsUsd: benchmarkTarget ? benchmarkTarget.savingsUsd : 0
+      };
     }
 
     console.log('[Model Routing Observability]', JSON.stringify({
@@ -927,5 +964,66 @@ export async function logRoutingDecisionAsync({
     );
   } catch (err) {
     console.error('[Model Routing] Out-of-band decision logging ERROR:', err);
+  }
+}
+
+/**
+ * Asynchronous out-of-band logging for Shadow Routing mode decisions.
+ * Computes exact estimated savings from actual response token counts using consolidated pricing service,
+ * and inserts row into public.shadow_routing_log with full auditability fields.
+ */
+export async function logShadowRoutingAsync({
+  orgId,
+  developerKeyId,
+  sessionId,
+  promptLogId = null,
+  reasonCode,
+  actualModel,
+  shadowTargetModel,
+  inputTokens = 0,
+  outputTokens = 0,
+  cacheReadTokens = 0,
+  requestTimestamp = Date.now()
+}) {
+  try {
+    const { savingsUsd } = calculateSavings(
+      actualModel,
+      shadowTargetModel || actualModel,
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
+      0,
+      requestTimestamp
+    );
+
+    await query(
+      `INSERT INTO public.shadow_routing_log (
+        org_id, developer_key_id, session_id, prompt_log_id, reason_code,
+        actual_model, shadow_target_model, input_tokens, output_tokens,
+        cache_read_tokens, is_cache_aware, classification_method, estimated_savings_usd, timestamp
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())`,
+      [
+        orgId,
+        developerKeyId,
+        sessionId || null,
+        promptLogId || null,
+        reasonCode || 'suggested_same_as_actual',
+        actualModel,
+        shadowTargetModel || null,
+        Number(inputTokens || 0),
+        Number(outputTokens || 0),
+        Number(cacheReadTokens || 0),
+        true,
+        'heuristic_only',
+        savingsUsd || 0.0
+      ]
+    );
+  } catch (err) {
+    console.error('[Shadow Routing Log DB Error]', err.message, {
+      orgId,
+      developerKeyId,
+      sessionId,
+      reasonCode
+    });
   }
 }

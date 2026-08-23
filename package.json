@@ -10,6 +10,9 @@
     "start": "node src/app.js"
   },
   "dependencies": {
+    "@babel/generator": "^8.0.0",
+    "@babel/parser": "^8.0.4",
+    "@babel/traverse": "^8.0.4",
     "@supabase/supabase-js": "^2.110.7",
     "bcryptjs": "^3.0.3",
     "diff": "^9.0.0",

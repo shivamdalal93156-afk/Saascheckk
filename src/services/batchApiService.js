@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { query } from '../config/db.js';
 import { redactSecrets } from './weeklyDigestService.js';
 import { calculateSavings } from './modelRoutingService.js';
+import { getModelRates } from './modelPricingService.js';
 
 const BATCH_SUPPORTED_PROVIDERS = new Set(['openai', 'anthropic', 'google']);
 
@@ -102,6 +103,112 @@ export async function getBatchJobStatus(batchJobId) {
   return res.rows[0];
 }
 
+/**
+ * Calculates 50% batch discount savings off consolidated model pricing rates.
+ */
+export function calculateBatchSavings(actualModel, inputTokens, outputTokens, cacheReadTokens = 0, timestamp = Date.now()) {
+  const rates = getModelRates(actualModel, undefined, timestamp);
+  const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
+  
+  const regularCostUsd = (uncachedInput * rates.inputRate) + 
+                         (cacheReadTokens * rates.cacheReadRate) + 
+                         (outputTokens * rates.outputRate);
+  
+  const batchCostUsd = regularCostUsd * 0.5;
+  const savingsUsd = regularCostUsd - batchCostUsd;
+
+  return {
+    regularCostUsd: Number(regularCostUsd.toFixed(6)),
+    batchCostUsd: Number(batchCostUsd.toFixed(6)),
+    savingsUsd: Number(savingsUsd.toFixed(6))
+  };
+}
+
+/**
+ * Completes a Batch Job, calculates 50% batch discount costs, updates prompt_logs, and fires webhook callback.
+ */
+export async function completeBatchJobRecord({
+  batchJobId,
+  inputTokens = 0,
+  outputTokens = 0,
+  cacheReadTokens = 0,
+  resultPayload = {}
+}) {
+  const job = await getBatchJobStatus(batchJobId);
+  if (!job) throw new Error(`Batch job not found: ${batchJobId}`);
+
+  const requestTimestamp = job.created_at ? new Date(job.created_at).getTime() : Date.now();
+  const { regularCostUsd, batchCostUsd, savingsUsd } = calculateBatchSavings(
+    job.actual_model,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    requestTimestamp
+  );
+
+  await query(
+    `UPDATE public.batch_jobs
+     SET status = 'completed',
+         input_tokens = $1,
+         output_tokens = $2,
+         cache_read_tokens = $3,
+         regular_cost_usd = $4,
+         batch_cost_usd = $5,
+         savings_usd = $6,
+         result_payload = $7,
+         completed_at = NOW(),
+         updated_at = NOW()
+     WHERE id = $8`,
+    [
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
+      regularCostUsd,
+      batchCostUsd,
+      savingsUsd,
+      JSON.stringify(resultPayload),
+      batchJobId
+    ]
+  );
+
+  // Update prompt_logs record with actual token counts and 50% batch cost
+  await query(
+    `UPDATE prompt_logs
+     SET input_tokens = $1,
+         output_tokens = $2,
+         cache_read_tokens = $3,
+         cost_usd = $4,
+         cost_is_estimated = false,
+         completion_text = $5
+     WHERE org_id = $6 AND developer_key_id = $7 AND session_id = $8`,
+    [
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
+      batchCostUsd,
+      JSON.stringify(resultPayload).slice(0, 500),
+      job.org_id,
+      job.developer_key_id,
+      job.session_id
+    ]
+  );
+
+  if (job.callback_url) {
+    dispatchBatchCallback(job.callback_url, {
+      id: batchJobId,
+      status: 'completed',
+      actual_model: job.actual_model,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      regular_cost_usd: regularCostUsd,
+      batch_cost_usd: batchCostUsd,
+      savings_usd: savingsUsd,
+      result_payload: resultPayload
+    }).catch(e => console.error('[Batch Callback Completion Error]:', e.message));
+  }
+
+  return getBatchJobStatus(batchJobId);
+}
 /**
  * Enforces 24-Hour SLA Expiry and Dead-Letter Callback Dispatching.
  */

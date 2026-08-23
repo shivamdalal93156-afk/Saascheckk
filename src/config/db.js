@@ -1,28 +1,36 @@
 import pg from 'pg';
 import dotenv from 'dotenv';
+import path from 'path';
 
-dotenv.config();
+// Load .env.test when in test mode unless explicitly opting into production DB
+if (process.env.NODE_ENV === 'test' && process.env.USE_PROD_DB !== 'true') {
+  dotenv.config({ path: path.resolve(process.cwd(), '.env.test'), override: true });
+} else {
+  dotenv.config();
+}
 
 const { Pool } = pg;
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString = (process.env.NODE_ENV === 'test' && process.env.USE_PROD_DB !== 'true')
+  ? (process.env.DATABASE_URL_TEST || 'REDACTED')
+  : process.env.DATABASE_URL;
 
 if (!connectionString) {
   throw new Error('DATABASE_URL environment variable is missing.');
 }
 
-// Serverless-safe pool configuration (Supabase session pool size limit is 15 connections total)
+const isLocalHost = connectionString.includes('127.0.0.1') || connectionString.includes('localhost');
+
+// Serverless-safe pool configuration
 const maxConnections = parseInt(process.env.DB_POOL_MAX || '20', 10);
 const idleTimeout = parseInt(process.env.DB_IDLE_TIMEOUT_MS || '5000', 10);
 
 export const pool = new Pool({
   connectionString,
-  max: maxConnections, // Allow up to 20 connections for concurrent proxy batching
+  max: maxConnections,
   idleTimeoutMillis: idleTimeout,
-  connectionTimeoutMillis: 15000, // 15s connection timeout for concurrent bursts
-  ssl: {
-    rejectUnauthorized: false // Required for Supabase / AWS RDS hosted instances
-  }
+  connectionTimeoutMillis: 15000,
+  ssl: isLocalHost ? false : { rejectUnauthorized: false }
 });
 
 // Handle idle pooler connection resets gracefully without crashing process

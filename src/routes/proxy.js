@@ -55,8 +55,121 @@ import {
   isCompactionEligible,
   logContextCompactionTelemetry
 } from '../services/contextCompactionService.js';
+import { isCacheEligible } from '../services/cacheEligibilityService.js';
+import {
+  checkExactCache,
+  checkSemanticCache,
+  writeExactCache,
+  writeSemanticCache
+} from '../services/exactCacheService.js';
+import { emitCachedResponse } from '../services/cacheStreamEmitter.js';
 
 const router = express.Router();
+
+/**
+ * Evaluates response cache (Exact & 0.83 Static Semantic) for proxy requests.
+ * Evaluates workspace.cache_eligible eval-gate and cache eligibility rules first.
+ */
+export async function tryServeFromResponseCache(req, res, { orgId, model, provider, category }) {
+  try {
+    const wsRes = await query(
+      'SELECT cache_eligible FROM public.organizations WHERE id = $1',
+      [orgId]
+    );
+
+    const isWsEligible = wsRes.rows[0]?.cache_eligible === true;
+    if (!isWsEligible) {
+      return { hit: false, isEligible: false };
+    }
+
+    const eligCheck = await isCacheEligible({
+      workspaceId: orgId,
+      requestBody: req.body,
+      cacheEligibleOverride: isWsEligible
+    });
+
+    if (!eligCheck.eligible) {
+      console.log(`[Response Cache Ineligible] Workspace ${orgId}: ${eligCheck.reason}`);
+      return { hit: false, isEligible: false, reason: eligCheck.reason };
+    }
+
+    // Tier 1: Check Exact Match Cache
+    let cachedRow = await checkExactCache(orgId, req.body);
+    let cacheHitType = null;
+    let semSimilarityScore = null;
+
+    if (cachedRow) {
+      cacheHitType = 'exact';
+    } else {
+      // Tier 2: Check Semantic Match Cache (Static 0.83 Threshold, LLM Judge Bypassed)
+      const systemMsg = (req.body?.messages || []).find(m => m.role === 'system');
+      const systemPromptText = systemMsg ? (typeof systemMsg.content === 'string' ? systemMsg.content : JSON.stringify(systemMsg.content)) : '';
+      const systemPromptHash = crypto.createHash('sha256').update(systemPromptText).digest('hex');
+
+      const userMsg = (req.body?.messages || []).slice().reverse().find(m => m.role === 'user');
+      const userQueryText = userMsg ? (typeof userMsg.content === 'string' ? userMsg.content : JSON.stringify(userMsg.content)) : '';
+
+      const semResult = await checkSemanticCache(orgId, systemPromptHash, userQueryText, 0.83);
+      if (semResult && semResult.row) {
+        cachedRow = semResult.row;
+        cacheHitType = 'semantic';
+        semSimilarityScore = semResult.similarityScore;
+      }
+    }
+
+    if (cachedRow) {
+      const fullCost = calculateCost(
+        model || cachedRow.model || 'gpt-4o',
+        cachedRow.token_count_saved || 50,
+        cachedRow.token_count_saved || 50,
+        0, 0,
+        provider || 'openai'
+      );
+
+      const embeddingCost = 0.0;
+      const lookupCost = 0.0;
+      const savedCostUsd = Math.max(0, fullCost - (embeddingCost + lookupCost));
+
+      console.log(`[Response Cache HIT] Type: ${cacheHitType.toUpperCase()} MATCH | Workspace: ${orgId} | Saved Cost: $${savedCostUsd.toFixed(6)} | Saved Tokens: ${cachedRow.token_count_saved}${semSimilarityScore ? ` | Similarity: ${semSimilarityScore.toFixed(4)}` : ''}`);
+
+      res.set('x-saascheck-cache-hit', cacheHitType);
+      if (semSimilarityScore !== null) {
+        res.set('x-saascheck-cache-similarity', String(semSimilarityScore.toFixed(4)));
+      }
+      res.set('x-saascheck-cache-saved-usd', String(savedCostUsd));
+      res.set('x-saascheck-cache-saved-tokens', String(cachedRow.token_count_saved));
+
+      await emitCachedResponse(res, cachedRow, { stream: Boolean(req.body.stream) });
+      return { hit: true, isEligible: true, cacheHitType, savedCostUsd, savedTokens: cachedRow.token_count_saved };
+    }
+
+    return { hit: false, isEligible: true };
+  } catch (err) {
+    console.warn(`[Response Cache Fail-Open] Workspace ${orgId}: ${err.message}`);
+    return { hit: false, isEligible: false };
+  }
+}
+
+/**
+ * Stores successful proxy completions into exact & semantic response_cache (fail-open async write).
+ */
+export async function saveCompletionToResponseCache(orgId, reqBody, responseData, totalTokens) {
+  console.log(`[Response Cache Save Initiated] Workspace: ${orgId}`);
+  if (!orgId || !reqBody || !responseData) {
+    console.warn(`[Response Cache Save Skipped] Missing parameters: orgId=${Boolean(orgId)}, reqBody=${Boolean(reqBody)}, responseData=${Boolean(responseData)}`);
+    return;
+  }
+  (async () => {
+    try {
+      const row1 = await writeExactCache(orgId, reqBody, responseData, totalTokens);
+      console.log(`[Response Cache Saved Exact] Workspace ${orgId} Row ID: ${row1?.id || 'null'}`);
+      const row2 = await writeSemanticCache(orgId, reqBody, responseData, totalTokens);
+      console.log(`[Response Cache Saved Semantic] Workspace ${orgId} Row ID: ${row2?.id || 'null'}`);
+    } catch (err) {
+      console.warn(`[Response Cache Async Write Fail-Open] Workspace ${orgId}: ${err.message}`);
+    }
+  })();
+}
 
 // Helper to calculate exact invoice token cost accounting for provider prompt caching
 export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens = 0, cacheCreationTokens = 0, provider = 'openai') {
@@ -1912,7 +2025,9 @@ export async function logRequestAsync({
   wastedCheapInputTokens = 0,
   wastedCheapOutputTokens = 0,
   wastedCheapCostUsd = 0.0,
-  contextCompacted = false
+  contextCompacted = false,
+  batchWarning = null,
+  routingRes = null
 }) {
   try {
     const rawInputTokens = (usage && (usage.input_tokens || usage.prompt_tokens))
@@ -1996,7 +2111,7 @@ export async function logRequestAsync({
         attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
         developerTurnNumber,
         Boolean(contextCompacted),
-        req.batchWarning || null
+        batchWarning || null
       ]
     );
 
@@ -2521,6 +2636,18 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       console.log(`[Model Auto-Router] Session ${sessionId}: Auto-routed '${originalModel}' -> '${model}' (Complexity: ${routingRes.complexityScore}, Method: ${routingRes.method})`);
     }
 
+    // Standalone Response Cache Pipeline Evaluation (Exact & 0.83 Static Semantic)
+    const cacheResult = await tryServeFromResponseCache(req, res, {
+      orgId,
+      model,
+      provider: getProviderForModel(model),
+      category: routingRes?.category || 'general'
+    });
+
+    if (cacheResult.hit) {
+      return; // Request fully served from cache! Zero upstream calls made!
+    }
+
     // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
     const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
     if (thinkingCheck.isOverhead) {
@@ -3008,6 +3135,17 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         });
       }
 
+      if (cacheResult?.isEligible && fullCompletionText) {
+        const formattedResponseBody = {
+          id: `chatcmpl-${Date.now()}`,
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model,
+          choices: [{ index: 0, message: { role: 'assistant', content: fullCompletionText }, finish_reason: streamFinishReason || 'stop' }],
+          usage: aggregatedUsage || { prompt_tokens: Math.ceil(promptText.length / 4), completion_tokens: Math.ceil(fullCompletionText.length / 4), total_tokens: Math.ceil(promptText.length / 4) + Math.ceil(fullCompletionText.length / 4) }
+        };
+        saveCompletionToResponseCache(orgId, req.body, formattedResponseBody, formattedResponseBody.usage.total_tokens);
+      }
     } else {
       // Pure passthrough non-streaming response
       let rawBody = '';
@@ -3047,6 +3185,11 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
 
       const completionText = responseData.choices?.[0]?.message?.content || '';
       const finishReason = responseData.choices?.[0]?.finish_reason || null;
+
+      if (cacheResult?.isEligible && responseData && (responseData.choices || responseData.id)) {
+        const totTokens = responseData.usage?.total_tokens || Math.ceil(promptText.length / 4) + Math.ceil(completionText.length / 4);
+        saveCompletionToResponseCache(orgId, req.body, responseData, totTokens);
+      }
 
       logRequestAsync({
         orgId,

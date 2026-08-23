@@ -501,13 +501,14 @@ export async function getBenchmarkAwareSuggestedModel({
   cacheReadTokens = 0,
   timestamp = Date.now()
 }) {
-  // If complexity score is high (4 or 5), do NOT route to cheap model
+  // Gate 3: If complexity score is high (4 or 5), do NOT route to cheap model
   if (typeof complexityScore === 'number' && complexityScore >= 4) {
-    return null;
+    return { model: null, reasonCode: 'high_complexity_score', candidatePool: [], computedNetSavings: 0 };
   }
 
+  // Gate 4: Provider configuration check
   if (!actualModel || !configuredProviders || configuredProviders.size === 0) {
-    return null;
+    return { model: null, reasonCode: 'no_configured_providers', candidatePool: [], computedNetSavings: 0 };
   }
 
   const codingCategories = new Set(['debugging', 'database', 'api', 'frontend-ui']);
@@ -542,7 +543,19 @@ export async function getBenchmarkAwareSuggestedModel({
 
   if (categoryScores.length === 0) {
     const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode, hasReasoningIntent);
-    return staticModel ? { model: staticModel, isFallback: true } : null;
+    if (staticModel && staticModel !== actualModel) {
+      const savings = calculateSavings(actualModel, staticModel, inputTokens, outputTokens, cacheReadTokens);
+      return {
+        model: staticModel,
+        isFallback: true,
+        reasonCode: 'routed_successfully',
+        candidatePool: [staticModel],
+        computedNetSavings: savings.savingsUsd,
+        savingsPct: savings.savingsPct,
+        savingsUsd: savings.savingsUsd
+      };
+    }
+    return { model: null, reasonCode: 'no_eligible_candidate_models', candidatePool: [], computedNetSavings: 0 };
   }
 
   const actualRates = getModelRates(actualModel, undefined, timestamp);
@@ -560,8 +573,13 @@ export async function getBenchmarkAwareSuggestedModel({
     scoresByModel.get(s.model).push(s);
   }
 
+  const candidatePool = Array.from(scoresByModel.keys()).filter(m => m !== actualModel);
   const eligibleCandidates = [];
   let providerPassedCount = 0;
+  let failedSavingsCount = 0;
+  let failedFloorCount = 0;
+  let maxNegativeSavings = 0;
+  let lowestFailedScore = null;
 
   // APPROXIMATION — not from official provider docs. When a client requests reasoning
   // without specifying an explicit effort tier, default to 'medium'. Different providers
@@ -606,14 +624,23 @@ export async function getBenchmarkAwareSuggestedModel({
     const candidateRates = getModelRates(modelName, provider, timestamp);
     const candidateCost = (inputTokens * candidateRates.inputRate) + (outputTokens * candidateRates.outputRate);
 
-    // Rule C: Must offer real net cost savings vs. requested model after accounting for prompt cache invalidation
-    if (actualCost > 0 && candidateCost >= actualCost) continue;
+    // Gate 6: Must offer real net cost savings vs. requested model after accounting for prompt cache invalidation
+    if (actualCost > 0 && candidateCost >= actualCost) {
+      failedSavingsCount++;
+      const netSavings = actualCost - candidateCost;
+      if (netSavings < maxNegativeSavings) maxNegativeSavings = netSavings;
+      continue;
+    }
 
     providerPassedCount++;
 
-    // Rule B: Must clear category benchmark quality floor
+    // Gate 7: Must clear category benchmark quality floor
     const scoreVal = parseFloat(matchedRow.benchmark_score);
-    if (scoreVal < minQualityFloor) continue;
+    if (scoreVal < minQualityFloor) {
+      failedFloorCount++;
+      lowestFailedScore = scoreVal;
+      continue;
+    }
 
     const savingsUsd = actualCost > 0 ? actualCost - candidateCost : 0;
     const savingsPct = actualCost > 0 ? ((savingsUsd / actualCost) * 100) : 0;
@@ -631,14 +658,38 @@ export async function getBenchmarkAwareSuggestedModel({
   }
 
   if (eligibleCandidates.length === 0) {
-    if (providerPassedCount > 0) return null;
+    if (providerPassedCount > 0 && failedFloorCount > 0) {
+      return { model: null, reasonCode: 'failed_quality_floor', candidatePool, computedNetSavings: lowestFailedScore };
+    }
+    if (failedSavingsCount > 0) {
+      return { model: null, reasonCode: 'net_savings_negative_or_zero', candidatePool, computedNetSavings: maxNegativeSavings };
+    }
+
     const staticModel = getSuggestedModel(complexityScore, actualModel, configuredProviders, compatibilityMode, hasReasoningIntent);
-    return staticModel ? { model: staticModel, isFallback: true } : null;
+    if (staticModel && staticModel !== actualModel) {
+      const savings = calculateSavings(actualModel, staticModel, inputTokens, outputTokens, cacheReadTokens);
+      return {
+        model: staticModel,
+        isFallback: true,
+        reasonCode: 'routed_successfully',
+        candidatePool: candidatePool.length > 0 ? candidatePool : [staticModel],
+        computedNetSavings: savings.savingsUsd,
+        savingsPct: savings.savingsPct,
+        savingsUsd: savings.savingsUsd
+      };
+    }
+    return { model: null, reasonCode: 'no_eligible_candidate_models', candidatePool, computedNetSavings: 0 };
   }
 
   // Rule D: Rank eligible candidates clearing the benchmark floor by highest quality first, with dollar savings as tiebreaker
   eligibleCandidates.sort((a, b) => b.benchmarkScore - a.benchmarkScore || b.savingsUsd - a.savingsUsd);
-  return eligibleCandidates[0];
+  const selected = eligibleCandidates[0];
+  return {
+    ...selected,
+    reasonCode: 'routed_successfully',
+    candidatePool,
+    computedNetSavings: selected.savingsUsd
+  };
 }
 
 /**
@@ -656,17 +707,30 @@ export async function resolveModelRouting({
   try {
     const activeMode = options.compatibilityMode || compatibilityMode || 'openai-compatible';
 
+    // Gate 1: Session lookup timeout / error check
     if (options.sessionUsage && (options.sessionUsage.status === 'TIMEOUT' || options.sessionUsage.status === 'ERROR')) {
+      console.log('[Model Routing Observability]', JSON.stringify({
+        reason_code: 'session_lookup_timeout',
+        category: null,
+        candidate_pool: [],
+        computed_net_savings: 0,
+        actual_model: actualModel,
+        target_model: actualModel,
+        org_id: orgId,
+        developer_key_id: developerKeyId
+      }));
       return {
         shouldRoute: false,
         originalModel: actualModel,
         targetModel: actualModel,
         complexityScore: null,
         category: null,
-        method: 'timeout-fallback-passthrough'
+        method: 'timeout-fallback-passthrough',
+        reasonCode: 'session_lookup_timeout'
       };
     }
 
+    // Gate 2: Routing preferences toggle check
     const prefsRes = await query(
       `SELECT enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
       [developerKeyId]
@@ -675,13 +739,24 @@ export async function resolveModelRouting({
     const isEnabled = prefsRes.rows.length > 0 ? Boolean(prefsRes.rows[0].enabled) : false;
 
     if (!isEnabled) {
+      console.log('[Model Routing Observability]', JSON.stringify({
+        reason_code: 'routing_disabled_by_preference',
+        category: null,
+        candidate_pool: [],
+        computed_net_savings: 0,
+        actual_model: actualModel,
+        target_model: actualModel,
+        org_id: orgId,
+        developer_key_id: developerKeyId
+      }));
       return {
         shouldRoute: false,
         originalModel: actualModel,
         targetModel: actualModel,
         complexityScore: null,
         category: null,
-        method: 'disabled'
+        method: 'disabled',
+        reasonCode: 'routing_disabled_by_preference'
       };
     }
 
@@ -728,6 +803,23 @@ export async function resolveModelRouting({
     let isBenchmarkRouted = Boolean(benchmarkTarget && !benchmarkTarget.isFallbackToStaticTier);
     let benchmarkScore = benchmarkTarget ? benchmarkTarget.benchmarkScore : null;
     let benchmarkType = benchmarkTarget ? benchmarkTarget.benchmarkType : null;
+    let reasonCode = benchmarkTarget ? benchmarkTarget.reasonCode : 'suggested_same_as_actual';
+
+    if (targetModel && targetModel === actualModel) {
+      reasonCode = 'suggested_same_as_actual';
+    }
+
+    console.log('[Model Routing Observability]', JSON.stringify({
+      reason_code: reasonCode,
+      category: complexityRes.category,
+      candidate_pool: benchmarkTarget?.candidatePool || [],
+      computed_net_savings: benchmarkTarget?.computedNetSavings || 0,
+      actual_model: actualModel,
+      target_model: targetModel || actualModel,
+      complexity_score: complexityRes.complexityScore,
+      org_id: orgId,
+      developer_key_id: developerKeyId
+    }));
 
     if (targetModel && targetModel !== actualModel) {
       return {
@@ -740,7 +832,9 @@ export async function resolveModelRouting({
         benchmarkScore,
         benchmarkType,
         savingsPct: benchmarkTarget ? benchmarkTarget.savingsPct : 0,
-        savingsUsd: benchmarkTarget ? benchmarkTarget.savingsUsd : 0
+        savingsUsd: benchmarkTarget ? benchmarkTarget.savingsUsd : 0,
+        reasonCode: 'routed_successfully',
+        candidatePool: benchmarkTarget?.candidatePool || []
       };
     }
 
@@ -750,17 +844,31 @@ export async function resolveModelRouting({
       targetModel: actualModel,
       complexityScore: complexityRes.complexityScore,
       category: complexityRes.category,
-      method: complexityRes.method
+      method: complexityRes.method,
+      reasonCode,
+      candidatePool: benchmarkTarget?.candidatePool || []
     };
   } catch (err) {
     console.error('[Model Routing] Pre-forward resolution error (falling back to passthrough):', err.message);
+    console.log('[Model Routing Observability]', JSON.stringify({
+      reason_code: 'routing_exception_error',
+      category: null,
+      candidate_pool: [],
+      computed_net_savings: 0,
+      actual_model: actualModel,
+      target_model: actualModel,
+      org_id: orgId,
+      developer_key_id: developerKeyId,
+      error: err.message
+    }));
     return {
       shouldRoute: false,
       originalModel: actualModel,
       targetModel: actualModel,
       complexityScore: null,
       category: null,
-      method: 'error-fallback'
+      method: 'error-fallback',
+      reasonCode: 'routing_exception_error'
     };
   }
 }
@@ -783,7 +891,8 @@ export async function logRoutingDecisionAsync({
   escalatedToOriginal = false,
   missReason = null,
   wastedCheapCostUsd = 0.0,
-  wastedCheapTokens = 0
+  wastedCheapTokens = 0,
+  reasonCode = 'routed_successfully'
 }) {
   try {
     const { savingsPct, savingsUsd } = calculateSavings(originalModel, finalModel, inputTokens, outputTokens);
@@ -811,7 +920,7 @@ export async function logRoutingDecisionAsync({
         wasAutoRouted,
         routingMiss,
         escalatedToOriginal,
-        missReason,
+        missReason || reasonCode,
         wastedCheapCostUsd,
         wastedCheapTokens
       ]

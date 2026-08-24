@@ -21,6 +21,7 @@ import {
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 import { resolveModelRouting, logRoutingDecisionAsync, logShadowRoutingAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
+import { getOptimizedReasoningEffort, logShadowReasoningEffortAsync } from '../services/reasoningEffortOptimizer.js';
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
 import { isBatchSupportedProvider, createBatchJobRecord, getBatchJobStatus, pollBatchJobsAndEnforceSla } from '../services/batchApiService.js';
@@ -2654,6 +2655,35 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       console.warn(`[Reasoning-Mode Overhead Warning] Session ${sessionId}: ${thinkingCheck.reason}`);
     }
 
+    // Shadow Mode Reasoning-Effort Optimization (Logging Only)
+    if (incomingReasoning && typeof routingRes.complexityScore === 'number') {
+      try {
+        const reasoningDecision = getOptimizedReasoningEffort({
+          complexityScore: routingRes.complexityScore,
+          canonicalReasoning: incomingReasoning,
+          reqBody: req.body,
+          promptText,
+          clientTierHint: originalModel
+        });
+        
+        if (reasoningDecision.isOptimized) {
+          console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+        }
+        
+        logShadowReasoningEffortAsync({
+          orgId,
+          developerKeyId,
+          sessionId,
+          promptLogId: null,
+          complexityScore: routingRes.complexityScore,
+          clientTierHint: originalModel,
+          decision: reasoningDecision
+        });
+      } catch (reasoningErr) {
+        console.error(`[Shadow Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
+      }
+    }
+
     const trailingPath = req.params[0] || '';
     let cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
 
@@ -3375,6 +3405,35 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       console.warn(`[Reasoning-Mode Overhead Warning] Session ${sessionId}: ${thinkingCheck.reason}`);
     }
 
+    // Shadow Mode Reasoning-Effort Optimization (Logging Only)
+    if (incomingReasoning && typeof routingRes.complexityScore === 'number') {
+      try {
+        const reasoningDecision = getOptimizedReasoningEffort({
+          complexityScore: routingRes.complexityScore,
+          canonicalReasoning: incomingReasoning,
+          reqBody: req.body,
+          promptText,
+          clientTierHint: originalModel
+        });
+        
+        if (reasoningDecision.isOptimized) {
+          console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+        }
+        
+        logShadowReasoningEffortAsync({
+          orgId,
+          developerKeyId,
+          sessionId,
+          promptLogId: null,
+          complexityScore: routingRes.complexityScore,
+          clientTierHint: originalModel,
+          decision: reasoningDecision
+        });
+      } catch (reasoningErr) {
+        console.error(`[Shadow Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
+      }
+    }
+
     const trailingPath = req.params[0] || '';
     let cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
     let cleanBase = upstreamBaseUrl.replace(/\/+$/, '');
@@ -4065,6 +4124,41 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
     }
     res.set('x-saascheck-reasoning-status', reasoningStatus);
     const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
+
+    // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
+    const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
+    if (thinkingCheck.isOverhead) {
+      console.warn(`[Reasoning-Mode Overhead Warning] Gemini Session ${sessionId || 'unknown'}: ${thinkingCheck.reason}`);
+    }
+
+    // Shadow Mode Reasoning-Effort Optimization (Logging Only)
+    if (incomingReasoning && typeof routingRes.complexityScore === 'number') {
+      try {
+        const reasoningDecision = getOptimizedReasoningEffort({
+          complexityScore: routingRes.complexityScore,
+          canonicalReasoning: incomingReasoning,
+          reqBody: req.body,
+          promptText,
+          clientTierHint: originalModel
+        });
+        
+        if (reasoningDecision.isOptimized) {
+          console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+        }
+        
+        logShadowReasoningEffortAsync({
+          orgId,
+          developerKeyId,
+          sessionId,
+          promptLogId: null,
+          complexityScore: routingRes.complexityScore,
+          clientTierHint: originalModel,
+          decision: reasoningDecision
+        });
+      } catch (reasoningErr) {
+        console.error(`[Shadow Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
+      }
+    }
 
     const projectName = req.headers['x-project-name'] || 'default';
 

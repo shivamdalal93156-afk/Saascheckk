@@ -730,14 +730,23 @@ export async function resolveModelRouting({
       };
     }
 
-    // Gate 2: Routing preferences toggle check
+    // Gate 2: Routing preferences toggle check (with Org Fallback)
     const prefsRes = await query(
-      `SELECT enabled, shadow_enabled FROM public.model_routing_preferences WHERE developer_key_id = $1`,
-      [developerKeyId]
+      `SELECT developer_key_id, enabled, shadow_enabled 
+       FROM public.model_routing_preferences 
+       WHERE org_id = $1 AND (developer_key_id = $2 OR developer_key_id IS NULL)
+       ORDER BY developer_key_id NULLS LAST`,
+      [orgId, developerKeyId]
     );
 
-    const isEnabled = prefsRes.rows.length > 0 ? Boolean(prefsRes.rows[0].enabled) : false;
-    const isShadowEnabled = prefsRes.rows.length > 0 ? Boolean(prefsRes.rows[0].shadow_enabled) : false;
+    let isEnabled = false;
+    let isShadowEnabled = false;
+
+    if (prefsRes.rows.length > 0) {
+      const activePref = prefsRes.rows[0];
+      isEnabled = Boolean(activePref.enabled);
+      isShadowEnabled = Boolean(activePref.shadow_enabled);
+    }
 
     if (!isEnabled && !isShadowEnabled) {
       console.log('[Model Routing Observability]', JSON.stringify({

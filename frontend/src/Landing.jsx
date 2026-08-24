@@ -1,319 +1,174 @@
-import React, { useState } from 'react';
-import { ChevronUp, X, LogIn } from 'lucide-react';
-import './landing.css';
+import React, { useEffect, useRef } from 'react';
+import { Settings, Bell, Copy, Key, Wand2, Route, CheckCircle } from 'lucide-react';
 
 export default function Landing({ onEnterDashboard }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [activeModal, setActiveModal] = useState(null); // 'terms' | 'about' | 'contact'
+  const observerRef = useRef(null);
 
-  // Curved lines helper
-  const lineIndices = Array.from({ length: 20 }, (_, i) => i);
+  useEffect(() => {
+    observerRef.current = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-revealed');
+        } else {
+          entry.target.classList.remove('is-revealed');
+        }
+      });
+    }, {
+      threshold: 0.1,
+      rootMargin: '0px 0px -50px 0px'
+    });
 
-  // Ticker items
-  const tickerItems = [
-    "LLM Cost Governance",
-    "Loop Resolution",
-    "Real-Time Proxy",
-    "Token Optimization",
-    "Cloud Billing Analytics"
-  ];
-  const duplicatedTicker = [...tickerItems, ...tickerItems, ...tickerItems, ...tickerItems];
+    const elements = document.querySelectorAll('.reveal-on-scroll');
+    elements.forEach(el => observerRef.current.observe(el));
 
-
+    return () => {
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+      }
+    };
+  }, []);
 
   return (
-    <div className="landing-wrapper">
-
-      {/* fixed top Navbar */}
-      <nav className="landing-nav">
-        <div className="landing-nav-container">
-          <a href="#" className="landing-logo">
-            SaaSCheck<sup>®</sup>
-          </a>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <button
-              className="landing-menu-btn"
-              style={{ backgroundColor: 'transparent', color: 'var(--text)', border: '1px solid var(--border-soft)' }}
-              onClick={onEnterDashboard}
-            >
-              <LogIn className="w-4 h-4" />
-              <span>Sign In</span>
-            </button>
-            <button className="landing-menu-btn" onClick={() => setDrawerOpen(true)}>
-              <span>Menu</span>
-              <ChevronUp className="w-4 h-4" />
-            </button>
+    <div className="font-body-md antialiased min-h-screen flex flex-col relative overflow-x-hidden text-on-surface bg-surface-deep">
+      {/* Full-bleed Background Section */}
+      <div 
+        className="w-full relative" 
+        style={{
+          backgroundImage: 'linear-gradient(to bottom, rgba(10,10,10,0.1) 0%, rgba(10,10,10,0.3) 75%, var(--color-surface-deep) 100%), url("/background.jpg")',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center top',
+          backgroundRepeat: 'no-repeat'
+        }}
+      >
+        {/* Top Navigation */}
+        <nav className="flex justify-between items-center w-full px-gutter max-w-container-max mx-auto py-6">
+          <div className="flex items-center gap-10">
+            <span className="font-headline-md text-headline-md font-bold text-primary dark:text-primary tracking-tight">SaaSCheck</span>
+            <div className="hidden md:flex gap-8">
+              <a className="font-label-sm text-label-sm text-on-surface-variant dark:text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">About Us</a>
+              <a className="font-label-sm text-label-sm text-on-surface-variant dark:text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">Pricing</a>
+              <a className="font-label-sm text-label-sm text-on-surface-variant dark:text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">Docs</a>
+            </div>
           </div>
-        </div>
-      </nav>
-
-      {/* Full-screen Drawer Overlay */}
-      <div className={`landing-drawer ${drawerOpen ? 'active' : ''}`}>
-        <div className="landing-drawer-header">
-          <a href="#" className="landing-logo">
-            SaaSCheck<sup>®</sup>
-          </a>
-          <button
-            className="landing-menu-btn"
-            onClick={() => setDrawerOpen(false)}
-            style={{ backgroundColor: 'transparent', color: 'var(--text)', border: '1px solid var(--border-soft)' }}
-          >
-            <span>Close</span>
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="landing-drawer-links">
-          <a href="#features" className="landing-drawer-link" onClick={() => setDrawerOpen(false)}>Projects</a>
-          <a href="#plans" className="landing-drawer-link" onClick={() => setDrawerOpen(false)}>Plans</a>
-          <a href="#team" className="landing-drawer-link" onClick={() => setDrawerOpen(false)}>Team</a>
-          <a href="#faqs" className="landing-drawer-link" onClick={() => setDrawerOpen(false)}>FAQs</a>
-          <a href="#contact" className="landing-drawer-link" onClick={() => setDrawerOpen(false)}>Get in Touch</a>
-        </div>
-
-        <div className="landing-drawer-footer">
-          <p>© 2026 SaaSCheck Corp. All rights reserved.</p>
-          <p>Real-Time Cost Control</p>
-        </div>
+          <div className="flex items-center gap-6">
+            <div className="hidden md:flex items-center gap-2 text-on-surface-variant">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              <input type="text" placeholder="Search..." className="bg-transparent border-none outline-none text-sm w-24 text-on-surface-variant placeholder-on-surface-variant focus:w-32 transition-all" />
+            </div>
+            <button onClick={onEnterDashboard} className="bg-primary text-on-primary font-label-sm text-label-sm uppercase tracking-widest px-6 py-2.5 rounded hover:opacity-90 transition-opacity cursor-pointer">Enter Dashboard</button>
+          </div>
+        </nav>
+        
+        {/* Hero Section */}
+        <section className="text-center max-w-3xl mx-auto pt-24 pb-32 px-4 reveal-on-scroll">
+          <h1 className="font-display-xl text-display-xl text-primary mb-6">The Intelligent AI Proxy for Developers.</h1>
+          <p className="font-body-lg text-body-lg text-on-surface-variant mb-10 max-w-2xl mx-auto">BYOK. Zero Markup. 20-25% Verifiable Savings. Integrate in seconds by swapping your SDK base_url.</p>
+          <div className="flex flex-col sm:flex-row justify-center gap-4">
+            <button onClick={onEnterDashboard} className="bg-primary text-on-primary font-label-sm text-label-sm uppercase tracking-widest px-8 py-4 rounded hover:opacity-90 transition-opacity cursor-pointer">Get Your Virtual Key</button>
+            <button className="border border-border-subtle text-primary font-label-sm text-label-sm uppercase tracking-widest px-8 py-4 rounded hover:border-border-active transition-colors">View Docs</button>
+          </div>
+        </section>
       </div>
 
+      <main className="flex-grow w-full max-w-container-max mx-auto px-gutter pb-section-gap relative">
+        <div className="glow-accent top-20 left-20"></div>
+        <div className="glow-accent bottom-20 right-20" style={{background: 'radial-gradient(circle, rgba(168,85,247,0.1) 0%, rgba(0,0,0,0) 70%)'}}></div>
 
+        {/* Code Snippet */}
+        <section className="mb-section-gap max-w-4xl mx-auto reveal-on-scroll">
+          <div className="glass-panel rounded-xl p-8 relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-1 bg-[var(--color-accent-gradient)]"></div>
+            <div className="flex items-center justify-between mb-4">
+              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Quick Integration</span>
+              <button className="text-on-surface-variant hover:text-primary"><Copy size={16} /></button>
+            </div>
+            <pre className="font-mono text-sm text-primary overflow-x-auto"><code><span className="text-indigo-400">const</span> client = <span className="text-indigo-400">new</span> OpenAI({'{'}{'\n'}
+  baseURL: <span className="text-green-400">"https://api.saascheck.software/v1"</span>,{'\n'}
+  apiKey: <span className="text-green-400">"sk-sc-dev-..."</span>{'\n'}
+{'}'});</code></pre>
+          </div>
+        </section>
 
-      {/* Hero Section */}
-      <section className="landing-hero">
+        {/* Value Prop Grid */}
+        <section className="mb-section-gap grid grid-cols-1 md:grid-cols-2 gap-8 reveal-on-scroll">
+          <div className="bg-surface-card border border-border-subtle p-8 rounded-xl hover:border-border-active transition-colors">
+            <Key className="text-primary mb-4" size={32} />
+            <h3 className="font-headline-md text-headline-md text-primary mb-2 text-2xl">BYOK Model</h3>
+            <p className="font-body-md text-body-md text-on-surface-variant">Use your own keys from Anthropic, OpenAI, and more. Total control over your vendor relationships.</p>
+          </div>
+          <div className="bg-surface-card border border-border-subtle p-8 rounded-xl hover:border-border-active transition-colors">
+            <Wand2 className="text-primary mb-4" size={32} />
+            <h3 className="font-headline-md text-headline-md text-primary mb-2 text-2xl">Automatic Optimization</h3>
+            <p className="font-body-md text-body-md text-on-surface-variant">Cache-Breakpoint and Diff-Based Context reconstruction built-in to slash redundant token usage.</p>
+          </div>
+          <div className="bg-surface-card border border-border-subtle p-8 rounded-xl hover:border-border-active transition-colors">
+            <Route className="text-primary mb-4" size={32} />
+            <h3 className="font-headline-md text-headline-md text-primary mb-2 text-2xl">Model Auto-Routing</h3>
+            <p className="font-body-md text-body-md text-on-surface-variant">Smart task classification routes queries to the cheapest model that clears your defined quality floor.</p>
+          </div>
+          <div className="bg-surface-card border border-border-subtle p-8 rounded-xl hover:border-border-active transition-colors">
+            <CheckCircle className="text-primary mb-4" size={32} />
+            <h3 className="font-headline-md text-headline-md text-primary mb-2 text-2xl">Verified Savings</h3>
+            <p className="font-body-md text-body-md text-on-surface-variant">Real instrumentation proving 20-25% reduction in production token spend with transparent dashboards.</p>
+          </div>
+        </section>
 
-        {/* Animated Curved Lines on Left */}
-        <div className="line-container-left">
-          {lineIndices.map((i) => (
-            <div
-              key={`left-${i}`}
-              className="curved-line"
-              style={{
-                width: `${60 + i * 10}px`,
-                animationDelay: `${i * 0.25}s`,
-              }}
-            />
-          ))}
-        </div>
-
-        {/* Animated Curved Lines on Right */}
-        <div className="line-container-right">
-          {lineIndices.map((i) => (
-            <div
-              key={`right-${i}`}
-              className="curved-line"
-              style={{
-                width: `${60 + i * 10}px`,
-                animationDelay: `${i * 0.25}s`,
-              }}
-            />
-          ))}
-        </div>
-
-        {/* Animated Horizontal lines for mobile viewports */}
-        <div className="line-container-top">
-          {lineIndices.map((i) => (
-            <div
-              key={`top-${i}`}
-              className="horizontal-line"
-              style={{
-                height: `${40 + i * 10}px`,
-                animationDelay: `${i * 0.25}s`,
-              }}
-            />
-          ))}
-        </div>
-
-        <div className="landing-hero-content">
-
-          {/* Horizontal Scrolling Ticker */}
-          <div className="ticker-wrapper">
-            <div className="ticker-track">
-              {duplicatedTicker.map((item, idx) => (
-                <span key={idx} className="ticker-item">{item}</span>
-              ))}
+        {/* Shadow Routing Section */}
+        <section className="mb-section-gap reveal-on-scroll">
+          <div className="glass-panel rounded-xl p-12 text-center md:text-left flex flex-col md:flex-row items-center gap-12">
+            <div className="flex-1">
+              <h2 className="font-headline-lg text-headline-lg text-primary mb-4">Shadow Routing</h2>
+              <p className="font-body-lg text-body-lg text-on-surface-variant mb-6">See what you'd save without switching. Simulate our proxy optimizations against your live traffic before routing a single real request.</p>
+              <button className="border border-border-subtle text-primary font-label-sm text-label-sm uppercase tracking-widest px-6 py-3 rounded hover:border-border-active transition-colors">Start Simulation</button>
+            </div>
+            <div className="flex-1 w-full bg-surface-container-lowest border border-border-subtle rounded-lg p-6 relative overflow-hidden">
+              <div className="absolute inset-0 opacity-20 pointer-events-none" style={{backgroundImage: 'radial-gradient(#404040 1px, transparent 1px)', backgroundSize: '20px 20px'}}></div>
+              <div className="flex justify-between items-end mb-4 border-b border-border-subtle pb-2 relative z-10">
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase">Current Spend</span>
+                <span className="font-headline-md text-primary text-xl">$1,240</span>
+              </div>
+              <div className="flex justify-between items-end mb-2 relative z-10">
+                <span className="font-label-sm text-label-sm" style={{backgroundImage: 'var(--color-accent-gradient)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent'}}>Projected Savings (23%)</span>
+                <span className="font-headline-md text-primary text-xl text-green-400">-$285</span>
+              </div>
             </div>
           </div>
+        </section>
+      </main>
 
-          {/* Heading Title */}
-          <h1 className="landing-hero-title">
-            Real-time cost governance <span className="serif-italic">saascheck</span><sup>®</sup> on demand.
-          </h1>
-
-          {/* Subtitle */}
-          <p className="landing-hero-subtitle">
-            A flexible cost optimization engine for engineering, finance, and product teams who want LLM & cloud waste resolved on their timeline.
-          </p>
-
-          {/* CTA Row */}
-          <div className="landing-cta-row">
-            <button
-              onClick={onEnterDashboard}
-              className="landing-primary-btn"
-            >
-              Enter Dashboard
-            </button>
+      {/* Footer */}
+      <section className="mb-section-gap max-w-4xl mx-auto px-gutter reveal-on-scroll">
+        <h2 className="font-headline-lg text-headline-lg text-primary mb-8 text-center">Frequently Asked Questions</h2>
+        <div className="grid gap-6">
+          <div className="bg-surface-card border border-border-subtle p-6 rounded-xl">
+            <h4 className="font-headline-md text-xl text-primary mb-2">What is the guaranteed uptime?</h4>
+            <p className="font-body-md text-on-surface-variant">We maintain a 99.99% SLA uptime, backed by globally distributed edge nodes to ensure your AI requests never fail.</p>
           </div>
-
+          <div className="bg-surface-card border border-border-subtle p-6 rounded-xl">
+            <h4 className="font-headline-md text-xl text-primary mb-2">How secure is BYOK?</h4>
+            <p className="font-body-md text-on-surface-variant">Your keys are encrypted at rest using AES-256 and are only decrypted in memory during the request lifecycle. We never store your raw API keys.</p>
+          </div>
+          <div className="bg-surface-card border border-border-subtle p-6 rounded-xl">
+            <h4 className="font-headline-md text-xl text-primary mb-2">How long does integration take?</h4>
+            <p className="font-body-md text-on-surface-variant">Integration typically takes less than 2 minutes. You only need to update the baseURL and apiKey in your existing LLM client configuration.</p>
+          </div>
         </div>
-
-        {/* Bottom Progressive Blur overlay */}
-        <div className="landing-progressive-blur" />
       </section>
-
-
-
-      {/* FOOTER */}
-      <footer className="landing-footer">
-        <div className="landing-footer-container">
-
-          <div className="landing-footer-brand">
-            <a href="#" className="landing-logo">
-              SaaSCheck<sup>®</sup>
-            </a>
-            <p className="landing-footer-tagline">
-              Real-time cost governance on demand. Uncover LLM cost loops, manage API quotas, and monitor cloud billing on your own timeline.
-            </p>
-          </div>
-
-          <div className="landing-footer-grid">
-            <div className="landing-footer-col">
-              <h4>Platform</h4>
-              <a href="#features">Projects</a>
-              <a href="#plans">Plans</a>
-              <a href="#team">Team</a>
-              <a href="#faqs">FAQs</a>
-            </div>
-
-            <div className="landing-footer-col">
-              <h4>Company</h4>
-              <button onClick={() => setActiveModal('about')} className="landing-footer-btn-link">About Us</button>
-              <button onClick={() => setActiveModal('contact')} className="landing-footer-btn-link">Contact Us</button>
-            </div>
-
-            <div className="landing-footer-col">
-              <h4>Legal</h4>
-              <button onClick={() => setActiveModal('terms')} className="landing-footer-btn-link">Terms & Conditions</button>
-            </div>
-
-            <div className="landing-footer-col">
-              <h4>Contact</h4>
-              <p className="contact-item">Phone: +91 93066 10865</p>
-              <p className="contact-item">Phone: +91 93156 65593</p>
-              <p className="contact-item">Email: info@saascheck.com</p>
-            </div>
-          </div>
-
+      <footer className="w-full px-gutter max-w-container-max mx-auto flex flex-col md:flex-row justify-between items-center py-section-gap border-t border-border-subtle dark:border-border-subtle bg-surface-dim dark:bg-surface-dim">
+        <span className="font-headline-md text-headline-md text-primary mb-4 md:mb-0 text-xl">SaaSCheck</span>
+        <div className="flex gap-6 mb-4 md:mb-0">
+          <a className="font-body-md text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">Documentation</a>
+          <a className="font-body-md text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">Privacy</a>
+          <a className="font-body-md text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">Terms</a>
+          <a className="font-body-md text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">API Status</a>
         </div>
-
-        <div className="landing-footer-bottom">
-          <div className="landing-footer-bottom-container">
-            <p>© 2026 SaaSCheck. All rights reserved.</p>
-            <div className="landing-footer-socials">
-              <a href="https://www.linkedin.com/company/saascheck/" target="_blank" rel="noopener noreferrer" className="social-link" title="LinkedIn">
-                <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-                </svg>
-              </a>
-              <a href="https://instagram.com/saascheck" target="_blank" rel="noopener noreferrer" className="social-link" title="Instagram">
-                <svg className="w-5 h-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
-                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
-                </svg>
-              </a>
-            </div>
-          </div>
+        <div className="flex flex-col gap-2 text-sm text-on-surface-variant">
+          <span className="font-label-sm uppercase tracking-widest text-primary">Contact Us</span>
+          <p>Technical: <a href="tel:9315665593" className="hover:text-primary transition-colors">9315665593</a></p>
+          <p>Non-Technical: <a href="tel:9306610865" className="hover:text-primary transition-colors">9306610865</a></p>
         </div>
+        <p className="font-body-md text-body-md text-on-surface-variant dark:text-on-surface-variant text-sm mt-4 md:mt-0">© 2024 SaaSCheck AI. System Status: Operational.</p>
       </footer>
-
-      {/* Modal Overlays */}
-      {activeModal && (
-        <div className="landing-modal-overlay" onClick={() => setActiveModal(null)}>
-          <div className="landing-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="landing-modal-header">
-              <h3>
-                {activeModal === 'terms' && 'Terms & Conditions'}
-                {activeModal === 'about' && 'About SaaSCheck'}
-                {activeModal === 'contact' && 'Contact Us'}
-              </h3>
-              <button className="landing-modal-close" onClick={() => setActiveModal(null)}>
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="landing-modal-body">
-              {activeModal === 'terms' && (
-                <div className="terms-content">
-                  <p className="terms-update">Last Updated: August 1, 2026</p>
-
-                  <h4>1. Agreement to Terms</h4>
-                  <p>By accessing or using SaaSCheck, you agree to be bound by these Terms and Conditions. If you disagree with any part of the terms, you may not access our services.</p>
-
-                  <h4>2. Pass-Through Proxy & Billing Liability</h4>
-                  <p>SaaSCheck provides a pass-through proxy layer for tracking and optimizing your LLM usage. We are NOT responsible for billing charges, overages, or disputes between you and your upstream API providers (e.g., OpenAI, Anthropic, Vercel, Datadog). You remain solely responsible for paying all fees incurred directly with those providers.</p>
-
-                  <h4>3. Loop Detection & Limits</h4>
-                  <p>While our systems include features for automatically flagging or halting potential runaway cost loops, SaaSCheck does not guarantee 100% loop prevention. It is your responsibility to set hard limits, quotas, and alerts directly on your provider developer accounts to prevent excessive costs.</p>
-
-                  <h4>4. Security & API Keys</h4>
-                  <p>You must securely store and manage access to your developer proxy keys and virtual keys. SaaSCheck encrypts your stored upstream credentials, but we are not liable for security breaches, leakages, or unauthorized access resulting from client-side credentials exposure or weak secrets management.</p>
-
-                  <h4>5. Data Collection & Privacy</h4>
-                  <p>We log request metadata (token counts, prompt size, durations, cost rates, error rates) to power your cost governance dashboard. SaaSCheck does not store raw prompt inputs or outputs unless you explicitly toggle full-payload request logging. All processed logs are subject to standard enterprise data retention policies.</p>
-
-                  <h4>6. Service Availability & Warranties</h4>
-                  <p>Our cost control engine is provided on an "as-is" and "as-available" basis without warranty of any kind. We reserve the right to limit proxy traffic, enforce rate limits, or suspend accounts violating fair-use policies.</p>
-                </div>
-              )}
-
-              {activeModal === 'about' && (
-                <div className="about-content">
-                  <p className="serif-italic" style={{ fontSize: '20px', lineHeight: '1.4', margin: '0 0 16px 0', color: 'var(--text)' }}>
-                    "Empowering engineering and finance teams with instant, real-time cost governance."
-                  </p>
-                  <p>SaaSCheck was built to solve the transparency problem in modern AI and cloud setups. As development teams rapidly integrate multiple LLM providers and cloud platforms, managing API keys, preventing runaway cost loops, and attributing token expenditure becomes complex and error-prone.</p>
-                  <p>We provide a next-generation developer proxy layer that fits seamlessly into your tech stack. With SaaSCheck, you can generate virtual proxy keys, set team-level and member-level budget caps, and monitor every single prompt request in real time.</p>
-                  <p>Our goal is to give startups and enterprise engineering teams total peace of mind: build fast, deploy confidently, and control costs automatically.</p>
-                </div>
-              )}
-
-              {activeModal === 'contact' && (
-                <div className="contact-modal-content">
-                  <div className="contact-info-grid">
-                    <div className="contact-info-card">
-                      <span className="contact-label">Call Support (General & Billing)</span>
-                      <span className="contact-value">+91 93066 10865</span>
-                    </div>
-                    <div className="contact-info-card">
-                      <span className="contact-label">Technical Escalations</span>
-                      <span className="contact-value">+91 93156 65593</span>
-                    </div>
-                  </div>
-
-                  <div className="contact-divider" />
-
-                  <h4>Send us a message</h4>
-                  <p className="contact-form-desc">Have a question or custom feature request? Fill out the form below and our team will get back to you within 24 hours.</p>
-
-                  <form onSubmit={(e) => { e.preventDefault(); alert("Thank you for your message! We will get in touch soon."); setActiveModal(null); }} className="contact-form">
-                    <div className="form-group">
-                      <label>Email Address</label>
-                      <input type="email" required placeholder="name@company.com" className="form-input" />
-                    </div>
-                    <div className="form-group">
-                      <label>Message</label>
-                      <textarea required placeholder="How can we help you?" className="form-textarea" rows={3}></textarea>
-                    </div>
-                    <button type="submit" className="contact-submit-btn">Send Message</button>
-                  </form>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 }

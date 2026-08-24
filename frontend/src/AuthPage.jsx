@@ -120,20 +120,86 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
     }
   };
 
-  return (
-    <div className="auth-wrapper">
-
-      {/* Decorative Background Lines */}
-      <div className="auth-lines">
-        <div className="auth-bg-line" />
-        <div className="auth-bg-line-right" />
+  if (step === 1) {
+    return (
+      <div className="font-body-md min-h-screen flex flex-col justify-center items-center p-gutter bg-[var(--color-surface-deep)] text-[var(--color-on-background)] relative overflow-hidden">
+        {/* Ambient background effect */}
+        <div className="absolute inset-0 pointer-events-none opacity-20" style={{background: 'radial-gradient(circle at center, rgba(255,255,255,0.05) 0%, transparent 70%)'}}></div>
+        
+        <main className="w-full max-w-4xl mx-auto z-10 relative">
+          <header className="text-center mb-16">
+            <h1 className="font-headline-lg text-headline-lg text-primary mb-4">Access Your Workspace</h1>
+            <p className="font-body-lg text-body-lg text-on-surface-variant max-w-xl mx-auto">Select your portal to authenticate and enter the secure environment.</p>
+          </header>
+          
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {/* Option 1: Individual */}
+            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-primary/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('single_person'); }}>
+              <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
+              <div className="flex flex-col h-full items-center text-center relative z-10">
+                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-500">
+                  <User className="w-8 h-8 text-on-surface-variant group-hover:text-primary transition-colors duration-500" />
+                </div>
+                <h2 className="font-headline-md text-headline-md text-primary mb-3">Individual</h2>
+                <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">For personal accounts and solo practitioners.</p>
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-primary transition-colors flex items-center gap-2">
+                  Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
+                </span>
+              </div>
+            </a>
+            
+            {/* Option 2: Organization */}
+            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-primary/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('organisation'); }}>
+              <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
+              <div className="flex flex-col h-full items-center text-center relative z-10">
+                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-500">
+                  <Building2 className="w-8 h-8 text-on-surface-variant group-hover:text-primary transition-colors duration-500" />
+                </div>
+                <h2 className="font-headline-md text-headline-md text-primary mb-3">Organization</h2>
+                <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">For enterprise teams and managed groups.</p>
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-primary transition-colors flex items-center gap-2">
+                  Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
+                </span>
+              </div>
+            </a>
+            
+            {/* Option 3: Developer */}
+            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-primary/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('developer'); }}>
+              <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
+              <div className="flex flex-col h-full items-center text-center relative z-10">
+                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-500">
+                  <Code2 className="w-8 h-8 text-on-surface-variant group-hover:text-primary transition-colors duration-500" />
+                </div>
+                <h2 className="font-headline-md text-headline-md text-primary mb-3">Developer</h2>
+                <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">Access API keys, webhooks, and documentation.</p>
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-primary transition-colors flex items-center gap-2">
+                  Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
+                </span>
+              </div>
+            </a>
+          </div>
+          
+          <footer className="mt-24 text-center">
+            <p className="font-label-sm text-label-sm text-on-surface-variant tracking-widest uppercase cursor-pointer hover:text-primary transition-colors" onClick={onBackToLanding}>
+                SaaSCheck Identity Portal
+            </p>
+          </footer>
+        </main>
       </div>
+    );
+  }
+  return (
+    <div className="font-body-md min-h-screen flex flex-col justify-center items-center p-gutter bg-[var(--color-surface-deep)] text-[var(--color-on-background)] relative overflow-hidden">
+      {/* Ambient background effect */}
+      <div className="absolute inset-0 pointer-events-none opacity-20" style={{background: 'radial-gradient(circle at center, rgba(255,255,255,0.05) 0%, transparent 70%)'}}></div>
 
-      {/* Main Card */}
-      <div className="auth-card">
-
-        {/* Navigation Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+      {/* Main Signup Card */}
+      <main className="w-full max-w-[560px] bg-[#171717] rounded-[24px] relative overflow-hidden shadow-2xl shadow-black/60 border border-[#262626] z-10">
+        {/* Subtle Top Gradient (Catch-light) */}
+        <div className="absolute inset-x-0 top-0 h-40 pointer-events-none" style={{background: 'linear-gradient(180deg, rgba(38,38,38,0.4) 0%, rgba(23,23,23,0) 100%)'}}></div>
+        
+        <div className="relative z-10 flex flex-col p-8 md:p-12">
+          
           <button
             onClick={() => {
               if (step === 2) {
@@ -143,237 +209,153 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                 onBackToLanding();
               }
             }}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#0F172A',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: 0
-            }}
+            className="self-start text-on-surface-variant hover:text-primary transition-colors flex items-center gap-2 mb-8 text-sm"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{step === 2 ? 'Back to Account Types' : 'Back to Home'}</span>
+            <ArrowLeft className="w-4 h-4" /> Back to Account Types
           </button>
 
-          {step === 2 && (
-            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B', background: '#F1F5F9', padding: '4px 10px', borderRadius: '9999px' }}>
-              {accountType === 'organisation' ? 'Organisation' : accountType === 'single_person' ? 'Individual' : 'Developer'}
-            </span>
-          )}
-        </div>
-
-        {/* Logo and Title Header */}
-        <div className="auth-logo-header">
-          <a href="#" className="auth-logo" onClick={(e) => { e.preventDefault(); onBackToLanding(); }}>
-            SaaSCheck<sup>®</sup>
-          </a>
-          <p className="auth-subtitle">
-            {step === 1 
-              ? 'Select your account type to get started' 
-              : accountType === 'developer'
-                ? 'Developer Access (Invitation Required)'
-                : mode === 'login' ? 'Access your cost sandbox' : `Create your ${accountType === 'single_person' ? 'Individual' : 'Organisation'} workspace`}
-          </p>
-        </div>
-
-        {/* Auth Error Banner */}
-        {error && (
-          <div className="auth-error-box">
-            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* STEP 1: ACCOUNT TYPE SELECTOR CARDS */}
-        {step === 1 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%', marginTop: '8px' }}>
-            <div className="auth-type-card" onClick={() => selectAccountType('organisation')}>
-              <div className="auth-type-icon">
-                <Building2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="auth-type-title">Organisation</h4>
-                <p className="auth-type-desc">For teams & companies needing multi-user controls & shared budgets.</p>
-              </div>
+          {/* Header Section */}
+          <header className="flex flex-col items-center text-center mb-10">
+            <div className="font-headline-lg text-headline-lg text-primary mb-6 flex items-center gap-2 text-xl font-bold tracking-tight">
+              SaaSCheck
             </div>
-
-            <div className="auth-type-card" onClick={() => selectAccountType('single_person')}>
-              <div className="auth-type-icon">
-                <User className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="auth-type-title">Individual / Solo</h4>
-                <p className="auth-type-desc">For solo developers & founders managing personal AI spend.</p>
-              </div>
-            </div>
-
-            <div className="auth-type-card" onClick={() => selectAccountType('developer')}>
-              <div className="auth-type-icon">
-                <Code2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="auth-type-title">Developer</h4>
-                <p className="auth-type-desc">For developers joining an existing team via admin invite.</p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 2B: DEVELOPER FLOW (Google Only - No Email/Pass) */}
-        {step === 2 && accountType === 'developer' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%', marginTop: '8px' }}>
-            <p style={{ fontSize: '12px', color: '#64748B', textAlign: 'center', margin: '0 0 8px 0', lineHeight: 1.5 }}>
-              Developer accounts are strictly locked to invitations. Sign in with the Google email address where you received your admin invite.
+            <h1 className="font-headline-lg-mobile text-headline-lg-mobile md:font-display-lg md:text-display-lg text-primary mb-2">
+              {accountType === 'developer'
+                ? 'Developer Access'
+                : mode === 'login' ? 'Access your workspace' : `Create your workspace`}
+            </h1>
+            <p className="font-body-md text-body-md text-on-surface-variant mt-2">
+              {accountType === 'developer' ? 'Sign in with the Google email address where you received your invite.' : 'Enter your details below to set up your team environment.'}
             </p>
+          </header>
 
-            <button
-              type="button"
+          {/* Auth Error Banner */}
+          {error && (
+            <div className="bg-[#93000a]/20 border border-[#93000a] text-[#ffb4ab] px-4 py-3 rounded-lg mb-6 flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+              <span className="text-sm font-medium">{error}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-6">
+            {/* Secondary Button: Google Auth */}
+            <button 
+              type="button" 
               onClick={handleGoogleOAuth}
               disabled={googleLoading}
-              className="auth-google-btn"
+              className="w-full flex items-center justify-center gap-3 py-3 px-6 bg-transparent border border-[#404040] rounded-lg text-primary hover:bg-[#262626] transition-colors duration-200"
             >
-              {googleLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-primary" />
-              ) : (
-                <svg width="18" height="18" viewBox="0 0 18 18">
+              {googleLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
+                <svg width="20" height="20" viewBox="0 0 18 18">
                   <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.616z" />
                   <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" />
                   <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" />
                   <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" />
                 </svg>
               )}
-              <span>Continue with Google</span>
+              <span className="font-title-md text-title-md font-medium">Continue with Google</span>
             </button>
+
+            {accountType !== 'developer' && (
+              <>
+                {/* Divider */}
+                <div className="flex items-center gap-4 w-full">
+                  <div className="h-[1px] flex-1 bg-[#262626]"></div>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest text-[10px]">Or continue with email</span>
+                  <div className="h-[1px] flex-1 bg-[#262626]"></div>
+                </div>
+
+                {/* Form Fields */}
+                <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
+                  {mode === 'signup' && (
+                    <div className="flex flex-col gap-2">
+                      <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="fullName">Full Name</label>
+                      <input 
+                        required
+                        className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg px-4 py-3 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors w-full" 
+                        id="fullName" 
+                        placeholder="Jane Doe" 
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  
+                  <div className="flex flex-col gap-2">
+                    <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="email">Email Address</label>
+                    <input 
+                      required
+                      className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg px-4 py-3 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors w-full" 
+                      id="email" 
+                      placeholder="jane@company.com" 
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="password">Password</label>
+                    <div className="relative">
+                      <input 
+                        required
+                        className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg w-full px-4 py-3 pr-12 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors" 
+                        id="password" 
+                        placeholder="••••••••" 
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {mode === 'signup' && accountType === 'organisation' && (
+                    <div className="flex flex-col gap-2">
+                      <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="orgName">Organization Name</label>
+                      <input 
+                        required
+                        className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg px-4 py-3 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors w-full" 
+                        id="orgName" 
+                        placeholder="Acme Corp" 
+                        type="text"
+                        value={orgName}
+                        onChange={(e) => setOrgName(e.target.value)}
+                      />
+                    </div>
+                  )}
+
+                  {/* Primary Action Button */}
+                  <button 
+                    disabled={loading}
+                    className="w-full mt-4 py-4 px-6 bg-white text-black rounded-lg hover:bg-gray-200 transition-colors duration-200 flex items-center justify-center gap-2 group font-semibold" 
+                    type="submit"
+                  >
+                    {loading ? <Loader2 className="w-5 h-5 animate-spin text-black" /> : (
+                      <>
+                        <span className="font-title-md text-title-md tracking-wider uppercase">{mode === 'login' ? 'SIGN IN' : 'CREATE WORKSPACE'}</span>
+                        <ArrowRight className="w-5 h-5 transition-transform duration-200 group-hover:translate-x-1" />
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="text-center mt-6">
+                  {mode === 'login' ? (
+                    <p className="font-body-md text-sm text-on-surface-variant">
+                      Don't have an account? <span className="text-primary font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('signup')}>Sign up</span>
+                    </p>
+                  ) : (
+                    <p className="font-body-md text-sm text-on-surface-variant">
+                      Already have an account? <span className="text-primary font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('login')}>Sign in</span>
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-        )}
-
-        {/* STEP 2A: ORGANISATION & INDIVIDUAL FLOW (Email/Pass + Google) */}
-        {step === 2 && accountType !== 'developer' && (
-          <>
-            {/* Google OAuth Button */}
-            <button
-              type="button"
-              onClick={handleGoogleOAuth}
-              disabled={googleLoading}
-              className="auth-google-btn"
-            >
-              {googleLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-primary" />
-              ) : (
-                <svg width="18" height="18" viewBox="0 0 18 18">
-                  <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.616z" />
-                  <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" />
-                  <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" />
-                  <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" />
-                </svg>
-              )}
-              <span>Continue with Google</span>
-            </button>
-
-            <div style={{ display: 'flex', alignItems: 'center', margin: '4px 0', gap: '8px' }}>
-              <div style={{ flex: 1, height: '1px', background: '#E2E8F0' }} />
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: '#64748B', fontWeight: 700 }}>OR</span>
-              <div style={{ flex: 1, height: '1px', background: '#E2E8F0' }} />
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSubmit} className="auth-form">
-              {mode === 'signup' && (
-                <div className="auth-input-group">
-                  <label className="auth-input-label">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Shivam Dalal"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="auth-input"
-                  />
-                </div>
-              )}
-
-              <div className="auth-input-group">
-                <label className="auth-input-label">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="e.g. name@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="auth-input"
-                />
-              </div>
-
-              <div className="auth-input-group">
-                <label className="auth-input-label">Password</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="auth-input"
-                />
-              </div>
-
-              {/* Org Name field for Organisation Signups */}
-              {mode === 'signup' && accountType === 'organisation' && (
-                <div className="auth-input-group">
-                  <label className="auth-input-label">Organization Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Acme Corp"
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                    className="auth-input"
-                  />
-                </div>
-              )}
-
-              <button type="submit" disabled={loading} className="auth-submit-btn">
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Authenticating...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>{mode === 'login' ? 'Sign In' : 'Sign Up'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {/* Mode Toggle */}
-            <div className="auth-toggle-mode">
-              {mode === 'login' ? (
-                <>
-                  Don't have an account?{' '}
-                  <span className="auth-toggle-link" onClick={() => setMode('signup')}>
-                    Sign Up
-                  </span>
-                </>
-              ) : (
-                <>
-                  Already have an account?{' '}
-                  <span className="auth-toggle-link" onClick={() => setMode('login')}>
-                    Sign In
-                  </span>
-                </>
-              )}
-            </div>
-          </>
-        )}
-
-      </div>
-
+        </div>
+      </main>
     </div>
   );
 }

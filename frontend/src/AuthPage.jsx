@@ -128,51 +128,51 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
         
         <main className="w-full max-w-4xl mx-auto z-10 relative">
           <header className="text-center mb-16">
-            <h1 className="font-headline-lg text-headline-lg text-primary mb-4">Access Your Workspace</h1>
+            <h1 className="font-headline-lg text-headline-lg text-white mb-4">Access Your Workspace</h1>
             <p className="font-body-lg text-body-lg text-on-surface-variant max-w-xl mx-auto">Select your portal to authenticate and enter the secure environment.</p>
           </header>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {/* Option 1: Individual */}
-            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-primary/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('single_person'); }}>
+            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-white/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('single_person'); }}>
               <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
               <div className="flex flex-col h-full items-center text-center relative z-10">
-                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-500">
-                  <User className="w-8 h-8 text-on-surface-variant group-hover:text-primary transition-colors duration-500" />
+                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-white/10 group-hover:border-white/30 transition-all duration-500">
+                  <User className="w-8 h-8 text-on-surface-variant group-hover:text-white transition-colors duration-500" />
                 </div>
-                <h2 className="font-headline-md text-headline-md text-primary mb-3">Individual</h2>
+                <h2 className="font-headline-md text-headline-md text-white mb-3">Individual</h2>
                 <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">For personal accounts and solo practitioners.</p>
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-primary transition-colors flex items-center gap-2">
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
                   Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
                 </span>
               </div>
             </a>
             
             {/* Option 2: Organization */}
-            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-primary/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('organisation'); }}>
+            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-white/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('organisation'); }}>
               <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
               <div className="flex flex-col h-full items-center text-center relative z-10">
-                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-500">
-                  <Building2 className="w-8 h-8 text-on-surface-variant group-hover:text-primary transition-colors duration-500" />
+                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-white/10 group-hover:border-white/30 transition-all duration-500">
+                  <Building2 className="w-8 h-8 text-on-surface-variant group-hover:text-white transition-colors duration-500" />
                 </div>
-                <h2 className="font-headline-md text-headline-md text-primary mb-3">Organization</h2>
+                <h2 className="font-headline-md text-headline-md text-white mb-3">Organization</h2>
                 <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">For enterprise teams and managed groups.</p>
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-primary transition-colors flex items-center gap-2">
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
                   Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
                 </span>
               </div>
             </a>
             
             {/* Option 3: Developer */}
-            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-primary/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('developer'); }}>
+            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-white/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('developer'); }}>
               <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
               <div className="flex flex-col h-full items-center text-center relative z-10">
-                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-primary/10 group-hover:border-primary/30 transition-all duration-500">
-                  <Code2 className="w-8 h-8 text-on-surface-variant group-hover:text-primary transition-colors duration-500" />
+                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-white/10 group-hover:border-white/30 transition-all duration-500">
+                  <Code2 className="w-8 h-8 text-on-surface-variant group-hover:text-white transition-colors duration-500" />
                 </div>
-                <h2 className="font-headline-md text-headline-md text-primary mb-3">Developer</h2>
+                <h2 className="font-headline-md text-headline-md text-white mb-3">Developer</h2>
                 <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">Access API keys, webhooks, and documentation.</p>
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-primary transition-colors flex items-center gap-2">
+                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
                   Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
                 </span>
               </div>
@@ -180,7 +180,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
           </div>
           
           <footer className="mt-24 text-center">
-            <p className="font-label-sm text-label-sm text-on-surface-variant tracking-widest uppercase cursor-pointer hover:text-primary transition-colors" onClick={onBackToLanding}>
+            <p className="font-label-sm text-label-sm text-on-surface-variant tracking-widest uppercase cursor-pointer hover:text-white transition-colors" onClick={onBackToLanding}>
                 SaaSCheck Identity Portal
             </p>
           </footer>
@@ -209,17 +209,17 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                 onBackToLanding();
               }
             }}
-            className="self-start text-on-surface-variant hover:text-primary transition-colors flex items-center gap-2 mb-8 text-sm"
+            className="self-start text-on-surface-variant hover:text-white transition-colors flex items-center gap-2 mb-8 text-sm cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Account Types
           </button>
 
           {/* Header Section */}
           <header className="flex flex-col items-center text-center mb-10">
-            <div className="font-headline-lg text-headline-lg text-primary mb-6 flex items-center gap-2 text-xl font-bold tracking-tight">
+            <div className="font-headline-lg text-headline-lg text-white mb-4 flex items-center gap-2 text-xl font-bold tracking-tight">
               SaaSCheck
             </div>
-            <h1 className="font-headline-lg-mobile text-headline-lg-mobile md:font-display-lg md:text-display-lg text-primary mb-2">
+            <h1 className="font-headline-lg-mobile text-headline-lg-mobile md:font-display-lg md:text-display-lg text-white mb-2 font-normal">
               {accountType === 'developer'
                 ? 'Developer Access'
                 : mode === 'login' ? 'Access your workspace' : `Create your workspace`}
@@ -243,7 +243,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
               type="button" 
               onClick={handleGoogleOAuth}
               disabled={googleLoading}
-              className="w-full flex items-center justify-center gap-3 py-3 px-6 bg-transparent border border-[#404040] rounded-lg text-primary hover:bg-[#262626] transition-colors duration-200"
+              className="w-full flex items-center justify-center gap-3 py-3 px-6 bg-transparent border border-[#404040] rounded-lg text-white hover:bg-[#262626] transition-colors duration-200 cursor-pointer"
             >
               {googleLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
                 <svg width="20" height="20" viewBox="0 0 18 18">
@@ -328,7 +328,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                   {/* Primary Action Button */}
                   <button 
                     disabled={loading}
-                    className="w-full mt-4 py-4 px-6 bg-white text-black rounded-lg hover:bg-gray-200 transition-colors duration-200 flex items-center justify-center gap-2 group font-semibold" 
+                    className="w-full mt-4 py-4 px-6 bg-white text-black rounded-lg hover:bg-gray-200 transition-colors duration-200 flex items-center justify-center gap-2 group font-semibold cursor-pointer" 
                     type="submit"
                   >
                     {loading ? <Loader2 className="w-5 h-5 animate-spin text-black" /> : (
@@ -343,11 +343,11 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                 <div className="text-center mt-6">
                   {mode === 'login' ? (
                     <p className="font-body-md text-sm text-on-surface-variant">
-                      Don't have an account? <span className="text-primary font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('signup')}>Sign up</span>
+                      Don't have an account? <span className="text-white font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('signup')}>Sign up</span>
                     </p>
                   ) : (
                     <p className="font-body-md text-sm text-on-surface-variant">
-                      Already have an account? <span className="text-primary font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('login')}>Sign in</span>
+                      Already have an account? <span className="text-white font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('login')}>Sign in</span>
                     </p>
                   )}
                 </div>

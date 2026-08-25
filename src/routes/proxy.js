@@ -2396,7 +2396,7 @@ export async function resolveDevKeyAuth(virtualKey) {
 
   // 2. Direct DB Query Fallback Path
   const devKeyRes = await query(
-    `SELECT dk.id as developer_key_id, dk.org_id, dk.status, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
+    `SELECT dk.id as developer_key_id, dk.org_id, dk.status, dk.user_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
      FROM developer_keys dk 
      JOIN proxy_routes r ON dk.proxy_route_id = r.id 
      WHERE dk.api_key = $1`,
@@ -2418,54 +2418,88 @@ export async function resolveDevKeyAuth(virtualKey) {
  * Reduces pre-forward budget calculation overhead from 3 SQL SUM queries down to <1ms on warm hits.
  * Cold starts or cache read failures fall back to direct SQL calculation.
  */
-export async function isBudgetExceededAndBlocked(orgId) {
+export async function isBudgetExceededAndBlocked(orgId, userId = null) {
   if (!orgId) return false;
 
-  // 1. Try Cached Budget Status First
+  // 1. Try Cached Budget Status First (Organization level)
+  let orgBlocked = false;
   try {
     const cachedBlocked = getOrgBudgetBlockedCached(orgId);
-    if (cachedBlocked !== null && cachedBlocked !== undefined) {
-      return cachedBlocked;
+    if (cachedBlocked === true) {
+      return true; // Org is blocked, so everything is blocked
+    }
+    if (cachedBlocked === false) {
+      orgBlocked = false;
     }
   } catch (cacheErr) {
     console.warn(`[Budget Cache Read Failure] Falling back to direct DB queries for org ${orgId}:`, cacheErr.message);
   }
 
-  // 2. Direct DB Query Fallback Path
-  try {
-    const orgRes = await query(
-      'SELECT budget_threshold_usd::numeric, enforcement_mode FROM organizations WHERE id = $1',
-      [orgId]
-    );
-    if (orgRes.rows.length === 0) {
-      setOrgBudgetBlockedCached(orgId, false);
-      return false;
-    }
+  // 2. Direct DB Query Fallback Path for Org
+  if (orgBlocked !== false) {
+    try {
+      const orgRes = await query(
+        'SELECT budget_threshold_usd::numeric, enforcement_mode FROM organizations WHERE id = $1',
+        [orgId]
+      );
+      if (orgRes.rows.length === 0) {
+        setOrgBudgetBlockedCached(orgId, false);
+      } else {
+        const { budget_threshold_usd: threshold, enforcement_mode: mode } = orgRes.rows[0];
+        const thresholdVal = parseFloat(threshold || 0);
 
-    const { budget_threshold_usd: threshold, enforcement_mode: mode } = orgRes.rows[0];
-    const thresholdVal = parseFloat(threshold || 0);
+        if (mode === 'block' && thresholdVal > 0) {
+          const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [orgId]);
+          const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [orgId]);
+          const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [orgId]);
 
-    let isBlocked = false;
-    if (mode === 'block' && thresholdVal > 0) {
-      const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [orgId]);
-      const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [orgId]);
-      const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [orgId]);
-
-      const plane1 = Number(infraRes.rows[0].plane1_spend);
-      const manual = Number(manualRes.rows[0].manual_spend);
-      const plane2 = Number(proxyRes.rows[0].plane2_spend);
-      const totalSpend = plane1 + manual + plane2;
-
-      if (totalSpend > thresholdVal) {
-        isBlocked = true;
+          const totalSpend = Number(infraRes.rows[0].plane1_spend) + Number(manualRes.rows[0].manual_spend) + Number(proxyRes.rows[0].plane2_spend);
+          if (totalSpend > thresholdVal) {
+            setOrgBudgetBlockedCached(orgId, true);
+            return true;
+          }
+        }
+        setOrgBudgetBlockedCached(orgId, false);
       }
+    } catch (err) {
+      console.error('[Budget Check Error]:', err.message);
     }
-
-    setOrgBudgetBlockedCached(orgId, isBlocked);
-    return isBlocked;
-  } catch (err) {
-    console.error('[Budget Check Error]:', err.message);
   }
+
+  // 3. Employee Level Budget Check
+  if (userId) {
+    try {
+      const userRes = await query(
+        'SELECT budget_limit::numeric as budget_limit, enforcement_mode FROM user_roles WHERE user_id = $1 AND workspace_id = $2',
+        [userId, orgId]
+      );
+      
+      if (userRes.rows.length > 0) {
+        const { budget_limit, enforcement_mode } = userRes.rows[0];
+        const userThreshold = parseFloat(budget_limit || 0);
+        
+        if (enforcement_mode === 'block' && userThreshold > 0) {
+          const userProxyRes = await query(
+            'SELECT COALESCE(SUM(pl.cost_usd), 0)::numeric as proxy_spend FROM prompt_logs pl JOIN developer_keys dk ON pl.developer_key_id = dk.id WHERE dk.user_id = $1 AND pl.org_id = $2',
+            [userId, orgId]
+          );
+          const userManualRes = await query(
+            'SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE user_id = $1 AND org_id = $2',
+            [userId, orgId]
+          );
+          
+          const totalUserSpend = Number(userProxyRes.rows[0].proxy_spend) + Number(userManualRes.rows[0].manual_spend);
+          
+          if (totalUserSpend > userThreshold) {
+            return true; // User is blocked
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[Employee Budget Check Error]:', err.message);
+    }
+  }
+
   return false;
 }
 
@@ -2557,7 +2591,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         }
       });
     }
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
+    const { developer_key_id: developerKeyId, org_id: orgId, user_id: userId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
 
     // Validate compatibility mode
     if (compatibilityMode !== 'openai-compatible') {
@@ -2565,7 +2599,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     }
 
     // Check budget limit block
-    const isBlocked = await isBudgetExceededAndBlocked(orgId);
+    const isBlocked = await isBudgetExceededAndBlocked(orgId, userId);
     if (isBlocked) {
       return res.status(429).json({ error: 'Budget threshold exceeded — contact your admin' });
     }
@@ -3326,15 +3360,15 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         }
       });
     }
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
+    const { developer_key_id: developerKeyId, org_id: orgId, user_id: userId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
 
     // Validate compatibility mode
     if (compatibilityMode !== 'anthropic-compatible') {
       return res.status(400).json({ error: `Bad Request: Key compatibility mode is ${compatibilityMode}, but route is anthropic-compatible.` });
     }
 
-    // Check budget limit block
-    const isBlocked = await isBudgetExceededAndBlocked(orgId);
+    // Check budget block
+    const isBlocked = await isBudgetExceededAndBlocked(orgId, userId);
     if (isBlocked) {
       return res.status(429).json({ error: 'Budget threshold exceeded — contact your admin' });
     }

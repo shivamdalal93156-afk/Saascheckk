@@ -299,4 +299,73 @@ router.delete('/teams/:teamId/members/:userId', requireAuth, requireAdmin, async
   }
 });
 
+// GET /api/members/budgets - Fetch all employees and their budgets/spend
+router.get('/members/budgets', requireAuth, requireAdmin, async (req, res) => {
+  const orgId = req.user.orgId;
+  try {
+    const queryStr = `
+      WITH UserProxySpend AS (
+        SELECT dk.user_id, COALESCE(SUM(pl.cost_usd), 0)::numeric as proxy_spend
+        FROM developer_keys dk
+        JOIN prompt_logs pl ON dk.id = pl.developer_key_id
+        WHERE dk.org_id = $1
+        GROUP BY dk.user_id
+      ),
+      UserManualSpend AS (
+        SELECT user_id, COALESCE(SUM(cost_usd), 0)::numeric as manual_spend
+        FROM manual_spend
+        WHERE org_id = $1 AND user_id IS NOT NULL
+        GROUP BY user_id
+      )
+      SELECT 
+        u.id as user_id,
+        COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(u.email, '@', 1)) as name,
+        u.email,
+        ur.budget_limit,
+        ur.enforcement_mode,
+        COALESCE(ups.proxy_spend, 0) + COALESCE(ums.manual_spend, 0) as total_spend
+      FROM auth.users u
+      JOIN user_roles ur ON u.id = ur.user_id AND ur.workspace_id = $1
+      LEFT JOIN UserProxySpend ups ON u.id = ups.user_id
+      LEFT JOIN UserManualSpend ums ON u.id = ums.user_id
+      ORDER BY name ASC;
+    `;
+    
+    const membersRes = await query(queryStr, [orgId]);
+    return res.json(membersRes.rows);
+  } catch (err) {
+    console.error('Error fetching member budgets:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// PUT /api/members/:userId/budget - Update an employee's budget limit and enforcement mode
+router.put('/members/:userId/budget', requireAuth, requireAdmin, async (req, res) => {
+  const orgId = req.user.orgId;
+  const { userId } = req.params;
+  const { budget_limit, enforcement_mode } = req.body;
+
+  try {
+    const updateRes = await query(
+      `UPDATE user_roles 
+       SET budget_limit = $1, enforcement_mode = $2 
+       WHERE user_id = $3 AND workspace_id = $4
+       RETURNING user_id, budget_limit, enforcement_mode`,
+      [budget_limit !== '' && budget_limit !== null ? budget_limit : null, enforcement_mode || 'block', userId, orgId]
+    );
+
+    if (updateRes.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found in organization.' });
+    }
+
+    // Invalidate org cache to reflect new budgets if needed
+    invalidateOrgCache(orgId);
+
+    return res.json({ success: true, budget: updateRes.rows[0] });
+  } catch (err) {
+    console.error('Error updating member budget:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 export default router;

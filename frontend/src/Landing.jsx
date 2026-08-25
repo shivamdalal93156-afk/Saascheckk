@@ -228,7 +228,7 @@ export default function Landing({ onEnterDashboard }) {
       <footer className="w-full px-gutter max-w-container-max mx-auto flex flex-col md:flex-row justify-between items-start md:items-center py-section-gap border-t border-[#262626] bg-[#141313]">
         <div className="flex flex-col gap-2 mb-6 md:mb-0">
           <span className="font-headline-md text-headline-md text-white text-xl font-bold">SaaSCheck</span>
-          <p className="font-body-md text-gray-400 text-sm">© 2024 SaaSCheck AI. System Status: Operational.</p>
+          <p className="font-body-md text-gray-400 text-sm">© 2026 SaaSCheck AI. System Status: Operational.</p>
         </div>
         
         <div className="flex flex-wrap gap-6 mb-6 md:mb-0">

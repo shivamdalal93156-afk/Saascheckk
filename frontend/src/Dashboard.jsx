@@ -40,10 +40,7 @@ export default function Dashboard({ token, refreshKey }) {
   const [hoveredCard, setHoveredCard] = useState(null);
 
   const isCardActive = (cardId) => {
-    if (hoveredCard !== null) {
-      return hoveredCard === cardId;
-    }
-    return cardId === 'total';
+    return hoveredCard === cardId;
   };
 
   useEffect(() => {

@@ -103,6 +103,7 @@ export default function App() {
   // Navigation / Tabs State
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'pipelines' | 'calendar' | 'analytics' | 'loops' | 'settings' | 'help'
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [showSubModal, setShowSubModal] = useState(false);
   const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
@@ -807,100 +808,135 @@ export default function App() {
   ];
 
   // Common Sidebar renderer shared between desktop & mobile
-  const SidebarContent = () => (
-    <div className="flex flex-col h-full justify-between">
-      <div className="space-y-6">
+  const SidebarContent = ({ isMobile }) => {
+    const [hoveredIndex, setHoveredIndex] = useState(null);
+    const isCollapsed = !isMobile && desktopSidebarCollapsed;
 
-        {/* SaaSCheck Logo */}
-        <div className="flex items-center gap-2.5 px-2 py-1 select-none">
-          <div className="w-8 h-8 overflow-hidden rounded-lg flex items-center justify-center bg-transparent border border-border/20 shadow-sm shrink-0">
-            <img
-              src="/logo.png?v=2"
-              alt="SaaSCheck Logo"
-              className="w-full h-full object-contain"
-            />
+    const allItems = [
+      ...menuItems.map(item => ({ ...item, onClick: () => { setActiveTab(item.id); setMobileSidebarOpen(false); } })),
+      ...generalItems.map(item => ({ ...item, onClick: () => { setActiveTab(item.id); setMobileSidebarOpen(false); } })),
+      { id: 'logout', label: 'Logout', icon: LogOut, onClick: handleLogout }
+    ];
+
+    if (isCollapsed) {
+      return (
+        <div className="flex flex-col h-full items-center space-y-6 animate-fade-in">
+          {/* SaaSCheck Logo - Mini */}
+          <div className="w-10 h-10 overflow-hidden rounded-xl flex items-center justify-center bg-transparent border border-border/40 shadow-sm shrink-0 mb-4 transition-all duration-300 hover:scale-110 cursor-pointer">
+            <img src="/logo.png?v=2" alt="Logo" className="w-full h-full object-contain p-1" />
           </div>
-          <span className="text-lg font-bold text-foreground">SaaSCheck</span>
-        </div>
+          
+          {/* Dock Icons */}
+          <div 
+            className="flex flex-col gap-4 w-full items-center justify-center flex-1 relative" 
+            onMouseLeave={() => setHoveredIndex(null)}
+          >
+            {allItems.map((item, index) => {
+              const IconComponent = item.icon;
+              const isActive = activeTab === item.id;
+              
+              let scaleClass = 'scale-100 opacity-60';
+              let zIndexClass = 'z-10';
+              
+              if (hoveredIndex !== null) {
+                const dist = Math.abs(hoveredIndex - index);
+                if (dist === 0) { scaleClass = 'scale-[1.7] opacity-100'; zIndexClass = 'z-50'; }
+                else if (dist === 1) { scaleClass = 'scale-[1.3] opacity-90'; zIndexClass = 'z-40'; }
+                else if (dist === 2) { scaleClass = 'scale-110 opacity-70'; zIndexClass = 'z-30'; }
+                else { scaleClass = 'scale-90 opacity-40'; zIndexClass = 'z-10'; }
+              } else if (isActive) {
+                scaleClass = 'scale-110 opacity-100';
+                zIndexClass = 'z-20';
+              }
 
-        {/* Menu Section */}
-        <div className="space-y-1">
-          <div className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground px-2.5 pb-2">
-            Menu
+              return (
+                <button
+                  key={item.id}
+                  onClick={item.onClick}
+                  onMouseEnter={() => setHoveredIndex(index)}
+                  className={`relative p-3 rounded-2xl transition-all duration-300 ease-out flex items-center justify-center group ${scaleClass} ${zIndexClass} ${isActive ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/30' : 'bg-secondary/50 text-foreground hover:bg-primary/20'}`}
+                >
+                  <IconComponent className="w-5 h-5" />
+                  
+                  {/* Tooltip */}
+                  <div className="absolute left-16 px-3 py-1.5 rounded-lg bg-foreground text-background text-xs font-bold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none drop-shadow-xl translate-x-2 group-hover:translate-x-0">
+                    {item.label}
+                  </div>
+                </button>
+              );
+            })}
           </div>
-          {menuItems.map((item) => {
-            const IconComponent = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setMobileSidebarOpen(false);
-                }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 cursor-pointer group ${isActive
-                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'
-                  }`}
-              >
-                <IconComponent className={`w-4 h-4 transition-transform duration-300 ${isActive ? '' : 'group-hover:scale-110'}`} />
-                <span>{item.label}</span>
-                {item.badge && (
-                  <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary text-primary-foreground animate-pulse">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
         </div>
+      );
+    }
 
-        {/* General Section */}
-        <div className="space-y-1">
-          <div className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground px-2.5 pb-2">
-            General
+    // Default expanded layout (existing)
+    return (
+      <div className="flex flex-col h-full justify-between animate-fade-in">
+        <div className="space-y-6">
+          <div className="flex items-center gap-2.5 px-2 py-1 select-none">
+            <div className="w-8 h-8 overflow-hidden rounded-lg flex items-center justify-center bg-transparent border border-border/20 shadow-sm shrink-0">
+              <img src="/logo.png?v=2" alt="SaaSCheck Logo" className="w-full h-full object-contain" />
+            </div>
+            <span className="text-lg font-bold text-foreground">SaaSCheck</span>
           </div>
-          {generalItems.map((item) => {
-            const IconComponent = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setMobileSidebarOpen(false);
-                }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 cursor-pointer group ${isActive
-                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'
-                  }`}
-              >
-                <IconComponent className={`w-4 h-4 transition-transform duration-300 ${isActive ? '' : 'group-hover:scale-110'}`} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
 
+          <div className="space-y-1">
+            <div className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground px-2.5 pb-2">Menu</div>
+            {menuItems.map((item) => {
+              const IconComponent = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => { setActiveTab(item.id); setMobileSidebarOpen(false); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 cursor-pointer group ${isActive ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20' : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'}`}
+                >
+                  <IconComponent className={`w-4 h-4 transition-transform duration-300 ${isActive ? '' : 'group-hover:scale-110'}`} />
+                  <span>{item.label}</span>
+                  {item.badge && (
+                    <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary text-primary-foreground animate-pulse">{item.badge}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            <div className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground px-2.5 pb-2">General</div>
+            {generalItems.map((item) => {
+              const IconComponent = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => { setActiveTab(item.id); setMobileSidebarOpen(false); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 cursor-pointer group ${isActive ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20' : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'}`}
+                >
+                  <IconComponent className={`w-4 h-4 transition-transform duration-300 ${isActive ? '' : 'group-hover:scale-110'}`} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <button
+          onClick={handleLogout}
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-destructive hover:bg-destructive/10 transition-all duration-300 cursor-pointer group mt-4"
+        >
+          <LogOut className="w-4 h-4 transition-transform duration-300 group-hover:scale-110" />
+          <span>Logout</span>
+        </button>
       </div>
-
-      {/* Logout Action */}
-      <button
-        onClick={handleLogout}
-        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-destructive hover:bg-destructive/10 transition-all duration-300 cursor-pointer group"
-      >
-        <LogOut className="w-4 h-4 transition-transform duration-300 group-hover:scale-110" />
-        <span>Logout</span>
-      </button>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="flex min-h-screen bg-background text-foreground relative">
 
       {/* Desktop Sidebar Layout */}
-      <aside className="hidden lg:block fixed top-0 bottom-0 left-0 w-64 bg-card border-r border-border p-4 overflow-y-auto">
-        <SidebarContent />
+      <aside className={`hidden lg:block fixed top-0 bottom-0 left-0 bg-card/90 backdrop-blur-xl border-r border-border transition-all duration-400 ease-in-out z-40 ${desktopSidebarCollapsed ? 'w-24 px-2 py-6 overflow-visible' : 'w-64 p-4 overflow-y-auto'}`}>
+        <SidebarContent isMobile={false} />
       </aside>
 
       {/* Mobile Drawer Slide Navigation Overlay */}
@@ -913,17 +949,17 @@ export default function App() {
           <div className="relative w-64 max-w-xs h-full bg-card border-r border-border p-4 flex flex-col justify-between animate-fade-in z-50">
             <button
               onClick={() => setMobileSidebarOpen(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-all duration-200"
+              className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-all duration-200 z-50"
             >
               <X className="w-5 h-5" />
             </button>
-            <SidebarContent />
+            <SidebarContent isMobile={true} />
           </div>
         </div>
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:ml-64 flex flex-col min-w-0">
+      <div className={`flex-1 flex flex-col min-w-0 transition-all duration-400 ease-in-out ${desktopSidebarCollapsed ? 'lg:ml-24' : 'lg:ml-64'}`}>
 
         {/* Sticky Top Header Area */}
         <header className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b border-border px-4 md:px-6 py-4 flex flex-col gap-4 animate-slide-in-up">
@@ -934,6 +970,13 @@ export default function App() {
               <button
                 onClick={() => setMobileSidebarOpen(true)}
                 className="lg:hidden p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-all duration-200"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <button
+                onClick={() => setDesktopSidebarCollapsed(!desktopSidebarCollapsed)}
+                className="hidden lg:block p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-all duration-200"
+                title={desktopSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -1210,12 +1253,15 @@ export default function App() {
               <div className="h-6 w-px bg-border" />
 
               {/* User Profile Info & Dropdown Trigger */}
-              <div className="relative">
+              <div 
+                className="relative"
+                onMouseEnter={() => {
+                  setShowProfileDropdown(true);
+                  setShowNotificationDropdown(false);
+                }}
+                onMouseLeave={() => setShowProfileDropdown(false)}
+              >
                 <div
-                  onClick={() => {
-                    setShowProfileDropdown(!showProfileDropdown);
-                    setShowNotificationDropdown(false);
-                  }}
                   className="flex items-center gap-2.5 group cursor-pointer"
                   title={currentUser?.name || 'User Profile'}
                 >
@@ -1228,32 +1274,32 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Profile actions dropdown */}
-                {showProfileDropdown && (
-                  <div className="absolute right-0 mt-2 w-48 bg-card border border-border rounded-xl shadow-2xl z-50 p-2 space-y-1 animate-fade-in text-left">
-                    <div className="px-3 py-2 border-b border-border/60">
-                      <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Signed In As</p>
-                      <p className="text-xs font-bold text-foreground truncate">{currentUser?.name || 'User'}</p>
-                    </div>
-                    <button
-                      onClick={() => {
-                        setEditName(currentUser?.name || '');
-                        setEditError('');
-                        setShowEditProfileModal(true);
-                        setShowProfileDropdown(false);
-                      }}
-                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-colors"
-                    >
-                      Edit Profile
-                    </button>
-                    <button
-                      onClick={handleLogout}
-                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors"
-                    >
-                      Sign Out
-                    </button>
+                {/* Profile actions dropdown (Animated In/Out via CSS) */}
+                <div 
+                  className={`absolute right-0 mt-2 w-48 bg-card border border-border rounded-xl shadow-2xl z-50 p-2 space-y-1 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
+                >
+                  <div className="px-3 py-2 border-b border-border/60">
+                    <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Signed In As</p>
+                    <p className="text-xs font-bold text-foreground truncate">{currentUser?.name || 'User'}</p>
                   </div>
-                )}
+                  <button
+                    onClick={() => {
+                      setEditName(currentUser?.name || '');
+                      setEditError('');
+                      setShowEditProfileModal(true);
+                      setShowProfileDropdown(false);
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-colors"
+                  >
+                    Edit Profile
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors"
+                  >
+                    Sign Out
+                  </button>
+                </div>
               </div>
 
             </div>

@@ -59,6 +59,15 @@ function ProviderLogo({ slug, size = 28 }) {
     );
   }
 
+  // Calculate perceived luminance to handle extremely dark icons in dark mode
+  const r = parseInt(icon.hex.slice(0, 2), 16) / 255;
+  const g = parseInt(icon.hex.slice(2, 4), 16) / 255;
+  const b = parseInt(icon.hex.slice(4, 6), 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  
+  // If the icon is very dark, invert it in dark mode
+  const needsInvertInDarkMode = luminance < 0.1;
+
   return (
     <svg
       role="img"
@@ -67,6 +76,7 @@ function ProviderLogo({ slug, size = 28 }) {
       height={size}
       fill={`#${icon.hex}`}
       style={{ display: "inline-block", verticalAlign: "middle" }}
+      className={needsInvertInDarkMode ? "dark:invert" : ""}
     >
       <title>{icon.title}</title>
       <path d={icon.path} />

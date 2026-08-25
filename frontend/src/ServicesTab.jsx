@@ -11,7 +11,8 @@ import {
   Sparkles,
   Search,
   Filter,
-  HelpCircle
+  HelpCircle,
+  ChevronDown
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 
@@ -24,6 +25,11 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
   const [servicesData, setServicesData] = useState({ api_services: [], saas_subscriptions: [] });
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedSections, setExpandedSections] = useState({ A: true, B: true, C: true });
+
+  const toggleSection = (section) => {
+    setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
+  };
 
   const fetchServices = async () => {
     setLoading(true);
@@ -146,243 +152,273 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
 
       {/* SECTION A — API Key Services */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-4">
-          <div>
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Cpu className="w-5 h-5 text-emerald-400" />
-              <span>Section A — API Key Services</span>
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Connected AI provider model routes & real-time proxy token spend</p>
+        <div 
+          className={`flex items-center justify-between cursor-pointer group select-none ${expandedSections.A ? 'border-b border-border/60 pb-4' : ''}`}
+          onClick={() => toggleSection('A')}
+        >
+          <div className="flex items-center gap-4">
+            <ChevronDown className={`w-5 h-5 text-muted-foreground transition-transform duration-300 ${expandedSections.A ? 'rotate-180' : ''}`} />
+            <div>
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Cpu className="w-5 h-5 text-emerald-400" />
+                <span>Section A — API Key Services</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Connected AI provider model routes & real-time proxy token spend</p>
+            </div>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-extrabold">
+          <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-extrabold group-hover:bg-emerald-500/20 transition-colors">
             {filteredApiServices.length} Routes Connected
           </span>
         </div>
 
-        {filteredApiServices.length === 0 ? (
-          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
-            No API key routes configured. Click "Connect AI Route" to set up an AI gateway endpoint.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                  <th className="py-3 px-4">Service</th>
-                  <th className="py-3 px-4 text-right">Tokens / Spent</th>
-                  <th className="py-3 px-4 text-right">$/1K Tokens</th>
-                  <th className="py-3 px-4">AI Insights</th>
-                  <th className="py-3 px-4 text-center">Anomalies</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredApiServices.map((row) => (
-                  <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center font-bold text-emerald-400 uppercase text-[10px]">
-                          {row.provider.slice(0, 2)}
-                        </div>
-                        <div>
-                          <div className="font-bold text-foreground">{row.label}</div>
-                          <div className="text-[10px] text-muted-foreground font-mono">{row.compatibility_mode}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono">
-                      <div className="font-bold text-foreground">{formatUsd(row.total_cost)}</div>
-                      <div className="text-[10px] text-muted-foreground">{row.tokens_used.toLocaleString()} tokens</div>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono font-semibold text-foreground">
-                      {row.cost_per_1k != null ? `$${row.cost_per_1k}` : '—'}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-primary" />
-                        <span>{row.ai_insights}</span>
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      {row.anomalies_count > 0 ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center justify-center gap-1 mx-auto w-fit">
-                          <AlertTriangle className="w-3 h-3" />
-                          <span>{row.anomalies_count} Flagged</span>
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mx-auto w-fit block">
-                          Clean
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        {row.status.toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <span className="text-[11px] font-mono text-muted-foreground">Proxy Active</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {expandedSections.A && (
+          <div className="animate-fade-in">
+            {filteredApiServices.length === 0 ? (
+              <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                No API key routes configured. Click "Connect AI Route" to set up an AI gateway endpoint.
+              </div>
+            ) : (
+              <div className="overflow-x-auto mt-4">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                      <th className="py-3 px-4">Service</th>
+                      <th className="py-3 px-4 text-right">Tokens / Spent</th>
+                      <th className="py-3 px-4 text-right">$/1K Tokens</th>
+                      <th className="py-3 px-4">AI Insights</th>
+                      <th className="py-3 px-4 text-center">Anomalies</th>
+                      <th className="py-3 px-4 text-center">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredApiServices.map((row) => (
+                      <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center font-bold text-emerald-400 uppercase text-[10px]">
+                              {row.provider.slice(0, 2)}
+                            </div>
+                            <div>
+                              <div className="font-bold text-foreground">{row.label}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">{row.compatibility_mode}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono">
+                          <div className="font-bold text-foreground">{formatUsd(row.total_cost)}</div>
+                          <div className="text-[10px] text-muted-foreground">{row.tokens_used.toLocaleString()} tokens</div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono font-semibold text-foreground">
+                          {row.cost_per_1k != null ? `$${row.cost_per_1k}` : '—'}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-primary" />
+                            <span>{row.ai_insights}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          {row.anomalies_count > 0 ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center justify-center gap-1 mx-auto w-fit">
+                              <AlertTriangle className="w-3 h-3" />
+                              <span>{row.anomalies_count} Flagged</span>
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mx-auto w-fit block">
+                              Clean
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            {row.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <span className="text-[11px] font-mono text-muted-foreground">Proxy Active</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* SECTION B — SaaS Subscriptions */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-4">
-          <div>
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-primary" />
-              <span>Section B — SaaS Subscriptions</span>
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Manually logged recurring SaaS software & cloud infrastructure subscriptions</p>
+        <div 
+          className={`flex items-center justify-between cursor-pointer group select-none ${expandedSections.B ? 'border-b border-border/60 pb-4' : ''}`}
+          onClick={() => toggleSection('B')}
+        >
+          <div className="flex items-center gap-4">
+            <ChevronDown className={`w-5 h-5 text-muted-foreground transition-transform duration-300 ${expandedSections.B ? 'rotate-180' : ''}`} />
+            <div>
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-primary" />
+                <span>Section B — SaaS Subscriptions</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Manually logged recurring SaaS software & cloud infrastructure subscriptions</p>
+            </div>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold">
+          <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold group-hover:bg-primary/20 transition-colors">
             {filteredSaasSubs.length} Subscriptions Logged
           </span>
         </div>
 
-        {filteredSaasSubs.length === 0 ? (
-          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
-            No SaaS subscriptions logged yet. Click "Log SaaS Subscription" to record recurring tool costs.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                  <th className="py-3 px-4">Service</th>
-                  <th className="py-3 px-4 text-right">Tokens / Spent</th>
-                  <th className="py-3 px-4 text-right">$/1K Tokens</th>
-                  <th className="py-3 px-4">AI Insights</th>
-                  <th className="py-3 px-4 text-center">Anomalies</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredSaasSubs.map((row) => (
-                  <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-primary uppercase text-[10px]">
-                          {row.provider.slice(0, 2)}
-                        </div>
-                        <div>
-                          <div className="font-bold text-foreground uppercase">{row.provider}</div>
-                          <div className="text-[10px] text-muted-foreground">{row.description || 'Subscription log'}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono">
-                      <div className="font-bold text-foreground">{formatUsd(row.cost_usd)}</div>
-                      <div className="text-[10px] text-muted-foreground">{row.tokens_spent}</div>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono text-muted-foreground">
-                      {row.cost_per_1k != null ? `$${row.cost_per_1k}` : '—'}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-primary" />
-                        <span>{row.ai_insights}</span>
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        None
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        ACTIVE
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => handleDeleteSubscription(row.id)}
-                        className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
-                        title="Delete Subscription Log"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {expandedSections.B && (
+          <div className="animate-fade-in">
+            {filteredSaasSubs.length === 0 ? (
+              <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                No SaaS subscriptions logged yet. Click "Log SaaS Subscription" to record recurring tool costs.
+              </div>
+            ) : (
+              <div className="overflow-x-auto mt-4">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                      <th className="py-3 px-4">Service</th>
+                      <th className="py-3 px-4 text-right">Tokens / Spent</th>
+                      <th className="py-3 px-4 text-right">$/1K Tokens</th>
+                      <th className="py-3 px-4">AI Insights</th>
+                      <th className="py-3 px-4 text-center">Anomalies</th>
+                      <th className="py-3 px-4 text-center">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSaasSubs.map((row) => (
+                      <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-primary uppercase text-[10px]">
+                              {row.provider.slice(0, 2)}
+                            </div>
+                            <div>
+                              <div className="font-bold text-foreground uppercase">{row.provider}</div>
+                              <div className="text-[10px] text-muted-foreground">{row.description || 'Subscription log'}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono">
+                          <div className="font-bold text-foreground">{formatUsd(row.cost_usd)}</div>
+                          <div className="text-[10px] text-muted-foreground">{row.tokens_spent}</div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono text-muted-foreground">
+                          {row.cost_per_1k != null ? `$${row.cost_per_1k}` : '—'}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-primary" />
+                            <span>{row.ai_insights}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            None
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            ACTIVE
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            onClick={() => handleDeleteSubscription(row.id)}
+                            className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
+                            title="Delete Subscription Log"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* SECTION C — Connected Integrations (Tier 1 Spend Visibility Connectors) */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-4">
-          <div>
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-sky-400" />
-              <span>Section C — Connected Integrations</span>
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">Tier 1 billing connectors (GitHub, OpenAI Billing, Vercel, Datadog) for automated spend ingestion</p>
+        <div 
+          className={`flex items-center justify-between cursor-pointer group select-none ${expandedSections.C ? 'border-b border-border/60 pb-4' : ''}`}
+          onClick={() => toggleSection('C')}
+        >
+          <div className="flex items-center gap-4">
+            <ChevronDown className={`w-5 h-5 text-muted-foreground transition-transform duration-300 ${expandedSections.C ? 'rotate-180' : ''}`} />
+            <div>
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-sky-400" />
+                <span>Section C — Connected Integrations</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Tier 1 billing connectors (GitHub, OpenAI Billing, Vercel, Datadog) for automated spend ingestion</p>
+            </div>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-extrabold">
+          <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-extrabold group-hover:bg-sky-500/20 transition-colors">
             {(servicesData.connected_integrations || []).length} Connectors Active
           </span>
         </div>
 
-        {(servicesData.connected_integrations || []).length === 0 ? (
-          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
-            No Tier 1 billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                  <th className="py-3 px-4">Provider</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4">Connected Date</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(servicesData.connected_integrations || []).map((row) => (
-                  <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
-                    <td className="py-3.5 px-4 font-bold text-foreground uppercase flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center font-bold text-sky-400 text-[10px]">
-                        {row.provider.slice(0, 2)}
-                      </div>
-                      <span>{row.provider}</span>
-                    </td>
-                    <td className="py-3.5 px-4 text-muted-foreground font-medium">
-                      {row.type}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-muted-foreground">
-                      {row.created_at ? new Date(row.created_at).toLocaleDateString() : 'N/A'}
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        CONNECTED
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => handleDeleteIntegration(row.id, row.provider)}
-                        className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
-                        title="Disconnect Integration"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {expandedSections.C && (
+          <div className="animate-fade-in">
+            {(servicesData.connected_integrations || []).length === 0 ? (
+              <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                No Tier 1 billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
+              </div>
+            ) : (
+              <div className="overflow-x-auto mt-4">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                      <th className="py-3 px-4">Provider</th>
+                      <th className="py-3 px-4">Type</th>
+                      <th className="py-3 px-4">Connected Date</th>
+                      <th className="py-3 px-4 text-center">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(servicesData.connected_integrations || []).map((row) => (
+                      <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
+                        <td className="py-3.5 px-4 font-bold text-foreground uppercase flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center font-bold text-sky-400 text-[10px]">
+                            {row.provider.slice(0, 2)}
+                          </div>
+                          <span>{row.provider}</span>
+                        </td>
+                        <td className="py-3.5 px-4 text-muted-foreground font-medium">
+                          {row.type}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-muted-foreground">
+                          {row.created_at ? new Date(row.created_at).toLocaleDateString() : 'N/A'}
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                            CONNECTED
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            onClick={() => handleDeleteIntegration(row.id, row.provider)}
+                            className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
+                            title="Disconnect Integration"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>

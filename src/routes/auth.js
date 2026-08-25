@@ -135,8 +135,8 @@ router.post('/auth/signup', async (req, res) => {
 
       const orgAccountType = account_type === 'single_person' ? 'single_person' : 'organisation';
       const orgInsert = await query(
-        `INSERT INTO organizations (id, name, owner_id, account_type)
-         VALUES (gen_random_uuid(), $1, $2, $3)
+        `INSERT INTO organizations (id, name, owner_id, account_type, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction)
+         VALUES (gen_random_uuid(), $1, $2, $3, true, true, true)
          RETURNING id`,
         [defaultOrgName, userId, orgAccountType]
       );
@@ -445,8 +445,8 @@ router.post('/auth/oauth/callback', async (req, res) => {
             : 'Personal Workspace';
 
           const orgInsert = await query(
-            `INSERT INTO organizations (id, name, owner_id, account_type)
-             VALUES (gen_random_uuid(), $1, $2, $3)
+            `INSERT INTO organizations (id, name, owner_id, account_type, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction)
+             VALUES (gen_random_uuid(), $1, $2, $3, true, true, true)
              RETURNING id`,
             [defaultOrgName, userId, orgAccountType]
           );
@@ -601,10 +601,17 @@ router.post('/auth/accept-invite', async (req, res) => {
       const routeId = routeRes.rows.length > 0 ? routeRes.rows[0].id : null;
       const virtualKey = 'sk-sc-dev-' + crypto.randomBytes(16).toString('hex');
 
-      await query(
+      const devKeyResult = await query(
         `INSERT INTO developer_keys (org_id, user_id, api_key, proxy_route_id)
-         VALUES ($1, $2, $3, $4)`,
+         VALUES ($1, $2, $3, $4) RETURNING id`,
         [invite.workspace_id, userId, virtualKey, routeId]
+      );
+      const newDevKeyId = devKeyResult.rows[0].id;
+
+      await query(
+        `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled)
+         VALUES ($1, $2, true)`,
+        [invite.workspace_id, newDevKeyId]
       );
     }
 

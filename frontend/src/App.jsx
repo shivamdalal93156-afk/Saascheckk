@@ -814,10 +814,10 @@ export default function App() {
         {/* SaaSCheck Logo */}
         <div className="flex items-center gap-2.5 px-2 py-1 select-none">
           <div className="w-8 h-8 overflow-hidden rounded-lg flex items-center justify-center bg-transparent border border-border/20 shadow-sm shrink-0">
-            <img 
-              src="/logo.png?v=2" 
-              alt="SaaSCheck Logo" 
-              className="w-full h-full object-contain" 
+            <img
+              src="/logo.png?v=2"
+              alt="SaaSCheck Logo"
+              className="w-full h-full object-contain"
             />
           </div>
           <span className="text-lg font-bold text-foreground">SaaSCheck</span>
@@ -839,8 +839,8 @@ export default function App() {
                   setMobileSidebarOpen(false);
                 }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 cursor-pointer group ${isActive
-                    ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
-                    : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'
+                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
+                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'
                   }`}
               >
                 <IconComponent className={`w-4 h-4 transition-transform duration-300 ${isActive ? '' : 'group-hover:scale-110'}`} />
@@ -871,8 +871,8 @@ export default function App() {
                   setMobileSidebarOpen(false);
                 }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-300 cursor-pointer group ${isActive
-                    ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
-                    : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'
+                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
+                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground hover:translate-x-1'
                   }`}
               >
                 <IconComponent className={`w-4 h-4 transition-transform duration-300 ${isActive ? '' : 'group-hover:scale-110'}`} />
@@ -972,14 +972,14 @@ export default function App() {
                 {/* Command Palette Dropdown Menu */}
                 {isSearchOpen && (
                   <>
-                    <div 
-                      className="fixed inset-0 z-40" 
-                      onClick={() => setIsSearchOpen(false)} 
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setIsSearchOpen(false)}
                     />
                     <div className="absolute left-0 right-0 mt-2 bg-card/95 backdrop-blur-md border border-border rounded-xl shadow-2xl z-50 p-2 space-y-2 animate-fade-in max-h-96 overflow-y-auto text-left">
                       {(() => {
                         const q = searchQuery.trim().toLowerCase();
-                        
+
                         const navItems = [
                           { id: 'overview', title: 'Dashboard Cost Overview', subtitle: 'Main analytics, totals, & team spend', icon: Activity },
                           { id: 'analytics', title: 'Services & Cost Breakdown', subtitle: 'View all connected cloud & SaaS tools', icon: Layers },
@@ -995,11 +995,11 @@ export default function App() {
                           { id: 'act-connect', title: 'Connect API Service', subtitle: 'Link OpenAI, Anthropic, Twilio key', icon: Database, action: () => setShowConnectModal(true) }
                         ].filter(item => !q || item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q));
 
-                        const matchingSubs = manualRows.filter(m => 
+                        const matchingSubs = manualRows.filter(m =>
                           q && (m.provider?.toLowerCase().includes(q) || m.description?.toLowerCase().includes(q))
                         );
 
-                        const matchingIntegrations = integrations.filter(i => 
+                        const matchingIntegrations = integrations.filter(i =>
                           q && i.provider?.toLowerCase().includes(q)
                         );
 

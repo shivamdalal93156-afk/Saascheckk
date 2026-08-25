@@ -87,7 +87,7 @@ router.post('/organizations', requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const dbRes = await query(
-      'INSERT INTO organizations (name, owner_id, account_type) VALUES ($1, $2, $3) RETURNING id, account_type',
+      'INSERT INTO organizations (name, owner_id, account_type, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction) VALUES ($1, $2, $3, true, true, true) RETURNING id, account_type',
       [name.trim(), req.user.userId, account_type === 'single_person' ? 'single_person' : 'organisation']
     );
     return res.status(201).json(dbRes.rows[0]);

@@ -486,6 +486,12 @@ router.post('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
       [org_id, user_id, virtualKey, proxy_route_id]
     );
 
+    await query(
+      `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled)
+       VALUES ($1, $2, true)`,
+      [org_id, devKeyRes.rows[0].id]
+    );
+
     invalidateOrgCache(org_id);
     return res.status(201).json(devKeyRes.rows[0]);
   } catch (err) {

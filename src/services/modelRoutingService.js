@@ -297,7 +297,7 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
   }
 
   const modelLower = actualModel.toLowerCase();
-  
+
   // Exact match key lookup first
   let key = Object.keys(CHEAPER_MODEL_CANDIDATES).find(k => k === modelLower);
 
@@ -318,8 +318,8 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
   const candidates = CHEAPER_MODEL_CANDIDATES[key];
 
   // Filter candidates to ONLY providers configured for this org, excluding identical model, non-matching schema shape, and non-reasoning models when intent is requested
-  const validCandidates = candidates.filter(c => 
-    configuredProviders.has(c.provider) && 
+  const validCandidates = candidates.filter(c =>
+    configuredProviders.has(c.provider) &&
     c.model !== actualModel &&
     isModelShapeCompatible(c.model, compatibilityMode) &&
     (!hasReasoningIntent || modelSupportsReasoning(c.model))
@@ -346,10 +346,10 @@ export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000
   const uncachedInput = Math.max(0, inputTokens - readTokens);
 
   // Actual cost accounts for existing warm prompt cache discount on actualModel
-  const actualCost = (uncachedInput * actualRates.inputRate) + 
-                     (readTokens * actualRates.cacheReadRate) + 
-                     (createTokens * actualRates.cacheCreateRate) + 
-                     (outputTokens * actualRates.outputRate);
+  const actualCost = (uncachedInput * actualRates.inputRate) +
+    (readTokens * actualRates.cacheReadRate) +
+    (createTokens * actualRates.cacheCreateRate) +
+    (outputTokens * actualRates.outputRate);
 
   // Prompt cache is isolated per exact model (not just provider).
   // Any model switch produces a cold cache state on the candidate model.
@@ -357,9 +357,9 @@ export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000
   const suggestedReadTokens = isModelSwitch ? 0 : readTokens;
   const suggestedUncachedInput = Math.max(0, inputTokens - suggestedReadTokens);
 
-  const suggestedCost = (suggestedUncachedInput * suggestedRates.inputRate) + 
-                        (suggestedReadTokens * suggestedRates.cacheReadRate) + 
-                        (outputTokens * suggestedRates.outputRate);
+  const suggestedCost = (suggestedUncachedInput * suggestedRates.inputRate) +
+    (suggestedReadTokens * suggestedRates.cacheReadRate) +
+    (outputTokens * suggestedRates.outputRate);
 
   if (actualCost <= 0 || suggestedCost >= actualCost) {
     return { savingsPct: 0, savingsUsd: 0, actualCost, suggestedCost };
@@ -560,9 +560,9 @@ export async function getBenchmarkAwareSuggestedModel({
 
   const actualRates = getModelRates(actualModel, undefined, timestamp);
   const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
-  const actualCost = (uncachedInput * actualRates.inputRate) + 
-                     (cacheReadTokens * actualRates.cacheReadRate) + 
-                     (outputTokens * actualRates.outputRate);
+  const actualCost = (uncachedInput * actualRates.inputRate) +
+    (cacheReadTokens * actualRates.cacheReadRate) +
+    (outputTokens * actualRates.outputRate);
 
   // Group category scores by distinct model
   const scoresByModel = new Map();
@@ -585,8 +585,8 @@ export async function getBenchmarkAwareSuggestedModel({
   // without specifying an explicit effort tier, default to 'medium'. Different providers
   // default differently in production (e.g. Anthropic Opus 5 defaults to high, Gemini 3.x
   // defaults to high, OpenAI GPT-5.6 defaults to medium).
-  const targetEffortTier = (reasoningEffort && typeof reasoningEffort === 'string') 
-    ? reasoningEffort.toLowerCase() 
+  const targetEffortTier = (reasoningEffort && typeof reasoningEffort === 'string')
+    ? reasoningEffort.toLowerCase()
     : (hasReasoningIntent ? 'medium' : 'none');
 
   for (const [modelName, modelScores] of scoresByModel.entries()) {

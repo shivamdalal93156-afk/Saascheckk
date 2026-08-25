@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShieldAlert, Loader2, ArrowRight, ArrowLeft, Building2, User, Code2 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import './auth.css';
@@ -6,13 +6,37 @@ import './auth.css';
 export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
   // Step state: 1 (Account Type Selection) | 2 (Auth Action Form / Developer OAuth Only)
   const [step, setStep] = useState(() => {
+    if (window.history.state?.step) return window.history.state.step;
     return sessionStorage.getItem('saascheck_invite_token') ? 2 : 1;
   });
 
   // 'organisation' | 'single_person' | 'developer'
   const [accountType, setAccountType] = useState(() => {
+    if (window.history.state?.accountType) return window.history.state.accountType;
     return sessionStorage.getItem('saascheck_oauth_intent') || 'organisation';
   });
+
+  // Synchronize browser history for Step 1 <-> Step 2 navigation
+  useEffect(() => {
+    const handleAuthPopState = (e) => {
+      if (e.state?.view === 'auth') {
+        if (e.state.step === 1) {
+          setStep(1);
+          setError('');
+        } else if (e.state.step === 2) {
+          setStep(2);
+          if (e.state.accountType) setAccountType(e.state.accountType);
+        }
+      } else if (!e.state || e.state.view === 'landing') {
+        if (onBackToLanding) {
+          onBackToLanding();
+        }
+      }
+    };
+
+    window.addEventListener('popstate', handleAuthPopState);
+    return () => window.removeEventListener('popstate', handleAuthPopState);
+  }, [onBackToLanding]);
   
   // 'login' | 'signup'
   const [mode, setMode] = useState('signup');
@@ -35,6 +59,23 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
     setAccountType(type);
     setError('');
     setStep(2);
+    window.history.pushState({ view: 'auth', step: 2, accountType: type }, '', `#/auth/${type}`);
+  };
+
+  const handleBack = () => {
+    if (step === 2) {
+      if (window.history.state?.step === 2) {
+        window.history.back();
+      } else {
+        setStep(1);
+        setError('');
+        window.history.pushState({ view: 'auth', step: 1 }, '', '#/auth');
+      }
+    } else {
+      if (onBackToLanding) {
+        onBackToLanding();
+      }
+    }
   };
 
   const handleGoogleOAuth = async () => {
@@ -201,14 +242,7 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
         <div className="relative z-10 flex flex-col p-8 md:p-12">
           
           <button
-            onClick={() => {
-              if (step === 2) {
-                setStep(1);
-                setError('');
-              } else {
-                onBackToLanding();
-              }
-            }}
+            onClick={handleBack}
             className="self-start text-on-surface-variant hover:text-white transition-colors flex items-center gap-2 mb-8 text-sm cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Account Types

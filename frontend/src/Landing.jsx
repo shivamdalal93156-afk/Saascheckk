@@ -17,9 +17,23 @@ export default function Landing({ onEnterDashboard }) {
   };
 
   useEffect(() => {
-    // Ensure all sections are revealed immediately without hiding content
-    const elements = document.querySelectorAll('.reveal-on-scroll');
-    elements.forEach(el => el.classList.add('is-revealed'));
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in-view');
+        } else {
+          entry.target.classList.remove('in-view');
+        }
+      });
+    }, {
+      threshold: 0.1,
+      rootMargin: '0px 0px -40px 0px'
+    });
+
+    const elements = document.querySelectorAll('.scroll-blur-reveal');
+    elements.forEach(el => observer.observe(el));
+
+    return () => observer.disconnect();
   }, []);
 
   return (
@@ -72,7 +86,7 @@ export default function Landing({ onEnterDashboard }) {
         </nav>
 
         {/* Hero Section */}
-        <section className="relative z-10 w-full max-w-container-max mx-auto px-gutter pt-28 pb-36 text-center flex flex-col items-center">
+        <section className="relative z-10 w-full max-w-container-max mx-auto px-gutter pt-28 pb-36 text-center flex flex-col items-center scroll-blur-reveal in-view">
           <h1 className="font-display-xl text-4xl sm:text-5xl md:text-6xl lg:text-7xl text-white mb-6 max-w-4xl tracking-tight leading-[1.15] font-normal drop-shadow-md">
             The Intelligent AI Proxy<br className="hidden sm:inline" /> for Developers.
           </h1>
@@ -103,7 +117,7 @@ export default function Landing({ onEnterDashboard }) {
           <div className="glow-accent bottom-20 right-20" style={{background: 'radial-gradient(circle, rgba(168,85,247,0.1) 0%, rgba(0,0,0,0) 70%)'}}></div>
           
           {/* Quick Integration Code Snippet */}
-          <section className="mb-section-gap max-w-4xl mx-auto">
+          <section className="mb-section-gap max-w-4xl mx-auto scroll-blur-reveal">
             <div className="rounded-xl p-8 relative overflow-hidden bg-[#121212] border border-[#262626] shadow-2xl">
               <div className="flex items-center justify-between mb-5">
                 <span className="font-mono text-xs font-semibold text-gray-300 uppercase tracking-widest">QUICK INTEGRATION</span>
@@ -127,7 +141,7 @@ export default function Landing({ onEnterDashboard }) {
           </section>
 
           {/* Value Prop Grid */}
-          <section className="mb-section-gap grid grid-cols-1 md:grid-cols-2 gap-8">
+          <section className="mb-section-gap grid grid-cols-1 md:grid-cols-2 gap-8 scroll-blur-reveal">
             <div className="bg-[#121212] border border-[#262626] p-8 rounded-xl hover:border-[#404040] transition-all duration-300 hover:shadow-xl hover:shadow-black/40">
               <Key className="text-white mb-4" size={32} />
               <h3 className="font-headline-md text-headline-md text-white mb-2 text-2xl">BYOK Model</h3>
@@ -159,7 +173,7 @@ export default function Landing({ onEnterDashboard }) {
           </section>
 
           {/* Shadow Routing Section */}
-          <section className="mb-section-gap">
+          <section className="mb-section-gap scroll-blur-reveal">
             <div className="glass-panel rounded-xl p-8 md:p-12 text-center md:text-left flex flex-col md:flex-row items-center gap-8 md:gap-12 shadow-2xl bg-[#121212]/90 border border-[#262626]">
               <div className="flex-1">
                 <h2 className="font-headline-lg text-headline-lg text-white mb-4">Shadow Routing</h2>
@@ -200,7 +214,7 @@ export default function Landing({ onEnterDashboard }) {
       </main>
 
       {/* Frequently Asked Questions */}
-      <section className="mb-section-gap max-w-4xl mx-auto px-gutter">
+      <section className="mb-section-gap max-w-4xl mx-auto px-gutter scroll-blur-reveal">
         <h2 className="font-headline-lg text-headline-lg text-white mb-8 text-center">Frequently Asked Questions</h2>
         <div className="grid gap-6">
           <div className="bg-[#121212] border border-[#262626] p-6 rounded-xl hover:border-[#404040] transition-colors">

@@ -97,8 +97,52 @@ export default function App() {
   const [userRole, setUserRole] = useState(() => localStorage.getItem('saascheck_user_role') || 'admin');
   const [orgName, setOrgName] = useState(() => localStorage.getItem('saascheck_org_name') || '');
   const [newOrgName, setNewOrgName] = useState('');
-  const [authView, setAuthView] = useState('landing'); // 'landing' | 'auth'
+  const [authView, setAuthView] = useState(() => {
+    if (window.location.hash.startsWith('#/auth') || window.location.pathname.startsWith('/auth')) {
+      return 'auth';
+    }
+    return 'landing';
+  });
   const [authExchangeLoading, setAuthExchangeLoading] = useState(() => window.location.pathname === '/auth/callback' || window.location.hash.includes('access_token'));
+
+  // Synchronize browser history for Landing <-> Auth navigation
+  useEffect(() => {
+    const isAuthPath = window.location.hash.startsWith('#/auth') || window.location.pathname.startsWith('/auth');
+    if (!window.history.state) {
+      if (isAuthPath) {
+        window.history.replaceState({ view: 'auth', step: 1 }, '', '#/auth');
+      } else {
+        window.history.replaceState({ view: 'landing' }, '', '/');
+      }
+    }
+
+    const handlePopState = (e) => {
+      if (e.state?.view) {
+        setAuthView(e.state.view);
+      } else if (window.location.hash.startsWith('#/auth')) {
+        setAuthView('auth');
+      } else {
+        setAuthView('landing');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateToAuth = () => {
+    window.history.pushState({ view: 'auth', step: 1 }, '', '#/auth');
+    setAuthView('auth');
+  };
+
+  const navigateToLanding = () => {
+    if (window.history.state?.view === 'auth') {
+      window.history.back();
+    } else {
+      window.history.pushState({ view: 'landing' }, '', '/');
+      setAuthView('landing');
+    }
+  };
 
   // Navigation / Tabs State
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'pipelines' | 'calendar' | 'analytics' | 'loops' | 'settings' | 'help'
@@ -773,14 +817,15 @@ export default function App() {
             localStorage.setItem('saascheck_token', newToken);
             localStorage.setItem('saascheck_org_id', newOrgId);
             localStorage.setItem('saascheck_user_role', newRole);
+            window.history.replaceState({ view: 'dashboard' }, '', '/');
           }}
-          onBackToLanding={() => setAuthView('landing')}
+          onBackToLanding={navigateToLanding}
         />
       );
     }
     return (
       <Landing
-        onEnterDashboard={() => setAuthView('auth')}
+        onEnterDashboard={navigateToAuth}
       />
     );
   }

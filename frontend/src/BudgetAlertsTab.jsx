@@ -13,7 +13,9 @@ import {
   Loader2,
   RefreshCw,
   Sliders,
-  AlertTriangle
+  AlertTriangle,
+  Users,
+  User
 } from 'lucide-react';
 
 function formatUsd(n) {
@@ -38,26 +40,32 @@ export default function BudgetAlertsTab({ token }) {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
+  const [members, setMembers] = useState([]);
+  const [savingMemberId, setSavingMemberId] = useState(null);
+
   const fetchData = async () => {
     try {
       setError('');
       const headers = { Authorization: `Bearer ${token}` };
 
-      const [loopsRes, budgetRes, rollupRes] = await Promise.all([
+      const [loopsRes, budgetRes, rollupRes, membersRes] = await Promise.all([
         fetch('/api/loop-resolutions', { headers }),
         fetch('/api/org-settings/budget-threshold', { headers }),
-        fetch('/api/dashboard/rollup', { headers })
+        fetch('/api/dashboard/rollup', { headers }),
+        fetch('/api/members/budgets', { headers })
       ]);
 
-      if (!loopsRes.ok || !budgetRes.ok || !rollupRes.ok) {
+      if (!loopsRes.ok || !budgetRes.ok || !rollupRes.ok || !membersRes.ok) {
         throw new Error('Failed to load budget & alerts data.');
       }
 
       const loopsData = await loopsRes.json();
       const budgetData = await budgetRes.json();
       const rollupData = await rollupRes.json();
+      const membersData = await membersRes.json();
 
       setLoops(loopsData);
+      setMembers(membersData);
 
       const threshold = budgetData.budget_threshold_usd || '0.00';
       const mode = budgetData.enforcement_mode || 'alert_only';
@@ -143,6 +151,42 @@ export default function BudgetAlertsTab({ token }) {
       if (expandedLoopId === id) setExpandedLoopId(null);
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const handleUpdateMemberLocal = (userId, field, value) => {
+    setMembers(prev => prev.map(m => m.user_id === userId ? { ...m, [field]: value } : m));
+  };
+
+  const handleSaveMemberBudget = async (e, member) => {
+    e.preventDefault();
+    try {
+      setSavingMemberId(member.user_id);
+      setError('');
+      setSuccessMsg('');
+      const res = await fetch(`/api/members/${member.user_id}/budget`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ 
+          budget_limit: member.budget_limit !== '' && member.budget_limit !== null ? parseFloat(member.budget_limit) : null,
+          enforcement_mode: member.enforcement_mode || 'block'
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.error || 'Failed to update employee budget.');
+      }
+
+      setSuccessMsg(`Budget settings saved for ${member.name}.`);
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingMemberId(null);
     }
   };
 
@@ -281,6 +325,109 @@ export default function BudgetAlertsTab({ token }) {
             </form>
           </div>
 
+        </div>
+      </div>
+
+      {/* SECTION 2: Employee Budgets */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-6">
+        <div className="flex items-center justify-between border-b border-border/60 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+              <Users className="w-5 h-5 text-sky-400" />
+              <span>Employee Budget Limits</span>
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Set individual limits and enforcement modes for users in your workspace.</p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                <th className="py-3 px-4">Employee</th>
+                <th className="py-3 px-4 w-1/4">Spend / Limit Progress</th>
+                <th className="py-3 px-4">Budget Limit ($)</th>
+                <th className="py-3 px-4">Enforcement</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((member) => {
+                const limitVal = parseFloat(member.budget_limit) || 0;
+                const spendVal = parseFloat(member.total_spend) || 0;
+                const pct = limitVal > 0 ? Math.min(100, Math.round((spendVal / limitVal) * 100)) : 0;
+                const isExceeded = limitVal > 0 && spendVal > limitVal;
+
+                return (
+                  <tr key={member.user_id} className="border-b border-border/50 hover:bg-secondary/20 transition-all">
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+                          <User className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-foreground">{member.name}</div>
+                          <div className="text-[10px] text-muted-foreground">{member.email}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="space-y-1.5 w-full">
+                        <div className="flex items-center justify-between text-[10px] font-mono">
+                          <span className="text-foreground">{formatUsd(spendVal)}</span>
+                          <span className="text-muted-foreground">{limitVal > 0 ? formatUsd(limitVal) : 'No limit'}</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden border border-border">
+                          <div
+                            className={`h-full transition-all duration-500 ${isExceeded ? 'bg-rose-500 shadow-sm shadow-rose-500/50' : 'bg-sky-500'}`}
+                            style={{ width: `${limitVal > 0 ? pct : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="Unlimited"
+                        value={member.budget_limit === null ? '' : member.budget_limit}
+                        onChange={(e) => handleUpdateMemberLocal(member.user_id, 'budget_limit', e.target.value)}
+                        className="w-24 h-8 px-2 rounded-lg bg-background border border-border text-xs font-mono focus:outline-none focus:border-primary"
+                      />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <select
+                        value={member.enforcement_mode || 'block'}
+                        onChange={(e) => handleUpdateMemberLocal(member.user_id, 'enforcement_mode', e.target.value)}
+                        className="h-8 px-2 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
+                      >
+                        <option value="alert_only">Alert Only</option>
+                        <option value="block">Block Traffic</option>
+                      </select>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        onClick={(e) => handleSaveMemberBudget(e, member)}
+                        disabled={savingMemberId === member.user_id}
+                        className="h-8 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-bold transition-all disabled:opacity-50 inline-flex items-center gap-1.5"
+                      >
+                        {savingMemberId === member.user_id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-muted-foreground" />}
+                        <span>Save</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {members.length === 0 && (
+                <tr>
+                  <td colSpan="5" className="py-8 text-center text-xs text-muted-foreground">
+                    No employees found in this organization.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

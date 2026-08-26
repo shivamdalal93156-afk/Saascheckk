@@ -2,17 +2,19 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load .env.test when in test mode unless explicitly opting into production DB
-if (process.env.NODE_ENV === 'test' && process.env.USE_PROD_DB !== 'true') {
+// Load default configuration (.env)
+dotenv.config();
+
+// In test mode, only override if .env.test and DATABASE_URL_TEST are explicitly configured
+if (process.env.NODE_ENV === 'test' && process.env.DATABASE_URL_TEST && process.env.USE_PROD_DB !== 'true') {
   dotenv.config({ path: path.resolve(process.cwd(), '.env.test'), override: true });
-} else {
-  dotenv.config();
 }
 
 const { Pool } = pg;
 
-const connectionString = (process.env.NODE_ENV === 'test' && process.env.USE_PROD_DB !== 'true')
-  ? (process.env.DATABASE_URL_TEST || 'REDACTED')
+// Cleanly default to production Supabase DATABASE_URL
+const connectionString = (process.env.NODE_ENV === 'test' && process.env.DATABASE_URL_TEST && process.env.USE_PROD_DB !== 'true')
+  ? process.env.DATABASE_URL_TEST
   : process.env.DATABASE_URL;
 
 if (!connectionString) {

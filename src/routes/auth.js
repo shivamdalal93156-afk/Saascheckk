@@ -135,12 +135,20 @@ router.post('/auth/signup', async (req, res) => {
 
       const orgAccountType = account_type === 'single_person' ? 'single_person' : 'organisation';
       const orgInsert = await query(
-        `INSERT INTO organizations (id, name, owner_id, account_type, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction)
-         VALUES (gen_random_uuid(), $1, $2, $3, true, true, true)
+        `INSERT INTO organizations (id, name, owner_id, account_type, cache_eligible, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction)
+         VALUES (gen_random_uuid(), $1, $2, $3, true, true, true, true)
          RETURNING id`,
         [defaultOrgName, userId, orgAccountType]
       );
       orgId = orgInsert.rows[0].id;
+
+      // Auto-provision org-level fallback model routing preference (enabled = true)
+      await query(
+        `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled, shadow_enabled)
+         VALUES ($1, NULL, true, false)
+         ON CONFLICT (org_id) WHERE developer_key_id IS NULL DO NOTHING`,
+        [orgId]
+      );
 
       // Auto-provision default team row for both Organisation and Single Person accounts
       const defaultTeamName = account_type === 'single_person' ? 'Personal Workspace' : 'Engineering';
@@ -445,12 +453,20 @@ router.post('/auth/oauth/callback', async (req, res) => {
             : 'Personal Workspace';
 
           const orgInsert = await query(
-            `INSERT INTO organizations (id, name, owner_id, account_type, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction)
-             VALUES (gen_random_uuid(), $1, $2, $3, true, true, true)
+            `INSERT INTO organizations (id, name, owner_id, account_type, cache_eligible, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction)
+             VALUES (gen_random_uuid(), $1, $2, $3, true, true, true, true)
              RETURNING id`,
             [defaultOrgName, userId, orgAccountType]
           );
           orgId = orgInsert.rows[0].id;
+
+          // Auto-provision org-level fallback model routing preference (enabled = true)
+          await query(
+            `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled, shadow_enabled)
+             VALUES ($1, NULL, true, false)
+             ON CONFLICT (org_id) WHERE developer_key_id IS NULL DO NOTHING`,
+            [orgId]
+          );
 
           await query(
             `INSERT INTO teams (org_id, name) VALUES ($1, 'Personal Workspace') ON CONFLICT (org_id, name) DO UPDATE SET name = EXCLUDED.name`,

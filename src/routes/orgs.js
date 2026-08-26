@@ -87,9 +87,19 @@ router.post('/organizations', requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const dbRes = await query(
-      'INSERT INTO organizations (name, owner_id, account_type, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction) VALUES ($1, $2, $3, true, true, true) RETURNING id, account_type',
+      'INSERT INTO organizations (name, owner_id, account_type, cache_eligible, cache_breakpoint_optimizer, diff_context_reconstruction, context_compaction) VALUES ($1, $2, $3, true, true, true, true) RETURNING id, account_type',
       [name.trim(), req.user.userId, account_type === 'single_person' ? 'single_person' : 'organisation']
     );
+    const newOrgId = dbRes.rows[0].id;
+
+    // Auto-provision org-level fallback model routing preference (enabled = true)
+    await query(
+      `INSERT INTO public.model_routing_preferences (org_id, developer_key_id, enabled, shadow_enabled)
+       VALUES ($1, NULL, true, false)
+       ON CONFLICT (org_id) WHERE developer_key_id IS NULL DO NOTHING`,
+      [newOrgId]
+    );
+
     return res.status(201).json(dbRes.rows[0]);
   } catch (err) {
     console.error('Error creating organization:', err.message);

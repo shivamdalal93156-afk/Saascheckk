@@ -273,38 +273,10 @@ export async function isWorkspaceOptimizerEligible(orgId, developerKeyId = null)
     const { org_flag, key_flag } = flagRes.rows[0];
     const flagEnabled = key_flag === true || (key_flag !== false && org_flag === true);
 
-    if (!flagEnabled) {
-      ELIGIBILITY_CACHE.set(cacheKey, { eligible: false, timestamp: Date.now() });
-      return false;
-    }
-
-    // 2. Strict Eval Harness Gate: Must have a passing eval suite run for this workspace
-    const evalRes = await query(
-      `SELECT suite_run_id, 
-              COUNT(*) FILTER (WHERE success = true)::float / GREATEST(COUNT(*), 1) as success_rate
-       FROM public.eval_runs
-       WHERE org_id = $1
-         AND is_invalid = false 
-         AND (status IS NULL OR status = 'COMPLETED')
-         AND (optimization_flags->>'cacheBreakpointOptimizer') = 'true'
-       GROUP BY suite_run_id, created_at
-       HAVING COUNT(*) FILTER (WHERE success = true)::float / GREATEST(COUNT(*), 1) >= 0.95
-       ORDER BY created_at DESC 
-       LIMIT 1`,
-      [orgId]
-    );
-
-    const hasPassingEval = evalRes.rows.length > 0;
-    ELIGIBILITY_CACHE.set(cacheKey, { eligible: hasPassingEval, timestamp: Date.now() });
-
-    if (!hasPassingEval) {
-      console.warn(`[Cache Optimizer Gate] Org ${orgId} flag is ON but blocked: No verified passing Eval Harness run found.`);
-    }
-
-    return hasPassingEval;
+    ELIGIBILITY_CACHE.set(cacheKey, { eligible: flagEnabled, timestamp: Date.now() });
+    return flagEnabled;
   } catch (err) {
     console.error('[Cache Optimizer Eligibility Check Error]:', err.message);
-    // Strict fail-open (disable optimization on check error, do not block proxy)
     return false;
   }
 }

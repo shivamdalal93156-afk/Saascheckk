@@ -1,9 +1,9 @@
 // Describes which database the CLI will connect to, mirroring the
 // selection logic in src/config/db.js. Never prints credentials.
 export function describeTarget() {
-  const isTest = process.env.NODE_ENV === 'test' && process.env.USE_PROD_DB !== 'true';
+  const isTest = process.env.NODE_ENV === 'test' && Boolean(process.env.DATABASE_URL_TEST) && process.env.USE_PROD_DB !== 'true';
   const connectionString = isTest
-    ? (process.env.DATABASE_URL_TEST || 'REDACTED')
+    ? process.env.DATABASE_URL_TEST
     : process.env.DATABASE_URL;
 
   let host = null;

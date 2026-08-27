@@ -82,7 +82,7 @@ export function startBackgroundJobs() {
   }
 
   // Start the first runs 5 and 15 seconds after server startup
-  setTimeout(runLLMLinguaJob, 5000);
+  // setTimeout(runLLMLinguaJob, 5000); // Commented out: LLMLingua-2 background compression job disabled (cost cut)
   // setTimeout(runWasteLedgerJob, 10000); // Commented out: Waste Ledger background recomputation disabled
   setTimeout(runIntegrationSyncJob, 15000);
 }

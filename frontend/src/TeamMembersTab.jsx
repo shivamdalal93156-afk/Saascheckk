@@ -20,9 +20,11 @@ import {
   CreditCard,
   Building2,
   Search,
-  ExternalLink
+  ExternalLink,
+  Terminal
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
+import SetupInstructionsCard from './SetupInstructionsCard';
 
 export default function TeamMembersTab({ token }) {
   const [members, setMembers] = useState([]);
@@ -35,6 +37,7 @@ export default function TeamMembersTab({ token }) {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
+  const [expandedKeyInstructionsId, setExpandedKeyInstructionsId] = useState(null);
 
   // Invite Member state
   const [inviteEmail, setInviteEmail] = useState('');
@@ -547,24 +550,47 @@ export default function TeamMembersTab({ token }) {
                                           }`}>
                                             {k.virtual_key}
                                           </code>
-                                          <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1">
-                                            <span>{k.request_count} reqs • ${parseFloat(k.total_cost || 0).toFixed(4)}</span>
-                                            {k.status === 'revoked' ? (
-                                              <button
-                                                onClick={() => handleReactivateKey(k.id, k.key_label)}
-                                                className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
-                                              >
-                                                Reactivate
-                                              </button>
-                                            ) : (
-                                              <button
-                                                onClick={() => handleRevokeKey(k.id, k.key_label)}
-                                                className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 text-[10px] font-bold transition-colors cursor-pointer"
-                                              >
-                                                Revoke
-                                              </button>
-                                            )}
-                                          </div>
+                                           <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1">
+                                             <span>{k.request_count} reqs • ${parseFloat(k.total_cost || 0).toFixed(4)}</span>
+                                             <div className="flex items-center gap-2">
+                                               <button
+                                                 type="button"
+                                                 onClick={() => setExpandedKeyInstructionsId(expandedKeyInstructionsId === k.id ? null : k.id)}
+                                                 className="px-2 py-0.5 rounded bg-secondary hover:bg-secondary/80 text-foreground border border-border text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1"
+                                               >
+                                                 <Terminal className="w-3 h-3 text-emerald-400" />
+                                                 <span>{expandedKeyInstructionsId === k.id ? 'Hide Instructions' : 'Setup Instructions'}</span>
+                                               </button>
+                                               {k.status === 'revoked' ? (
+                                                 <button
+                                                   onClick={() => handleReactivateKey(k.id, k.key_label)}
+                                                   className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                                 >
+                                                   Reactivate
+                                                 </button>
+                                               ) : (
+                                                 <button
+                                                   onClick={() => handleRevokeKey(k.id, k.key_label)}
+                                                   className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                                 >
+                                                   Revoke
+                                                 </button>
+                                               )}
+                                             </div>
+                                           </div>
+
+                                           {/* Setup Instructions Dropdown */}
+                                           {expandedKeyInstructionsId === k.id && (
+                                             <div className="pt-2">
+                                               <SetupInstructionsCard
+                                                 virtualKey={k.virtual_key}
+                                                 provider={k.proxy_route_label || 'openai'}
+                                                 proxyBaseUrl={k.proxy_base_url}
+                                                 title={`Setup Instructions (${k.key_label})`}
+                                                 subtitle={`Configure local environment or IDE for ${k.key_label}`}
+                                               />
+                                             </div>
+                                           )}
                                         </div>
                                       ))}
                                     </div>
@@ -794,22 +820,45 @@ export default function TeamMembersTab({ token }) {
                       </code>
                       <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono pt-1">
                         <span>Status: {k.status === 'revoked' ? 'Blocked' : 'Operational'}</span>
-                        {k.status === 'revoked' ? (
+                        <div className="flex items-center gap-2">
                           <button
-                            onClick={() => handleReactivateKey(k.id, k.key_label)}
-                            className="px-2.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                            type="button"
+                            onClick={() => setExpandedKeyInstructionsId(expandedKeyInstructionsId === k.id ? null : k.id)}
+                            className="px-2 py-0.5 rounded bg-secondary hover:bg-secondary/80 text-foreground border border-border text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1"
                           >
-                            Reactivate Key
+                            <Terminal className="w-3 h-3 text-emerald-400" />
+                            <span>{expandedKeyInstructionsId === k.id ? 'Hide Instructions' : 'Setup Instructions'}</span>
                           </button>
-                        ) : (
-                          <button
-                            onClick={() => handleRevokeKey(k.id, k.key_label)}
-                            className="px-2.5 py-0.5 rounded bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 text-[10px] font-bold transition-colors cursor-pointer"
-                          >
-                            Revoke Key
-                          </button>
-                        )}
+                          {k.status === 'revoked' ? (
+                            <button
+                              onClick={() => handleReactivateKey(k.id, k.key_label)}
+                              className="px-2.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                            >
+                              Reactivate Key
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleRevokeKey(k.id, k.key_label)}
+                              className="px-2.5 py-0.5 rounded bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 text-[10px] font-bold transition-colors cursor-pointer"
+                            >
+                              Revoke Key
+                            </button>
+                          )}
+                        </div>
                       </div>
+
+                      {/* Setup Instructions Dropdown */}
+                      {expandedKeyInstructionsId === k.id && (
+                        <div className="pt-2">
+                          <SetupInstructionsCard
+                            virtualKey={k.virtual_key}
+                            provider={k.proxy_route_label || 'openai'}
+                            proxyBaseUrl={k.proxy_base_url}
+                            title={`Setup Instructions (${k.key_label})`}
+                            subtitle={`Configure local environment or IDE for ${k.key_label}`}
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

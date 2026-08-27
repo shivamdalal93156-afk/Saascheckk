@@ -12,6 +12,7 @@ import {
   Globe,
   Lock
 } from 'lucide-react';
+import SetupInstructionsCard from './SetupInstructionsCard';
 
 const PROVIDER_OPTIONS = [
   {
@@ -572,27 +573,13 @@ export default function IntegrationsTab({ token }) {
             ))}
           </div>
 
-          {/* Copy-Paste Setup Instructions */}
-          <div className="p-4 rounded-lg bg-background border border-border space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                <Terminal className="w-4 h-4" />
-                <span>Copy-Paste Setup Instructions</span>
-              </span>
-              <button
-                onClick={() => copyToClipboard(resultData.setup_instructions.env_var, 'env')}
-                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                {copiedEnv ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedEnv ? 'Env Copied' : 'Copy Env Var'}</span>
-              </button>
-            </div>
-            <pre className="p-3 rounded-lg bg-card border border-border font-mono text-xs text-foreground overflow-x-auto whitespace-pre-wrap">
-              {resultData.setup_instructions.env_var}
-              {'\n'}
-              # Header: {resultData.setup_instructions.header}
-            </pre>
-          </div>
+          {/* Interactive Cross-Platform Setup Instructions */}
+          <SetupInstructionsCard
+            virtualKey={resultData.generated_keys[0]?.virtual_key}
+            provider={selectedProvider}
+            proxyBaseUrl={resultData.proxy_base_url}
+            allKeys={resultData.generated_keys}
+          />
 
         </div>
       )}

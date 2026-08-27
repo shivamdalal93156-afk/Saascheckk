@@ -13,7 +13,7 @@ dist/
 build/
 out/
 
-# Environment files and credentials
+# Environment files and credentials=
 .env
 .env.test
 .env.local

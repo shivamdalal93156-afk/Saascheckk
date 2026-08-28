@@ -12,6 +12,26 @@ import { requireAuth, requireAdmin } from './middleware/auth.js';
 
 dotenv.config();
 
+// Top-Level Process Crash Protection & Logging
+process.on('uncaughtException', (err, origin) => {
+  const timestamp = new Date().toISOString();
+  console.error(`[Process Uncaught Exception] [${timestamp}] Origin: ${origin}\nError: ${err?.message || err}\nStack: ${err?.stack || 'No stack'}`);
+  
+  // Only exit on fatal unrecoverable system conditions (e.g. OOM)
+  const isFatalSystemError = err?.code === 'ERR_ASSERTION' || err?.message?.includes('out of memory');
+  if (isFatalSystemError) {
+    console.error(`[Process Fatal System Error] Exiting process due to unrecoverable condition: ${err?.message}`);
+    process.exit(1);
+  }
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  const timestamp = new Date().toISOString();
+  const errMsg = reason instanceof Error ? reason.message : String(reason);
+  const errStack = reason instanceof Error ? reason.stack : 'No stack';
+  console.error(`[Process Unhandled Rejection] [${timestamp}]\nReason: ${errMsg}\nStack: ${errStack}`);
+});
+
 const app = express();
 app.set('trust proxy', true);
 const PORT = process.env.PORT || 5000;

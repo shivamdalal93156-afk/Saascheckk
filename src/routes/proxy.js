@@ -4725,20 +4725,47 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
       };
     }
 
+    const controller = new AbortController();
+    let clientAborted = false;
+    const onClientClose = () => {
+      clientAborted = true;
+      controller.abort();
+    };
+    res.on('close', onClientClose);
+
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    if (timeoutId && typeof timeoutId.unref === 'function') timeoutId.unref();
+
     const isStream = !!req.body.stream;
 
     if (isStream) {
       const url = `https://bedrock-runtime.${region}.amazonaws.com/model/${bedrockModelId}/invoke-with-response-stream`;
 
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${bearerToken}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(bedrockPayload)
-      });
+      let response;
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${bearerToken}`,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(bedrockPayload),
+          signal: controller.signal
+        });
+      } catch (fetchErr) {
+        res.off('close', onClientClose);
+        if (clientAborted) {
+          console.warn(`[Proxy Upstream Aborted] Upstream Bedrock stream fetch client aborted for session ${sessionId}`);
+          return;
+        }
+        if (fetchErr.name === 'AbortError') {
+          throw new Error('AWS Bedrock stream request timed out (30s exceeded)');
+        }
+        throw fetchErr;
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) {
         const errText = await response.text();
@@ -4808,6 +4835,7 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
         res.write('data: [DONE]\n\n');
       } finally {
         res.end();
+        res.off('close', onClientClose);
       }
 
       // Log request to DB
@@ -4828,15 +4856,32 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
       // Non-streaming request
       const url = `https://bedrock-runtime.${region}.amazonaws.com/model/${bedrockModelId}/invoke`;
 
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${bearerToken}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(bedrockPayload)
-      });
+      let response;
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${bearerToken}`,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(bedrockPayload),
+          signal: controller.signal
+        });
+      } catch (fetchErr) {
+        res.off('close', onClientClose);
+        if (clientAborted) {
+          console.warn(`[Proxy Upstream Aborted] Upstream Bedrock invoke fetch client aborted for session ${sessionId}`);
+          return;
+        }
+        if (fetchErr.name === 'AbortError') {
+          throw new Error('AWS Bedrock request timed out (30s exceeded)');
+        }
+        throw fetchErr;
+      } finally {
+        clearTimeout(timeoutId);
+        res.off('close', onClientClose);
+      }
 
       if (!response.ok) {
         const errText = await response.text();

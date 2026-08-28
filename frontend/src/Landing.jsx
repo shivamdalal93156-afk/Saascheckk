@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Settings, Bell, Copy, Check, Key, Wand2, Route, CheckCircle, Search } from 'lucide-react';
 
-export default function Landing({ onEnterDashboard }) {
+export default function Landing({ onEnterDashboard, onOpenDocs }) {
   const [copied, setCopied] = useState(false);
   const observerRef = useRef(null);
 
@@ -14,6 +14,15 @@ export default function Landing({ onEnterDashboard }) {
     navigator.clipboard.writeText(codeString);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDocsClick = (e) => {
+    e?.preventDefault();
+    if (onOpenDocs) {
+      onOpenDocs();
+    } else {
+      window.location.hash = '#/docs';
+    }
   };
 
   useEffect(() => {
@@ -61,7 +70,11 @@ export default function Landing({ onEnterDashboard }) {
               <a className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200" href="#pricing">
                 Pricing
               </a>
-              <a className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200" href="#docs">
+              <a 
+                className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200 cursor-pointer" 
+                href="#docs"
+                onClick={handleDocsClick}
+              >
                 Docs
               </a>
             </div>
@@ -101,7 +114,7 @@ export default function Landing({ onEnterDashboard }) {
               GET YOUR VIRTUAL KEY
             </button>
             <button 
-              onClick={onEnterDashboard}
+              onClick={handleDocsClick}
               className="bg-black/40 border border-white/20 hover:bg-white/10 hover:border-white/40 text-white font-label-sm uppercase tracking-widest px-8 py-4 rounded transition-all duration-200 backdrop-blur-md cursor-pointer"
             >
               VIEW DOCS
@@ -242,14 +255,19 @@ export default function Landing({ onEnterDashboard }) {
       <footer className="w-full px-gutter max-w-container-max mx-auto flex flex-col md:flex-row justify-between items-start md:items-center py-section-gap border-t border-[#262626] bg-[#141313]">
         <div className="flex flex-col gap-2 mb-6 md:mb-0">
           <span className="font-headline-md text-headline-md text-white text-xl font-bold">SaaSCheck</span>
-          <p className="font-body-md text-gray-400 text-sm">© 2026 SaaSCheck AI. System Status: Operational.</p>
+          <p className="font-body-md text-gray-400 text-sm">© 2026 SaaSCheck AI. All rights reserved.</p>
         </div>
         
-        <div className="flex flex-wrap gap-6 mb-6 md:mb-0">
-          <a className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors" href="#docs">Documentation</a>
+        <div className="flex flex-wrap items-center gap-6 mb-6 md:mb-0">
+          <a 
+            className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors cursor-pointer" 
+            href="#docs"
+            onClick={handleDocsClick}
+          >
+            Documentation
+          </a>
           <a className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors" href="#privacy">Privacy</a>
           <a className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors" href="#terms">Terms</a>
-          <a className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors" href="#status">API Status</a>
         </div>
 
         <div className="flex flex-col gap-1.5 text-sm text-gray-400">

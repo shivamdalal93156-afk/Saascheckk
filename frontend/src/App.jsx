@@ -40,6 +40,7 @@ import BudgetAlertsTab from './BudgetAlertsTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import TeamMembersTab from './TeamMembersTab.jsx';
 import EvalHarnessTab from './EvalHarnessTab.jsx';
+import Documentation from './Documentation.jsx';
 import { supabase } from './supabaseClient.js';
 import { prefetchData, invalidateClientCache } from './utils/cache.js';
 import './connect-service.css';
@@ -101,16 +102,22 @@ export default function App() {
     if (window.location.hash.startsWith('#/auth') || window.location.pathname.startsWith('/auth')) {
       return 'auth';
     }
+    if (window.location.hash.startsWith('#/docs') || window.location.pathname.startsWith('/docs') || window.location.hash.startsWith('#docs')) {
+      return 'docs';
+    }
     return 'landing';
   });
   const [authExchangeLoading, setAuthExchangeLoading] = useState(() => window.location.pathname === '/auth/callback' || window.location.hash.includes('access_token'));
 
-  // Synchronize browser history for Landing <-> Auth navigation
+  // Synchronize browser history for Landing <-> Auth <-> Docs navigation
   useEffect(() => {
     const isAuthPath = window.location.hash.startsWith('#/auth') || window.location.pathname.startsWith('/auth');
+    const isDocsPath = window.location.hash.startsWith('#/docs') || window.location.pathname.startsWith('/docs') || window.location.hash.startsWith('#docs');
     if (!window.history.state) {
       if (isAuthPath) {
         window.history.replaceState({ view: 'auth', step: 1 }, '', '#/auth');
+      } else if (isDocsPath) {
+        window.history.replaceState({ view: 'docs' }, '', '#/docs');
       } else {
         window.history.replaceState({ view: 'landing' }, '', '/');
       }
@@ -121,6 +128,8 @@ export default function App() {
         setAuthView(e.state.view);
       } else if (window.location.hash.startsWith('#/auth')) {
         setAuthView('auth');
+      } else if (window.location.hash.startsWith('#/docs') || window.location.hash.startsWith('#docs')) {
+        setAuthView('docs');
       } else {
         setAuthView('landing');
       }
@@ -135,8 +144,13 @@ export default function App() {
     setAuthView('auth');
   };
 
+  const navigateToDocs = () => {
+    window.history.pushState({ view: 'docs' }, '', '#/docs');
+    setAuthView('docs');
+  };
+
   const navigateToLanding = () => {
-    if (window.history.state?.view === 'auth') {
+    if (window.history.state?.view === 'auth' || window.history.state?.view === 'docs') {
       window.history.back();
     } else {
       window.history.pushState({ view: 'landing' }, '', '/');
@@ -823,9 +837,18 @@ export default function App() {
         />
       );
     }
+    if (authView === 'docs') {
+      return (
+        <Documentation
+          onBack={navigateToLanding}
+          onEnterDashboard={navigateToAuth}
+        />
+      );
+    }
     return (
       <Landing
         onEnterDashboard={navigateToAuth}
+        onOpenDocs={navigateToDocs}
       />
     );
   }
@@ -1495,12 +1518,8 @@ export default function App() {
           )}
 
           {activeTab === 'help' && (
-            <div className="p-6 rounded-lg bg-card border border-border shadow-lg animate-slide-in-up">
-              <h3 className="text-base font-bold text-foreground mb-2">Help Center & API References</h3>
-              <p className="text-xs text-muted-foreground">Read optimization guides, view credentials management guidelines, or contact engineering support.</p>
-              <div className="h-64 mt-4 border border-dashed border-border rounded-lg flex items-center justify-center text-xs text-muted-foreground">
-                API references and support chat display is currently a mock placeholder.
-              </div>
+            <div className="animate-slide-in-up">
+              <Documentation isEmbedded={true} />
             </div>
           )}
 

@@ -1,8 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, Bell, Copy, Check, Key, Wand2, Route, CheckCircle, Search } from 'lucide-react';
+import { 
+  Settings, 
+  Bell, 
+  Copy, 
+  Check, 
+  Key, 
+  Wand2, 
+  Route, 
+  CheckCircle, 
+  Search, 
+  X, 
+  Sparkles, 
+  Shield, 
+  Zap, 
+  Users 
+} from 'lucide-react';
 
 export default function Landing({ onEnterDashboard, onOpenDocs }) {
   const [copied, setCopied] = useState(false);
+  const [showPricingModal, setShowPricingModal] = useState(false);
   const observerRef = useRef(null);
 
   const codeString = `const client = new OpenAI({
@@ -24,6 +40,31 @@ export default function Landing({ onEnterDashboard, onOpenDocs }) {
       window.location.hash = '#/docs';
     }
   };
+
+  const handleAboutClick = (e) => {
+    e?.preventDefault();
+    const el = document.getElementById('about');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth' });
+      window.history.replaceState(null, '', '#about');
+    }
+  };
+
+  const handlePricingClick = (e) => {
+    e?.preventDefault();
+    setShowPricingModal(true);
+  };
+
+  useEffect(() => {
+    if (window.location.hash === '#about') {
+      setTimeout(() => {
+        const el = document.getElementById('about');
+        if (el) el.scrollIntoView({ behavior: 'smooth' });
+      }, 250);
+    } else if (window.location.hash === '#pricing') {
+      setShowPricingModal(true);
+    }
+  }, []);
 
   useEffect(() => {
     const observer = new IntersectionObserver((entries) => {
@@ -64,10 +105,18 @@ export default function Landing({ onEnterDashboard, onOpenDocs }) {
               SaaSCheck
             </span>
             <div className="hidden md:flex gap-7">
-              <a className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200" href="#about">
+              <a 
+                className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200 cursor-pointer" 
+                href="#about"
+                onClick={handleAboutClick}
+              >
                 About Us
               </a>
-              <a className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200" href="#pricing">
+              <a 
+                className="font-body-md text-body-md text-gray-300 hover:text-white transition-colors duration-200 cursor-pointer" 
+                href="#pricing"
+                onClick={handlePricingClick}
+              >
                 Pricing
               </a>
               <a 
@@ -223,6 +272,69 @@ export default function Landing({ onEnterDashboard, onOpenDocs }) {
               </div>
             </div>
           </section>
+
+          {/* About Us Section */}
+          <section id="about" className="mb-section-gap max-w-5xl mx-auto scroll-blur-reveal scroll-mt-24">
+            <div className="text-center mb-12">
+              <span className="font-mono text-xs font-semibold text-indigo-400 uppercase tracking-widest px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20">
+                ABOUT SAASCHECK
+              </span>
+              <h2 className="font-headline-lg text-3xl sm:text-4xl text-white mt-4 mb-4 font-bold tracking-tight">
+                Built for Engineering Teams Running on AI
+              </h2>
+              <p className="font-body-lg text-base sm:text-lg text-gray-300 max-w-2xl mx-auto leading-relaxed">
+                SaaSCheck is an intelligent reverse proxy designed to eliminate wasted token spend, maximize prompt caching efficiency, and give development teams total visibility over their AI infrastructure without vendor lock-in.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="bg-[#121212] border border-[#262626] p-7 rounded-2xl flex flex-col justify-between hover:border-indigo-500/40 transition-all duration-300 shadow-xl">
+                <div>
+                  <div className="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-5">
+                    <Key size={24} />
+                  </div>
+                  <h3 className="text-xl font-bold text-white mb-2.5">Zero-Markup BYOK</h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    We never charge a markup on upstream token prices or act as a billing middleman. You bring your own API keys (Anthropic, OpenAI, Gemini, Bedrock) and pay exact provider rates directly.
+                  </p>
+                </div>
+                <div className="mt-6 pt-4 border-t border-white/5 text-[11px] font-mono text-indigo-300">
+                  100% Pass-Through Pricing
+                </div>
+              </div>
+
+              <div className="bg-[#121212] border border-[#262626] p-7 rounded-2xl flex flex-col justify-between hover:border-emerald-500/40 transition-all duration-300 shadow-xl">
+                <div>
+                  <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-5">
+                    <Wand2 size={24} />
+                  </div>
+                  <h3 className="text-xl font-bold text-white mb-2.5">Automated Optimizations</h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    Automatic 4-block cache breakpoint alignment, diff-based multi-turn deduplication, and task-complexity auto-routing cut redundant context by 20–25% before reaching upstream models.
+                  </p>
+                </div>
+                <div className="mt-6 pt-4 border-t border-white/5 text-[11px] font-mono text-emerald-300">
+                  Zero Quality Degradation
+                </div>
+              </div>
+
+              <div className="bg-[#121212] border border-[#262626] p-7 rounded-2xl flex flex-col justify-between hover:border-sky-500/40 transition-all duration-300 shadow-xl">
+                <div>
+                  <div className="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 mb-5">
+                    <Shield size={24} />
+                  </div>
+                  <h3 className="text-xl font-bold text-white mb-2.5">Strict Privacy & Security</h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    Enterprise-grade security with AES-256 encrypted credentials at rest and ephemeral in-memory proxy execution. We never train on your prompts or store unencrypted keys.
+                  </p>
+                </div>
+                <div className="mt-6 pt-4 border-t border-white/5 text-[11px] font-mono text-sky-300">
+                  SOC-2 Ready Architecture
+                </div>
+              </div>
+            </div>
+          </section>
+
         </div>
       </main>
 
@@ -276,6 +388,82 @@ export default function Landing({ onEnterDashboard, onOpenDocs }) {
           <p>Non-Technical: <a className="hover:text-white transition-colors font-mono" href="tel:9306610865">9306610865</a></p>
         </div>
       </footer>
+
+      {/* Pricing Modal - Coming Soon */}
+      {showPricingModal && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+          onClick={() => setShowPricingModal(false)}
+        >
+          <div 
+            className="relative w-full max-w-md bg-[#121212] border border-[#262626] rounded-2xl p-6 sm:p-8 shadow-2xl shadow-black/80 space-y-6 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Close Button */}
+            <button
+              onClick={() => setShowPricingModal(false)}
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+
+            {/* Icon & Badge */}
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shadow-inner">
+                <Sparkles size={28} className="animate-pulse" />
+              </div>
+              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase tracking-wider bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                Coming Soon
+              </span>
+            </div>
+
+            {/* Headline & Copy */}
+            <div className="space-y-2">
+              <h3 className="text-2xl font-bold text-white tracking-tight">
+                Transparent Pricing Plans
+              </h3>
+              <p className="text-xs sm:text-sm text-gray-300 leading-relaxed">
+                SaaSCheck is currently in <strong className="text-white">Free Developer Preview</strong> with <strong className="text-emerald-400">0% markup</strong>. You only pay your upstream model providers directly via BYOK.
+              </p>
+            </div>
+
+            {/* Preview Feature List */}
+            <div className="bg-black/40 border border-white/5 rounded-xl p-4 text-left space-y-2.5 text-xs text-gray-300">
+              <div className="flex items-center gap-2">
+                <Check size={14} className="text-emerald-400 flex-shrink-0" />
+                <span>Free Community Tier: Unlimited virtual dev keys</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Check size={14} className="text-emerald-400 flex-shrink-0" />
+                <span>Zero token markups (pass-through pricing)</span>
+              </div>
+              <div className="flex items-center gap-2 text-gray-400">
+                <Sparkles size={14} className="text-indigo-400 flex-shrink-0" />
+                <span>Team & Enterprise SLAs launching soon</span>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+              <button
+                onClick={() => setShowPricingModal(false)}
+                className="w-full sm:flex-1 py-2.5 px-4 rounded-xl border border-[#333] hover:bg-white/5 text-gray-300 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Got It
+              </button>
+              <button
+                onClick={() => {
+                  setShowPricingModal(false);
+                  if (onEnterDashboard) onEnterDashboard();
+                }}
+                className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-white text-black hover:bg-gray-200 text-xs font-bold transition-colors cursor-pointer shadow-md"
+              >
+                Enter Dashboard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

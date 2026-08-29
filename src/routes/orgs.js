@@ -186,26 +186,25 @@ router.get('/alerts/notifications', requireAuth, async (req, res) => {
       }
     }
 
-    // 2. Fetch pending loop detections
-    const loopRes = await query(
-      `SELECT id, session_id, project_name, estimated_cost_saved::numeric as estimated_cost_saved, flagged_at 
-       FROM loop_resolutions 
-       WHERE org_id = $1 AND status = 'pending' 
-       ORDER BY flagged_at DESC 
-       LIMIT 5`,
-      [orgId]
-    );
-
-    loopRes.rows.forEach(row => {
-      notifications.push({
-        id: row.id,
-        type: 'loop_detection',
-        title: 'Infinite Loop Detected',
-        message: `Prompt loop flagged in project "${row.project_name || 'default'}" (Session ID: ${row.session_id.slice(0, 12)}...). Potential wastage: $${parseFloat(row.estimated_cost_saved || 0).toFixed(4)}.`,
-        timestamp: row.flagged_at,
-        read: false
-      });
-    });
+    // 2. Loop detection notifications (Disabled)
+    // const loopRes = await query(
+    //   `SELECT id, session_id, project_name, estimated_cost_saved::numeric as estimated_cost_saved, flagged_at 
+    //    FROM loop_resolutions 
+    //    WHERE org_id = $1 AND status = 'pending' 
+    //    ORDER BY flagged_at DESC 
+    //    LIMIT 5`,
+    //   [orgId]
+    // );
+    // loopRes.rows.forEach(row => {
+    //   notifications.push({
+    //     id: row.id,
+    //     type: 'loop_detection',
+    //     title: 'Infinite Loop Detected',
+    //     message: `Prompt loop flagged in project "${row.project_name || 'default'}" (Session ID: ${row.session_id.slice(0, 12)}...). Potential wastage: $${parseFloat(row.estimated_cost_saved || 0).toFixed(4)}.`,
+    //     timestamp: row.flagged_at,
+    //     read: false
+    //   });
+    // });
 
     // Sort by timestamp descending
     notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));

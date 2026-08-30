@@ -227,9 +227,9 @@ curl https://api.saascheck.software/proxy/anthropic-compatible/v1/messages \\
       ],
       modelNote: 'Any Google Gemini model string in the URL path or body is passed through directly to the Google Generative Language API.',
       exampleModels: [
-        'gemini-2.5-pro',
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
+        'gemini-3.6-flash',
+        'gemini-3.1-pro-preview',
+        'gemini-2.5-flash'
       ],
       features: 'Automatic context cache injection, Google REST & streaming API mirror.'
     },

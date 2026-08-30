@@ -163,150 +163,177 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
 
   if (step === 1) {
     return (
-      <div className="font-body-md min-h-screen flex flex-col justify-center items-center p-gutter bg-[var(--color-surface-deep)] text-[var(--color-on-background)] relative overflow-hidden">
-        {/* Ambient background effect */}
-        <div className="absolute inset-0 pointer-events-none opacity-20" style={{background: 'radial-gradient(circle at center, rgba(255,255,255,0.05) 0%, transparent 70%)'}}></div>
+      <div className="dark font-body-md antialiased min-h-screen flex flex-col justify-center items-center px-6 py-12 bg-[#0A0A0A] text-slate-100 relative overflow-hidden">
+        {/* Ambient background glow */}
+        <div 
+          className="absolute inset-0 pointer-events-none opacity-40" 
+          style={{ background: 'radial-gradient(circle at 50% 30%, rgba(99, 102, 241, 0.12) 0%, rgba(0, 0, 0, 0) 70%)' }}
+        ></div>
         
-        <main className="w-full max-w-4xl mx-auto z-10 relative">
-          <header className="text-center mb-16">
-            <h1 className="font-headline-lg text-headline-lg text-white mb-4">Access Your Workspace</h1>
-            <p className="font-body-lg text-body-lg text-on-surface-variant max-w-xl mx-auto">Select your portal to authenticate and enter the secure environment.</p>
+        <main className="w-full max-w-5xl mx-auto z-10 relative">
+          <header className="text-center mb-14">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-indigo-400 font-medium mb-4">
+              <span>SaaSCheck Security Gate</span>
+            </div>
+            <h1 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight mb-4">
+              Access Your Workspace
+            </h1>
+            <p className="text-sm md:text-base text-slate-400 max-w-xl mx-auto leading-relaxed">
+              Select your portal to authenticate and enter the secure AI observability environment.
+            </p>
           </header>
           
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
             {/* Option 1: Individual */}
-            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-white/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('single_person'); }}>
-              <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
-              <div className="flex flex-col h-full items-center text-center relative z-10">
-                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-white/10 group-hover:border-white/30 transition-all duration-500">
-                  <User className="w-8 h-8 text-on-surface-variant group-hover:text-white transition-colors duration-500" />
-                </div>
-                <h2 className="font-headline-md text-headline-md text-white mb-3">Individual</h2>
-                <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">For personal accounts and solo practitioners.</p>
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
-                  Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
-                </span>
+            <div 
+              className="group relative p-8 md:p-10 bg-[#111113] backdrop-blur-xl border border-white/10 hover:border-indigo-500/50 rounded-2xl transition-all duration-300 cursor-pointer hover:-translate-y-1.5 shadow-2xl shadow-black/80 hover:shadow-indigo-500/10 flex flex-col h-full items-center text-center"
+              onClick={() => selectAccountType('single_person')}
+            >
+              <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-6 group-hover:bg-indigo-500/10 group-hover:border-indigo-500/30 transition-all duration-300">
+                <User className="w-8 h-8 text-slate-300 group-hover:text-indigo-400 transition-colors" />
               </div>
-            </a>
+              <h2 className="text-xl font-bold text-white mb-2 group-hover:text-indigo-300 transition-colors">Individual</h2>
+              <p className="text-sm text-slate-400 mb-8 flex-grow leading-relaxed">
+                For personal accounts, indie hackers, and solo AI practitioners.
+              </p>
+              <span className="text-xs font-semibold text-slate-300 uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
+                Continue <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
+              </span>
+            </div>
             
             {/* Option 2: Organization */}
-            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-white/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('organisation'); }}>
-              <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
-              <div className="flex flex-col h-full items-center text-center relative z-10">
-                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-white/10 group-hover:border-white/30 transition-all duration-500">
-                  <Building2 className="w-8 h-8 text-on-surface-variant group-hover:text-white transition-colors duration-500" />
-                </div>
-                <h2 className="font-headline-md text-headline-md text-white mb-3">Organization</h2>
-                <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">For enterprise teams and managed groups.</p>
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
-                  Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
-                </span>
+            <div 
+              className="group relative p-8 md:p-10 bg-[#111113] backdrop-blur-xl border border-white/10 hover:border-indigo-500/50 rounded-2xl transition-all duration-300 cursor-pointer hover:-translate-y-1.5 shadow-2xl shadow-black/80 hover:shadow-indigo-500/10 flex flex-col h-full items-center text-center"
+              onClick={() => selectAccountType('organisation')}
+            >
+              <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-6 group-hover:bg-indigo-500/10 group-hover:border-indigo-500/30 transition-all duration-300">
+                <Building2 className="w-8 h-8 text-slate-300 group-hover:text-indigo-400 transition-colors" />
               </div>
-            </a>
+              <h2 className="text-xl font-bold text-white mb-2 group-hover:text-indigo-300 transition-colors">Organization</h2>
+              <p className="text-sm text-slate-400 mb-8 flex-grow leading-relaxed">
+                For enterprise engineering teams, managed groups, and admins.
+              </p>
+              <span className="text-xs font-semibold text-slate-300 uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
+                Continue <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
+              </span>
+            </div>
             
             {/* Option 3: Developer */}
-            <a className="group block relative p-10 bg-surface-card/40 backdrop-blur-xl border border-border-subtle rounded-2xl hover:border-white/30 hover:bg-surface-card/60 transition-all duration-500 cursor-pointer hover:-translate-y-2 shadow-2xl shadow-black/50" onClick={(e) => { e.preventDefault(); selectAccountType('developer'); }}>
-              <div className="absolute inset-0 bg-[var(--color-accent-gradient)] opacity-0 group-hover:opacity-5 rounded-2xl transition-opacity duration-500 pointer-events-none"></div>
-              <div className="flex flex-col h-full items-center text-center relative z-10">
-                <div className="w-16 h-16 rounded-full bg-surface-bright/20 border border-border-subtle flex items-center justify-center mb-6 group-hover:bg-white/10 group-hover:border-white/30 transition-all duration-500">
-                  <Code2 className="w-8 h-8 text-on-surface-variant group-hover:text-white transition-colors duration-500" />
-                </div>
-                <h2 className="font-headline-md text-headline-md text-white mb-3">Developer</h2>
-                <p className="font-body-md text-body-md text-on-surface-variant mb-8 flex-grow leading-relaxed">Access API keys, webhooks, and documentation.</p>
-                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
-                  Login <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
-                </span>
+            <div 
+              className="group relative p-8 md:p-10 bg-[#111113] backdrop-blur-xl border border-white/10 hover:border-indigo-500/50 rounded-2xl transition-all duration-300 cursor-pointer hover:-translate-y-1.5 shadow-2xl shadow-black/80 hover:shadow-indigo-500/10 flex flex-col h-full items-center text-center"
+              onClick={() => selectAccountType('developer')}
+            >
+              <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-6 group-hover:bg-indigo-500/10 group-hover:border-indigo-500/30 transition-all duration-300">
+                <Code2 className="w-8 h-8 text-slate-300 group-hover:text-indigo-400 transition-colors" />
               </div>
-            </a>
+              <h2 className="text-xl font-bold text-white mb-2 group-hover:text-indigo-300 transition-colors">Developer</h2>
+              <p className="text-sm text-slate-400 mb-8 flex-grow leading-relaxed">
+                Access developer proxy keys, LLM telemetry, and documentation.
+              </p>
+              <span className="text-xs font-semibold text-slate-300 uppercase tracking-widest group-hover:text-white transition-colors flex items-center gap-2">
+                Continue <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300" />
+              </span>
+            </div>
           </div>
           
-          <footer className="mt-24 text-center">
-            <p className="font-label-sm text-label-sm text-on-surface-variant tracking-widest uppercase cursor-pointer hover:text-white transition-colors" onClick={onBackToLanding}>
-                SaaSCheck Identity Portal
-            </p>
+          <footer className="mt-16 text-center">
+            <button 
+              type="button" 
+              className="text-xs text-slate-500 tracking-widest uppercase cursor-pointer hover:text-slate-300 transition-colors bg-transparent border-0" 
+              onClick={onBackToLanding}
+            >
+              ← Back to SaaSCheck Home
+            </button>
           </footer>
         </main>
       </div>
     );
   }
-  return (
-    <div className="font-body-md min-h-screen flex flex-col justify-center items-center p-gutter bg-[var(--color-surface-deep)] text-[var(--color-on-background)] relative overflow-hidden">
-      {/* Ambient background effect */}
-      <div className="absolute inset-0 pointer-events-none opacity-20" style={{background: 'radial-gradient(circle at center, rgba(255,255,255,0.05) 0%, transparent 70%)'}}></div>
 
-      {/* Main Signup Card */}
-      <main className="w-full max-w-[560px] bg-[#171717] rounded-[24px] relative overflow-hidden shadow-2xl shadow-black/60 border border-[#262626] z-10">
-        {/* Subtle Top Gradient (Catch-light) */}
-        <div className="absolute inset-x-0 top-0 h-40 pointer-events-none" style={{background: 'linear-gradient(180deg, rgba(38,38,38,0.4) 0%, rgba(23,23,23,0) 100%)'}}></div>
+  return (
+    <div className="dark font-body-md antialiased min-h-screen flex flex-col justify-center items-center px-4 py-12 bg-[#0A0A0A] text-slate-100 relative overflow-hidden">
+      {/* Ambient background glow */}
+      <div 
+        className="absolute inset-0 pointer-events-none opacity-40" 
+        style={{ background: 'radial-gradient(circle at 50% 30%, rgba(99, 102, 241, 0.12) 0%, rgba(0, 0, 0, 0) 70%)' }}
+      ></div>
+
+      {/* Main Auth Card */}
+      <main className="w-full max-w-[500px] bg-[#111113] rounded-2xl relative overflow-hidden shadow-2xl shadow-black/90 border border-white/10 z-10">
+        {/* Subtle Top Highlight */}
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/5 to-transparent pointer-events-none"></div>
         
-        <div className="relative z-10 flex flex-col p-8 md:p-12">
+        <div className="relative z-10 flex flex-col p-8 md:p-10">
           
           <button
+            type="button"
             onClick={handleBack}
-            className="self-start text-on-surface-variant hover:text-white transition-colors flex items-center gap-2 mb-8 text-sm cursor-pointer"
+            className="self-start text-slate-400 hover:text-white transition-colors flex items-center gap-2 mb-6 text-xs font-medium cursor-pointer bg-transparent border-0"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Account Types
           </button>
 
           {/* Header Section */}
-          <header className="flex flex-col items-center text-center mb-10">
-            <div className="font-headline-lg text-headline-lg text-white mb-4 flex items-center gap-2 text-xl font-bold tracking-tight">
+          <header className="flex flex-col items-center text-center mb-8">
+            <div className="text-xl font-bold tracking-tight text-white mb-2">
               SaaSCheck
             </div>
-            <h1 className="font-headline-lg-mobile text-headline-lg-mobile md:font-display-lg md:text-display-lg text-white mb-2 font-normal">
+            <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight mb-2">
               {accountType === 'developer'
                 ? 'Developer Access'
-                : mode === 'login' ? 'Access your workspace' : `Create your workspace`}
+                : mode === 'login' ? 'Access your workspace' : 'Create your workspace'}
             </h1>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-2">
-              {accountType === 'developer' ? 'Sign in with the Google email address where you received your invite.' : 'Enter your details below to set up your team environment.'}
+            <p className="text-xs text-slate-400 max-w-sm">
+              {accountType === 'developer' 
+                ? 'Sign in with the Google email address where you received your invite.' 
+                : 'Enter your details below to set up your team environment.'}
             </p>
           </header>
 
           {/* Auth Error Banner */}
           {error && (
-            <div className="bg-[#93000a]/20 border border-[#93000a] text-[#ffb4ab] px-4 py-3 rounded-lg mb-6 flex items-start gap-3">
-              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
-              <span className="text-sm font-medium">{error}</span>
+            <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 px-4 py-3 rounded-xl mb-6 flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-rose-400" />
+              <span className="text-xs font-medium leading-relaxed">{error}</span>
             </div>
           )}
 
-          <div className="flex flex-col gap-6">
-            {/* Secondary Button: Google Auth */}
+          <div className="flex flex-col gap-5">
+            {/* Google Auth Button */}
             <button 
               type="button" 
               onClick={handleGoogleOAuth}
               disabled={googleLoading}
-              className="w-full flex items-center justify-center gap-3 py-3 px-6 bg-transparent border border-[#404040] rounded-lg text-white hover:bg-[#262626] transition-colors duration-200 cursor-pointer"
+              className="w-full flex items-center justify-center gap-3 py-3 px-4 bg-white/5 border border-white/10 hover:border-white/20 rounded-xl text-white hover:bg-white/10 transition-colors cursor-pointer text-sm font-medium"
             >
-              {googleLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
-                <svg width="20" height="20" viewBox="0 0 18 18">
+              {googleLoading ? <Loader2 className="w-4 h-4 animate-spin text-white" /> : (
+                <svg width="18" height="18" viewBox="0 0 18 18">
                   <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.616z" />
                   <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" />
                   <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" />
                   <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" />
                 </svg>
               )}
-              <span className="font-title-md text-title-md font-medium">Continue with Google</span>
+              <span>Continue with Google</span>
             </button>
 
             {accountType !== 'developer' && (
               <>
                 {/* Divider */}
-                <div className="flex items-center gap-4 w-full">
-                  <div className="h-[1px] flex-1 bg-[#262626]"></div>
-                  <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest text-[10px]">Or continue with email</span>
-                  <div className="h-[1px] flex-1 bg-[#262626]"></div>
+                <div className="flex items-center gap-4 w-full my-1">
+                  <div className="h-[1px] flex-1 bg-white/10"></div>
+                  <span className="text-[10px] text-slate-500 uppercase tracking-widest font-semibold">Or continue with email</span>
+                  <div className="h-[1px] flex-1 bg-white/10"></div>
                 </div>
 
                 {/* Form Fields */}
-                <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
+                <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
                   {mode === 'signup' && (
-                    <div className="flex flex-col gap-2">
-                      <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="fullName">Full Name</label>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider" htmlFor="fullName">Full Name</label>
                       <input 
                         required
-                        className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg px-4 py-3 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors w-full" 
+                        className="bg-black/40 border border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-600 transition-colors w-full outline-none" 
                         id="fullName" 
                         placeholder="Jane Doe" 
                         type="text"
@@ -316,11 +343,11 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                     </div>
                   )}
                   
-                  <div className="flex flex-col gap-2">
-                    <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="email">Email Address</label>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider" htmlFor="email">Email Address</label>
                     <input 
                       required
-                      className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg px-4 py-3 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors w-full" 
+                      className="bg-black/40 border border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-600 transition-colors w-full outline-none" 
                       id="email" 
                       placeholder="jane@company.com" 
                       type="email"
@@ -329,27 +356,25 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                     />
                   </div>
 
-                  <div className="flex flex-col gap-2">
-                    <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="password">Password</label>
-                    <div className="relative">
-                      <input 
-                        required
-                        className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg w-full px-4 py-3 pr-12 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors" 
-                        id="password" 
-                        placeholder="••••••••" 
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
-                    </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider" htmlFor="password">Password</label>
+                    <input 
+                      required
+                      className="bg-black/40 border border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-600 transition-colors w-full outline-none" 
+                      id="password" 
+                      placeholder="••••••••" 
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
                   </div>
 
                   {mode === 'signup' && accountType === 'organisation' && (
-                    <div className="flex flex-col gap-2">
-                      <label className="font-label-sm text-[12px] font-medium text-on-surface-variant uppercase tracking-widest" htmlFor="orgName">Organization Name</label>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider" htmlFor="orgName">Organization Name</label>
                       <input 
                         required
-                        className="bg-[#121212] border-b border-t-0 border-l-0 border-r-0 border-[#404040] rounded-lg px-4 py-3 font-body-md text-body-md text-white placeholder:text-[#404040] focus:border-white focus:ring-0 transition-colors w-full" 
+                        className="bg-black/40 border border-white/10 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-600 transition-colors w-full outline-none" 
                         id="orgName" 
                         placeholder="Acme Corp" 
                         type="text"
@@ -362,26 +387,26 @@ export default function AuthPage({ onEnterDashboard, onBackToLanding }) {
                   {/* Primary Action Button */}
                   <button 
                     disabled={loading}
-                    className="w-full mt-4 py-4 px-6 bg-white text-black rounded-lg hover:bg-gray-200 transition-colors duration-200 flex items-center justify-center gap-2 group font-semibold cursor-pointer" 
+                    className="w-full mt-2 py-3 px-6 bg-white text-black font-bold rounded-xl hover:bg-slate-200 transition-colors flex items-center justify-center gap-2 group cursor-pointer text-sm shadow-lg shadow-white/5" 
                     type="submit"
                   >
-                    {loading ? <Loader2 className="w-5 h-5 animate-spin text-black" /> : (
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin text-black" /> : (
                       <>
-                        <span className="font-title-md text-title-md tracking-wider uppercase">{mode === 'login' ? 'SIGN IN' : 'CREATE WORKSPACE'}</span>
-                        <ArrowRight className="w-5 h-5 transition-transform duration-200 group-hover:translate-x-1" />
+                        <span className="tracking-wide uppercase text-xs">{mode === 'login' ? 'Sign In' : 'Create Workspace'}</span>
+                        <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                       </>
                     )}
                   </button>
                 </form>
 
-                <div className="text-center mt-6">
+                <div className="text-center mt-4">
                   {mode === 'login' ? (
-                    <p className="font-body-md text-sm text-on-surface-variant">
-                      Don't have an account? <span className="text-white font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('signup')}>Sign up</span>
+                    <p className="text-xs text-slate-400">
+                      Don't have an account? <span className="text-white font-semibold hover:underline cursor-pointer" onClick={() => setMode('signup')}>Sign up</span>
                     </p>
                   ) : (
-                    <p className="font-body-md text-sm text-on-surface-variant">
-                      Already have an account? <span className="text-white font-medium hover:underline underline-offset-4 transition-all cursor-pointer" onClick={() => setMode('login')}>Sign in</span>
+                    <p className="text-xs text-slate-400">
+                      Already have an account? <span className="text-white font-semibold hover:underline cursor-pointer" onClick={() => setMode('login')}>Sign in</span>
                     </p>
                   )}
                 </div>

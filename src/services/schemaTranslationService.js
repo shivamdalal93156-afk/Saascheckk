@@ -602,7 +602,10 @@ export function anthropicResponseToHub(anthropicResp, requestedModel = 'anthropi
     usage: {
       prompt_tokens: anthropicResp.usage?.input_tokens || 0,
       completion_tokens: anthropicResp.usage?.output_tokens || 0,
-      total_tokens: (anthropicResp.usage?.input_tokens || 0) + (anthropicResp.usage?.output_tokens || 0)
+      total_tokens: (anthropicResp.usage?.input_tokens || 0) + (anthropicResp.usage?.output_tokens || 0),
+      cache_read_input_tokens: anthropicResp.usage?.cache_read_input_tokens || 0,
+      cache_creation_input_tokens: anthropicResp.usage?.cache_creation_input_tokens || 0,
+      prompt_tokens_details: { cached_tokens: anthropicResp.usage?.cache_read_input_tokens || 0 }
     }
   };
 }
@@ -655,7 +658,9 @@ export function hubResponseToAnthropic(hubResp, requestedModel = 'openai-model')
     stop_sequence: null,
     usage: {
       input_tokens: hubResp.usage?.prompt_tokens || 0,
-      output_tokens: hubResp.usage?.completion_tokens || 0
+      output_tokens: hubResp.usage?.completion_tokens || 0,
+      cache_read_input_tokens: hubResp.usage?.prompt_tokens_details?.cached_tokens || hubResp.usage?.cache_read_input_tokens || 0,
+      cache_creation_input_tokens: hubResp.usage?.cache_creation_input_tokens || 0
     }
   };
 }
@@ -715,7 +720,9 @@ export function geminiResponseToHub(geminiResp, requestedModel = 'gemini-model')
     usage: {
       prompt_tokens: geminiResp.usageMetadata?.promptTokenCount || 0,
       completion_tokens: geminiResp.usageMetadata?.candidatesTokenCount || 0,
-      total_tokens: geminiResp.usageMetadata?.totalTokenCount || 0
+      total_tokens: geminiResp.usageMetadata?.totalTokenCount || 0,
+      cachedContentTokenCount: geminiResp.usageMetadata?.cachedContentTokenCount || 0,
+      prompt_tokens_details: { cached_tokens: geminiResp.usageMetadata?.cachedContentTokenCount || 0 }
     }
   };
 }
@@ -848,6 +855,12 @@ export class AnthropicToHubSseTransform extends Transform {
       if (event.message?.usage?.input_tokens) {
         this.promptTokens = event.message.usage.input_tokens;
       }
+      if (event.message?.usage?.cache_read_input_tokens) {
+        this.cacheReadTokens = event.message.usage.cache_read_input_tokens;
+      }
+      if (event.message?.usage?.cache_creation_input_tokens) {
+        this.cacheCreationTokens = event.message.usage.cache_creation_input_tokens;
+      }
       hubChunk = {
         id: this.id,
         object: 'chat.completion.chunk',
@@ -937,7 +950,10 @@ export class AnthropicToHubSseTransform extends Transform {
     return {
       prompt_tokens: this.promptTokens || 0,
       completion_tokens: this.completionTokens || 0,
-      total_tokens: (this.promptTokens || 0) + (this.completionTokens || 0)
+      total_tokens: (this.promptTokens || 0) + (this.completionTokens || 0),
+      cache_read_input_tokens: this.cacheReadTokens || 0,
+      cache_creation_input_tokens: this.cacheCreationTokens || 0,
+      prompt_tokens_details: { cached_tokens: this.cacheReadTokens || 0 }
     };
   }
 }
@@ -1017,6 +1033,9 @@ export class GeminiToHubSseTransform extends Transform {
       if (geminiChunk.usageMetadata.candidatesTokenCount) {
         this.completionTokens = geminiChunk.usageMetadata.candidatesTokenCount;
       }
+      if (geminiChunk.usageMetadata.cachedContentTokenCount) {
+        this.cachedContentTokenCount = geminiChunk.usageMetadata.cachedContentTokenCount;
+      }
     }
 
     const candidate = geminiChunk.candidates?.[0] || {};
@@ -1083,7 +1102,9 @@ export class GeminiToHubSseTransform extends Transform {
     return {
       prompt_tokens: promptTokens,
       completion_tokens: completionTokens,
-      total_tokens: promptTokens + completionTokens
+      total_tokens: promptTokens + completionTokens,
+      cachedContentTokenCount: this.cachedContentTokenCount || 0,
+      prompt_tokens_details: { cached_tokens: this.cachedContentTokenCount || 0 }
     };
   }
 }

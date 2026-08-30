@@ -2044,10 +2044,16 @@ export async function logRequestAsync({
       ? Number(usage.output_tokens || usage.completion_tokens)
       : Math.ceil((completionText || '').length / 4);
     const cacheReadTokens = usage
-      ? (usage.cache_read_input_tokens || usage.prompt_tokens_details?.cached_tokens || 0)
+      ? (usage.cache_read_input_tokens || 
+         usage.prompt_tokens_details?.cached_tokens || 
+         usage.prompt_cache_hit_tokens || 
+         usage.cachedContentTokenCount || 
+         usage.cache_read_tokens || 
+         usage.cached_tokens || 
+         0)
       : 0;
     const cacheCreationTokens = usage
-      ? (usage.cache_creation_input_tokens || 0)
+      ? (usage.cache_creation_input_tokens || usage.cache_creation_tokens || 0)
       : 0;
     const upstreamBilledCost = (usage && usage.cost !== undefined && usage.cost !== null && !isNaN(Number(usage.cost)))
       ? Number(usage.cost)
@@ -4449,7 +4455,9 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
                       aggregatedUsage = {
                         prompt_tokens: parsed.usageMetadata.promptTokenCount || 0,
                         completion_tokens: parsed.usageMetadata.candidatesTokenCount || 0,
-                        total_tokens: parsed.usageMetadata.totalTokenCount || 0
+                        total_tokens: parsed.usageMetadata.totalTokenCount || 0,
+                        cachedContentTokenCount: parsed.usageMetadata.cachedContentTokenCount || 0,
+                        prompt_tokens_details: { cached_tokens: parsed.usageMetadata.cachedContentTokenCount || 0 }
                       };
                     }
                   } catch (e) {}
@@ -4513,7 +4521,9 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       const usage = responseData.usageMetadata ? {
         prompt_tokens: responseData.usageMetadata.promptTokenCount || 0,
         completion_tokens: responseData.usageMetadata.candidatesTokenCount || 0,
-        total_tokens: responseData.usageMetadata.totalTokenCount || 0
+        total_tokens: responseData.usageMetadata.totalTokenCount || 0,
+        cachedContentTokenCount: responseData.usageMetadata.cachedContentTokenCount || 0,
+        prompt_tokens_details: { cached_tokens: responseData.usageMetadata.cachedContentTokenCount || 0 }
       } : null;
 
       logRequestAsync({

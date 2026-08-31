@@ -16,7 +16,7 @@ import {
   Users 
 } from 'lucide-react';
 
-export default function Landing({ onEnterDashboard, onOpenDocs }) {
+export default function Landing({ onEnterDashboard, onOpenDocs, onOpenPrivacy, onOpenTerms }) {
   const [copied, setCopied] = useState(false);
   const [showPricingModal, setShowPricingModal] = useState(false);
   const observerRef = useRef(null);
@@ -38,6 +38,24 @@ export default function Landing({ onEnterDashboard, onOpenDocs }) {
       onOpenDocs();
     } else {
       window.location.hash = '#/docs';
+    }
+  };
+
+  const handlePrivacyClick = (e) => {
+    e?.preventDefault();
+    if (onOpenPrivacy) {
+      onOpenPrivacy();
+    } else {
+      window.location.hash = '#/privacy';
+    }
+  };
+
+  const handleTermsClick = (e) => {
+    e?.preventDefault();
+    if (onOpenTerms) {
+      onOpenTerms();
+    } else {
+      window.location.hash = '#/terms';
     }
   };
 
@@ -378,8 +396,20 @@ export default function Landing({ onEnterDashboard, onOpenDocs }) {
           >
             Documentation
           </a>
-          <a className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors" href="#privacy">Privacy</a>
-          <a className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors" href="#terms">Terms</a>
+          <a 
+            className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors cursor-pointer" 
+            href="#privacy"
+            onClick={handlePrivacyClick}
+          >
+            Privacy
+          </a>
+          <a 
+            className="font-body-md text-body-md text-gray-400 hover:text-white transition-colors cursor-pointer" 
+            href="#terms"
+            onClick={handleTermsClick}
+          >
+            Terms
+          </a>
         </div>
 
         <div className="flex flex-col gap-1.5 text-sm text-gray-400">

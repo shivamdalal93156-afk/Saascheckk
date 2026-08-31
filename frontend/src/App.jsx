@@ -41,6 +41,8 @@ import IntegrationsTab from './IntegrationsTab.jsx';
 import TeamMembersTab from './TeamMembersTab.jsx';
 import EvalHarnessTab from './EvalHarnessTab.jsx';
 import Documentation from './Documentation.jsx';
+import PrivacyPolicy from './PrivacyPolicy.jsx';
+import TermsOfService from './TermsOfService.jsx';
 import { supabase } from './supabaseClient.js';
 import { prefetchData, invalidateClientCache } from './utils/cache.js';
 import './connect-service.css';
@@ -99,37 +101,60 @@ export default function App() {
   const [orgName, setOrgName] = useState(() => localStorage.getItem('saascheck_org_name') || '');
   const [newOrgName, setNewOrgName] = useState('');
   const [authView, setAuthView] = useState(() => {
-    if (window.location.hash.startsWith('#/auth') || window.location.pathname.startsWith('/auth')) {
+    const hash = window.location.hash;
+    const path = window.location.pathname;
+    if (hash.startsWith('#/auth') || path.startsWith('/auth')) {
       return 'auth';
     }
-    if (window.location.hash.startsWith('#/docs') || window.location.pathname.startsWith('/docs') || window.location.hash.startsWith('#docs')) {
+    if (hash.startsWith('#/docs') || path.startsWith('/docs') || hash.startsWith('#docs')) {
       return 'docs';
+    }
+    if (hash.startsWith('#/privacy') || path.startsWith('/privacy') || hash.startsWith('#privacy')) {
+      return 'privacy';
+    }
+    if (hash.startsWith('#/terms') || path.startsWith('/terms') || hash.startsWith('#terms')) {
+      return 'terms';
     }
     return 'landing';
   });
   const [authExchangeLoading, setAuthExchangeLoading] = useState(() => window.location.pathname === '/auth/callback' || window.location.hash.includes('access_token'));
 
-  // Synchronize browser history for Landing <-> Auth <-> Docs navigation
+  // Synchronize browser history for Landing <-> Auth <-> Docs <-> Privacy <-> Terms navigation
   useEffect(() => {
-    const isAuthPath = window.location.hash.startsWith('#/auth') || window.location.pathname.startsWith('/auth');
-    const isDocsPath = window.location.hash.startsWith('#/docs') || window.location.pathname.startsWith('/docs') || window.location.hash.startsWith('#docs');
+    const hash = window.location.hash;
+    const path = window.location.pathname;
+    const isAuthPath = hash.startsWith('#/auth') || path.startsWith('/auth');
+    const isDocsPath = hash.startsWith('#/docs') || path.startsWith('/docs') || hash.startsWith('#docs');
+    const isPrivacyPath = hash.startsWith('#/privacy') || path.startsWith('/privacy') || hash.startsWith('#privacy');
+    const isTermsPath = hash.startsWith('#/terms') || path.startsWith('/terms') || hash.startsWith('#terms');
+
     if (!window.history.state) {
       if (isAuthPath) {
         window.history.replaceState({ view: 'auth', step: 1 }, '', '#/auth');
       } else if (isDocsPath) {
         window.history.replaceState({ view: 'docs' }, '', '#/docs');
+      } else if (isPrivacyPath) {
+        window.history.replaceState({ view: 'privacy' }, '', '#/privacy');
+      } else if (isTermsPath) {
+        window.history.replaceState({ view: 'terms' }, '', '#/terms');
       } else {
         window.history.replaceState({ view: 'landing' }, '', '/');
       }
     }
 
     const handlePopState = (e) => {
+      const h = window.location.hash;
+      const p = window.location.pathname;
       if (e.state?.view) {
         setAuthView(e.state.view);
-      } else if (window.location.hash.startsWith('#/auth')) {
+      } else if (h.startsWith('#/auth') || p.startsWith('/auth')) {
         setAuthView('auth');
-      } else if (window.location.hash.startsWith('#/docs') || window.location.hash.startsWith('#docs')) {
+      } else if (h.startsWith('#/docs') || p.startsWith('/docs') || h.startsWith('#docs')) {
         setAuthView('docs');
+      } else if (h.startsWith('#/privacy') || p.startsWith('/privacy') || h.startsWith('#privacy')) {
+        setAuthView('privacy');
+      } else if (h.startsWith('#/terms') || p.startsWith('/terms') || h.startsWith('#terms')) {
+        setAuthView('terms');
       } else {
         setAuthView('landing');
       }
@@ -149,8 +174,18 @@ export default function App() {
     setAuthView('docs');
   };
 
+  const navigateToPrivacy = () => {
+    window.history.pushState({ view: 'privacy' }, '', '#/privacy');
+    setAuthView('privacy');
+  };
+
+  const navigateToTerms = () => {
+    window.history.pushState({ view: 'terms' }, '', '#/terms');
+    setAuthView('terms');
+  };
+
   const navigateToLanding = () => {
-    if (window.history.state?.view === 'auth' || window.history.state?.view === 'docs') {
+    if (window.history.state?.view === 'auth' || window.history.state?.view === 'docs' || window.history.state?.view === 'privacy' || window.history.state?.view === 'terms') {
       window.history.back();
     } else {
       window.history.pushState({ view: 'landing' }, '', '/');
@@ -845,10 +880,28 @@ export default function App() {
         />
       );
     }
+    if (authView === 'privacy') {
+      return (
+        <PrivacyPolicy
+          onBack={navigateToLanding}
+          onEnterDashboard={navigateToAuth}
+        />
+      );
+    }
+    if (authView === 'terms') {
+      return (
+        <TermsOfService
+          onBack={navigateToLanding}
+          onEnterDashboard={navigateToAuth}
+        />
+      );
+    }
     return (
       <Landing
         onEnterDashboard={navigateToAuth}
         onOpenDocs={navigateToDocs}
+        onOpenPrivacy={navigateToPrivacy}
+        onOpenTerms={navigateToTerms}
       />
     );
   }

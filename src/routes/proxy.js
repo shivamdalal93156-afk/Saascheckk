@@ -21,7 +21,14 @@ import {
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
 import { resolveModelRouting, logRoutingDecisionAsync, logShadowRoutingAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
-import { getOptimizedReasoningEffort, logShadowReasoningEffortAsync } from '../services/reasoningEffortOptimizer.js';
+import { 
+  getOptimizedReasoningEffort, 
+  applyOptimizedReasoningToPayload,
+  isCanaryReasoningEligible,
+  registerCanaryEvent,
+  checkCanaryQualityFeedback,
+  logShadowReasoningEffortAsync 
+} from '../services/reasoningEffortOptimizer.js';
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
 import { isBatchSupportedProvider, createBatchJobRecord, getBatchJobStatus, pollBatchJobsAndEnforceSla } from '../services/batchApiService.js';
@@ -64,6 +71,8 @@ import {
   writeSemanticCache
 } from '../services/exactCacheService.js';
 import { emitCachedResponse } from '../services/cacheStreamEmitter.js';
+import { checkOrgRateLimit, recordActualTokenUsage } from '../middleware/rateLimiter.js';
+import { classifyComplexityHeuristic, classifyTaskCategory } from '../services/taskClassifier.js';
 
 const router = express.Router();
 
@@ -2034,15 +2043,25 @@ export async function logRequestAsync({
   wastedCheapCostUsd = 0.0,
   contextCompacted = false,
   batchWarning = null,
-  routingRes = null
+  routingRes = null,
+  chunkCount = 0
 }) {
   try {
     const rawInputTokens = (usage && (usage.input_tokens || usage.prompt_tokens))
       ? Number(usage.input_tokens || usage.prompt_tokens)
       : Math.max(1, Math.ceil((promptText || '').length / 4));
-    const rawOutputTokens = (usage && (usage.output_tokens || usage.completion_tokens))
+    let rawOutputTokens = (usage && (usage.output_tokens || usage.completion_tokens))
       ? Number(usage.output_tokens || usage.completion_tokens)
       : Math.ceil((completionText || '').length / 4);
+
+    // Defensive Token Accounting: If output tokens resolved to 0 despite receiving stream chunks, charge baseline floor of 2 tokens per chunk frame
+    if ((!rawOutputTokens || Number(rawOutputTokens) <= 0) && chunkCount > 0) {
+      rawOutputTokens = Math.max(1, chunkCount * 2);
+      console.warn(`[Defensive Token Accounting Fallback] Session ${sessionId || 'unknown'}: Output tokens resolved to 0 despite ${chunkCount} chunks received. Charged defensive floor of ${rawOutputTokens} tokens.`);
+      if (!batchWarning) {
+        batchWarning = 'defensive_token_floor_applied';
+      }
+    }
     const cacheReadTokens = usage
       ? (usage.cache_read_input_tokens || 
          usage.prompt_tokens_details?.cached_tokens || 
@@ -2127,8 +2146,13 @@ export async function logRequestAsync({
         batchWarning || null
       ]
     );
-
     const insertedPromptLogId = promptLogRes.rows[0]?.id || null;
+
+    // Post-Stream Accounting: Record native provider token usage in rate limiter memory pool
+    const totalTurnTokens = (Number(inputTokens) || 0) + (Number(outputTokens) || 0);
+    if (orgId && totalTurnTokens > 0) {
+      recordActualTokenUsage(orgId, totalTurnTokens);
+    }
 
     if (routingRes && routingRes.isShadowMode) {
       logShadowRoutingAsync({
@@ -2577,6 +2601,26 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       });
     }
     const { developer_key_id: developerKeyId, org_id: orgId, user_id: userId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
+    req.keyData = devKeyData;
+
+    // Task 2: High-Performance Pre-Request Rate Limiter Gate (<1ms execution)
+    const rateLimitCheck = checkOrgRateLimit(orgId);
+    res.setHeader('X-RateLimit-Limit-Requests', '60');
+    res.setHeader('X-RateLimit-Remaining-Requests', String(rateLimitCheck.remainingRequests));
+    res.setHeader('X-RateLimit-Limit-Tokens', '50000');
+    res.setHeader('X-RateLimit-Remaining-Tokens', String(rateLimitCheck.remainingTokens));
+
+    if (!rateLimitCheck.allowed) {
+      res.setHeader('Retry-After', String(rateLimitCheck.retryAfterSeconds));
+      return res.status(429).json({
+        error: {
+          message: `Too Many Requests: ${rateLimitCheck.reason}. Please back off and retry.`,
+          type: 'rate_limit_exceeded',
+          code: 429,
+          retry_after_seconds: rateLimitCheck.retryAfterSeconds
+        }
+      });
+    }
 
     // Validate compatibility mode
     if (compatibilityMode !== 'openai-compatible') {
@@ -2680,11 +2724,28 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       console.warn(`[Reasoning-Mode Overhead Warning] Session ${sessionId}: ${thinkingCheck.reason}`);
     }
 
-    // Shadow Mode Reasoning-Effort Optimization (Logging Only)
-    if (incomingReasoning && typeof routingRes.complexityScore === 'number') {
+    const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+
+    // Quality Feedback Tracker: Check if incoming prompt indicates rapid retry after recent canary downgrade (<120s)
+    checkCanaryQualityFeedback({
+      orgId,
+      developerKeyId,
+      clientIp,
+      promptText
+    });
+
+    // Reasoning-Effort Optimization (5% Live Canary + Shadow Mode Logging)
+    let isCanaryApplied = false;
+    const rawHeuristic = classifyComplexityHeuristic(promptText);
+    const effectiveComplexity = (typeof routingRes?.complexityScore === 'number' && routingRes.complexityScore > 0)
+      ? routingRes.complexityScore
+      : (typeof rawHeuristic === 'object' ? (rawHeuristic?.complexityScore || 2) : (Number(rawHeuristic) || 2));
+    const taskCat = routingRes?.category || classifyTaskCategory(promptText);
+
+    if (incomingReasoning) {
       try {
         const reasoningDecision = getOptimizedReasoningEffort({
-          complexityScore: routingRes.complexityScore,
+          complexityScore: effectiveComplexity,
           canonicalReasoning: incomingReasoning,
           reqBody: req.body,
           promptText,
@@ -2692,7 +2753,32 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         });
         
         if (reasoningDecision.isOptimized) {
-          console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+          // Task 5: 5% Live Canary eligibility (non-coding 'general' task category only)
+          const forceCanaryHeader = req.headers['x-saascheck-canary-force'];
+          const isCanary = isCanaryReasoningEligible({
+            taskCategory: taskCat,
+            sessionId,
+            forceCanary: forceCanaryHeader ? (forceCanaryHeader === 'true') : null
+          });
+
+          if (isCanary) {
+            isCanaryApplied = true;
+            req.body = applyOptimizedReasoningToPayload(req.body, reasoningDecision.optimizedReasoning, 'openai');
+            res.setHeader('X-SaaSCheck-Optimized-Reasoning', 'true');
+            console.log(`[Canary Reasoning Optimizer Applied] Session ${sessionId || 'unknown'}: Downgraded effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' on live payload. Injected tracking header.`);
+
+            // Register 120-second tracking event (isolated by org_id + developer_key_id + client_ip)
+            registerCanaryEvent({
+              orgId,
+              developerKeyId,
+              clientIp,
+              promptText,
+              decision: reasoningDecision,
+              sessionId
+            });
+          } else {
+            console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+          }
         }
         
         logShadowReasoningEffortAsync({
@@ -2700,12 +2786,12 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
           developerKeyId,
           sessionId,
           promptLogId: null,
-          complexityScore: routingRes.complexityScore,
+          complexityScore: effectiveComplexity,
           clientTierHint: originalModel,
           decision: reasoningDecision
         });
       } catch (reasoningErr) {
-        console.error(`[Shadow Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
+        console.error(`[Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
       }
     }
 
@@ -2743,7 +2829,10 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       }
     }
     res.set('x-saascheck-reasoning-status', reasoningStatus);
-    const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
+    const extraResponseHeaders = { 
+      'x-saascheck-reasoning-status': reasoningStatus,
+      ...(isCanaryApplied ? { 'x-saascheck-optimized-reasoning': 'true' } : {})
+    };
 
     let wasContextCompacted = false;
     let compactionTelemetry = null;
@@ -3051,6 +3140,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         const decoder = new TextDecoder();
         let isFirstChunk = true;
         let sseBuffer = '';
+        let streamChunkCount = 0;
 
         try {
           while (true) {
@@ -3065,6 +3155,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
               done = resChunk.done;
             }
             if (done) break;
+
+            streamChunkCount++;
 
             if (!res.writableEnded) {
               res.write(value);
@@ -3140,7 +3232,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
         wastedCheapCostUsd,
-        contextCompacted: wasContextCompacted
+        contextCompacted: wasContextCompacted,
+        chunkCount: streamChunkCount
       });
 
       if (diffEvents && diffEvents.length > 0) {
@@ -3346,6 +3439,26 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       });
     }
     const { developer_key_id: developerKeyId, org_id: orgId, user_id: userId, encrypted_upstream_api_key: encryptedUpstreamApiKey, upstream_base_url: upstreamBaseUrl, compatibility_mode: compatibilityMode } = devKeyData;
+    req.keyData = devKeyData;
+
+    // Task 2: High-Performance Pre-Request Rate Limiter Gate (<1ms execution)
+    const rateLimitCheck = checkOrgRateLimit(orgId);
+    res.setHeader('X-RateLimit-Limit-Requests', '60');
+    res.setHeader('X-RateLimit-Remaining-Requests', String(rateLimitCheck.remainingRequests));
+    res.setHeader('X-RateLimit-Limit-Tokens', '50000');
+    res.setHeader('X-RateLimit-Remaining-Tokens', String(rateLimitCheck.remainingTokens));
+
+    if (!rateLimitCheck.allowed) {
+      res.setHeader('Retry-After', String(rateLimitCheck.retryAfterSeconds));
+      return res.status(429).json({
+        error: {
+          message: `Too Many Requests: ${rateLimitCheck.reason}. Please back off and retry.`,
+          type: 'rate_limit_exceeded',
+          code: 429,
+          retry_after_seconds: rateLimitCheck.retryAfterSeconds
+        }
+      });
+    }
 
     // Validate compatibility mode
     if (compatibilityMode !== 'anthropic-compatible') {
@@ -3421,20 +3534,18 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         reasoningStatus = 'native';
       }
     }
-    res.set('x-saascheck-reasoning-status', reasoningStatus);
-    const extraResponseHeaders = { 'x-saascheck-reasoning-status': reasoningStatus };
+    // Reasoning-Effort Optimization (5% Live Canary + Shadow Mode Logging)
+    let isCanaryAppliedAnthropic = false;
+    const rawHeuristicAnthropic = classifyComplexityHeuristic(promptText);
+    const effectiveComplexityAnthropic = (typeof routingRes?.complexityScore === 'number' && routingRes.complexityScore > 0)
+      ? routingRes.complexityScore
+      : (typeof rawHeuristicAnthropic === 'object' ? (rawHeuristicAnthropic?.complexityScore || 2) : (Number(rawHeuristicAnthropic) || 2));
+    const taskCatAnthropic = routingRes?.category || classifyTaskCategory(promptText);
 
-    // Feature 1: Pre-forward thinking/reasoning mode warning check (Non-blocking notification)
-    const thinkingCheck = detectThinkingModeOverhead(req.body, promptText);
-    if (thinkingCheck.isOverhead) {
-      console.warn(`[Reasoning-Mode Overhead Warning] Session ${sessionId}: ${thinkingCheck.reason}`);
-    }
-
-    // Shadow Mode Reasoning-Effort Optimization (Logging Only)
-    if (incomingReasoning && typeof routingRes.complexityScore === 'number') {
+    if (incomingReasoning) {
       try {
         const reasoningDecision = getOptimizedReasoningEffort({
-          complexityScore: routingRes.complexityScore,
+          complexityScore: effectiveComplexityAnthropic,
           canonicalReasoning: incomingReasoning,
           reqBody: req.body,
           promptText,
@@ -3442,7 +3553,30 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         });
         
         if (reasoningDecision.isOptimized) {
-          console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+          const forceCanaryHeader = req.headers['x-saascheck-canary-force'];
+          const isCanary = isCanaryReasoningEligible({
+            taskCategory: taskCatAnthropic,
+            sessionId,
+            forceCanary: forceCanaryHeader ? (forceCanaryHeader === 'true') : null
+          });
+
+          if (isCanary) {
+            isCanaryAppliedAnthropic = true;
+            req.body = applyOptimizedReasoningToPayload(req.body, reasoningDecision.optimizedReasoning, 'anthropic');
+            res.setHeader('X-SaaSCheck-Optimized-Reasoning', 'true');
+            console.log(`[Canary Reasoning Optimizer Applied] Session ${sessionId || 'unknown'}: Downgraded effort on Anthropic payload. Injected tracking header.`);
+
+            registerCanaryEvent({
+              orgId,
+              developerKeyId,
+              clientIp: clientIpAnthropic,
+              promptText,
+              decision: reasoningDecision,
+              sessionId
+            });
+          } else {
+            console.log(`[Shadow Reasoning Optimizer] Session ${sessionId || 'unknown'}: Would downgrade effort from '${reasoningDecision.originalReasoning?.effort}' to '${reasoningDecision.optimizedReasoning?.effort}' (Saved ~${reasoningDecision.estimatedTokenSavings} tokens. Reason: ${reasoningDecision.reasonCode})`);
+          }
         }
         
         logShadowReasoningEffortAsync({
@@ -3450,14 +3584,20 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           developerKeyId,
           sessionId,
           promptLogId: null,
-          complexityScore: routingRes.complexityScore,
+          complexityScore: effectiveComplexityAnthropic,
           clientTierHint: originalModel,
           decision: reasoningDecision
         });
       } catch (reasoningErr) {
-        console.error(`[Shadow Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
+        console.error(`[Reasoning Optimizer Error] Session ${sessionId || 'unknown'}:`, reasoningErr.message);
       }
     }
+
+    res.set('x-saascheck-reasoning-status', reasoningStatus);
+    const extraResponseHeaders = { 
+      'x-saascheck-reasoning-status': reasoningStatus,
+      ...(isCanaryAppliedAnthropic ? { 'x-saascheck-optimized-reasoning': 'true' } : {})
+    };
 
     const trailingPath = req.params[0] || '';
     let cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
@@ -3775,6 +3915,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         const reader = activeReader || upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
         let isFirstChunk = true;
+        let streamChunkCountAnthropic = 0;
 
         try {
           let currentEvent = '';
@@ -3790,6 +3931,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
               done = resChunk.done;
             }
             if (done) break;
+
+            streamChunkCountAnthropic++;
 
             if (!res.writableEnded) {
               res.write(value);
@@ -3848,7 +3991,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
         wastedCheapCostUsd,
-        contextCompacted: wasContextCompacted
+        contextCompacted: wasContextCompacted,
+        chunkCount: streamChunkCountAnthropic
       });
 
       if (breakpointPlan && breakpointPlan.length > 0) {

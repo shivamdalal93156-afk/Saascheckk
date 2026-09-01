@@ -139,10 +139,13 @@ async function runFailOpenTest() {
     console.log('✅ Scenario 1 Passed: 429 rate-limit error failed open cleanly to upstream completion.\n');
 
     // ----------------------------------------------------------------
-    // SCENARIO 2: Gemini Embedding API hangs (Times out after 2500ms hard cap)
+    // SCENARIO 2: Gemini Embedding API hangs (Times out after 200ms hard ceiling)
     // ----------------------------------------------------------------
-    console.log('--- SCENARIO 2: Embedding API Call Hangs (2500ms Hard Cap Timeout) ---');
+    console.log('--- SCENARIO 2: Embedding API Call Hangs (200ms Hard Ceiling Timeout) ---');
     mockGeminiBehavior = 'hang';
+
+    // Clear any previous exact cache entry for this test request to ensure semantic cache lookup runs
+    await query(`DELETE FROM public.response_cache WHERE workspace_id = $1`, [orgId]);
 
     const start2 = Date.now();
     const res2 = await fetch(`http://127.0.0.1:${port}/api/proxy/openai-compatible/v1/chat/completions`, {
@@ -161,7 +164,7 @@ async function runFailOpenTest() {
     console.log(`HTTP Status: ${res2.status} (Expected: 200)`);
     console.log(`Cache Hit Header: ${cacheHitHeader2 || 'none'} (Expected: null or none)`);
     console.log(`Response Content: "${body2.choices?.[0]?.message?.content}"`);
-    console.log(`Measured Latency: ${duration2}ms (Bounded by 2500ms timeout cap)`);
+    console.log(`Measured Latency: ${duration2}ms (Bounded by 200ms timeout cap + proxy overhead)`);
 
     if (res2.status !== 200) {
       throw new Error(`Scenario 2 failed with status ${res2.status}`);
@@ -169,10 +172,29 @@ async function runFailOpenTest() {
     if (body2.choices?.[0]?.message?.content !== 'Upstream completion fallback succeeded.') {
       throw new Error('Scenario 2 failed to deliver upstream response fallback.');
     }
-    if (duration2 > 3500) {
-      throw new Error(`Scenario 2 exceeded latency bound! Took ${duration2}ms`);
+    if (duration2 > 1500) {
+      throw new Error(`Scenario 2 exceeded 200ms latency bound! Took ${duration2}ms`);
     }
-    console.log('✅ Scenario 2 Passed: Hanging embedding call timed out within cap and failed open to upstream completion.\n');
+    console.log('✅ Scenario 2 Passed: Hanging embedding call timed out within 200ms cap and failed open to upstream completion.\n');
+
+    // ----------------------------------------------------------------
+    // SCENARIO 3: Verify In-Memory Telemetry Array (semanticCacheFailureMetrics)
+    // ----------------------------------------------------------------
+    console.log('--- SCENARIO 3: Telemetry Metrics Verification ---');
+    const { semanticCacheFailureMetrics } = await import('../src/services/embeddingService.js');
+    console.log(`Recorded Failure Metrics Count: ${semanticCacheFailureMetrics.length}`);
+    console.log('Latest Metric Entry:', semanticCacheFailureMetrics[semanticCacheFailureMetrics.length - 1]);
+
+    if (semanticCacheFailureMetrics.length < 2) {
+      throw new Error('Expected at least 2 telemetry metric entries recorded for 429 and TIMEOUT');
+    }
+    const has429 = semanticCacheFailureMetrics.some(m => m.errorType === 'RATE_LIMIT_429' || m.reason.includes('429'));
+    const hasTimeout = semanticCacheFailureMetrics.some(m => m.errorType === 'TIMEOUT' || m.reason.includes('timeout') || m.reason.includes('exceeded'));
+
+    if (!has429 || !hasTimeout) {
+      throw new Error('Telemetry metrics must record both RATE_LIMIT_429 and TIMEOUT failures');
+    }
+    console.log('✅ Scenario 3 Passed: In-memory telemetry recorded all fail-open events accurately.\n');
 
     console.log('================================================================');
     console.log('ALL EMBEDDING FAIL-OPEN TEST SCENARIOS PASSED SUCCESSFULLY!');

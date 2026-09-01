@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { extractCanonicalReasoning } from './schemaTranslationService.js';
 import { detectThinkingModeOverhead } from '../routes/proxy.js';
 
@@ -45,6 +46,8 @@ export function getOptimizedReasoningEffort({
   promptText = '',
   clientTierHint = null
 }) {
+  const score = typeof complexityScore === 'object' ? (complexityScore?.complexityScore || 3) : Number(complexityScore ?? 3);
+
   // 1. HARD RULE: Extract canonical reasoning. If client requested NO reasoning, PASS THROUGH UNTOUCHED.
   const reasoning = canonicalReasoning || (reqBody ? extractCanonicalReasoning(reqBody) : null);
   if (!reasoning) {
@@ -58,7 +61,7 @@ export function getOptimizedReasoningEffort({
   }
 
   // 2. HARD RULE: High complexity (score >= 4) is safety floor -> PASS THROUGH UNTOUCHED
-  if (typeof complexityScore === 'number' && complexityScore >= 4) {
+  if (typeof score === 'number' && score >= 4) {
     return {
       isOptimized: false,
       originalReasoning: reasoning,
@@ -80,14 +83,14 @@ export function getOptimizedReasoningEffort({
   let reasonCode = 'unmodified';
 
   // 3. Low Complexity (score <= 2) + High/Medium Effort Requested -> Downgrade candidate
-  if (complexityScore <= 2) {
+  if (score <= 2) {
     if (currentEffort === 'high' || currentEffort === 'xhigh' || currentEffort === 'max' || currentBudget >= 8192) {
       shouldDowngrade = true;
       targetEffort = 'low';
       targetBudget = 2048;
       reasonCode = 'low_complexity_high_effort_downgraded';
     } else if (currentEffort === 'medium' || currentBudget >= 4096) {
-      if (complexityScore === 1 || isFastTier || overheadCheck.isOverhead) {
+      if (score === 1 || isFastTier || overheadCheck.isOverhead) {
         shouldDowngrade = true;
         targetEffort = 'low';
         targetBudget = 2048;
@@ -98,7 +101,7 @@ export function getOptimizedReasoningEffort({
     }
   } 
   // 4. Medium Complexity (score === 3): Downgrade ONLY if explicitly requested via fast/subagent tier model AND overhead
-  else if (complexityScore === 3 && isFastTier && overheadCheck.isOverhead) {
+  else if (score === 3 && isFastTier && overheadCheck.isOverhead) {
     if (currentEffort === 'high' || currentEffort === 'max' || currentBudget >= 16384) {
       shouldDowngrade = true;
       targetEffort = 'medium';
@@ -183,6 +186,234 @@ export function applyOptimizedReasoningToPayload(reqBody, optimizedReasoning, ta
   return payload;
 }
 
+// 120-second Canary Quality Feedback Tracking Store (Composite signature isolation: org_id:developer_key_id:client_ip)
+const CANARY_TRACKING_WINDOW_MS = 120 * 1000;
+const MAX_CANARY_TRACKER_ENTRIES = 5000; // Hard volume ceiling preventing heap exhaustion
+const canaryTrackerStore = new Map();
+
+/**
+ * Generates low-overhead, deterministic crypto hashes of user prompt text for context verification.
+ * Avoids storing raw prompt strings in memory.
+ */
+function computePromptHash(promptText) {
+  const text = (promptText || '').trim();
+  if (!text) return '';
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
+
+function computePrefixHash(promptText) {
+  const text = (promptText || '').trim();
+  if (!text) return '';
+  return crypto.createHash('sha256').update(text.slice(0, 50)).digest('hex');
+}
+
+/**
+ * Resets canary tracking store (for unit tests).
+ */
+export function resetCanaryTracker() {
+  for (const entry of canaryTrackerStore.values()) {
+    if (entry.cleanupTimer) clearTimeout(entry.cleanupTimer);
+  }
+  canaryTrackerStore.clear();
+}
+
+/**
+ * Gets number of active tracking entries in canary store.
+ */
+export function getCanaryTrackerSize() {
+  return canaryTrackerStore.size;
+}
+
+/**
+ * Determines whether a request qualifies for the 5% live canary test.
+ * Conditions:
+ * 1. Task category MUST be 'general' (non-coding / non-critical).
+ * 2. Exactly 5% canary selection (deterministic hash of sessionId or random).
+ * 
+ * @param {Object} params { taskCategory, sessionId, forceCanary }
+ * @returns {boolean} isCanary
+ */
+export function isCanaryReasoningEligible({ taskCategory = 'general', sessionId = null, forceCanary = null } = {}) {
+  if (forceCanary !== null && forceCanary !== undefined) {
+    return Boolean(forceCanary);
+  }
+
+  // Non-coding, non-critical traffic only
+  if (taskCategory !== 'general') {
+    return false;
+  }
+
+  // Deterministic 5% hash partition if sessionId is present
+  if (sessionId && typeof sessionId === 'string') {
+    let hash = 0;
+    for (let i = 0; i < sessionId.length; i++) {
+      hash = (hash * 31 + sessionId.charCodeAt(i)) % 100;
+    }
+    return Math.abs(hash) < 5;
+  }
+
+  return Math.random() < 0.05;
+}
+
+/**
+ * Registers an active canary downgrade event with 120-second tracking.
+ * Isolated by composite signature: org_id + developer_key_id + client_ip.
+ * Automatically purges via setTimeout and enforces 5,000 maximum entry LRU ceiling.
+ * 
+ * @param {Object} params { orgId, developerKeyId, clientIp, promptText, decision, sessionId }
+ */
+export function registerCanaryEvent({ orgId, developerKeyId, clientIp = '0.0.0.0', promptText = '', decision, sessionId }) {
+  const trackingKey = `${orgId || 'no-org'}:${developerKeyId || 'no-key'}:${clientIp || '0.0.0.0'}`;
+
+  // Enforce self-evicting LRU capacity bound of 5,000 entries
+  while (canaryTrackerStore.size >= MAX_CANARY_TRACKER_ENTRIES) {
+    const oldestKey = canaryTrackerStore.keys().next().value;
+    if (!oldestKey) break;
+    const stale = canaryTrackerStore.get(oldestKey);
+    if (stale?.cleanupTimer) clearTimeout(stale.cleanupTimer);
+    canaryTrackerStore.delete(oldestKey);
+  }
+
+  // Clear any existing timer for this composite key
+  const existing = canaryTrackerStore.get(trackingKey);
+  if (existing && existing.cleanupTimer) {
+    clearTimeout(existing.cleanupTimer);
+  }
+
+  const timer = setTimeout(() => {
+    canaryTrackerStore.delete(trackingKey);
+  }, CANARY_TRACKING_WINDOW_MS);
+  if (timer.unref) timer.unref();
+
+  const entry = {
+    trackingKey,
+    orgId,
+    developerKeyId,
+    clientIp,
+    sessionId,
+    appliedAt: Date.now(),
+    promptHash: computePromptHash(promptText),
+    prefixHash: computePrefixHash(promptText),
+    messageCount: 1,
+    decision,
+    cleanupTimer: timer
+  };
+
+  canaryTrackerStore.set(trackingKey, entry);
+  return entry;
+}
+
+/**
+ * Inspects subsequent user interaction within the 120-second window to detect quality degradation.
+ * Signs of degradation:
+ * - Immediate follow-up prompt with matching/retry context (<120s)
+ * - IDE abort signal
+ * - Short prompt loop
+ * 
+ * @param {Object} params { orgId, developerKeyId, clientIp, promptText, isAborted }
+ * @returns {Object|null} degradationResult
+ */
+export function checkCanaryQualityFeedback({ orgId, developerKeyId, clientIp = '0.0.0.0', promptText = '', isAborted = false }) {
+  const trackingKey = `${orgId || 'no-org'}:${developerKeyId || 'no-key'}:${clientIp || '0.0.0.0'}`;
+  const tracked = canaryTrackerStore.get(trackingKey);
+  if (!tracked) return null;
+
+  const now = Date.now();
+  const elapsedSec = (now - tracked.appliedAt) / 1000;
+  if (elapsedSec > 120) {
+    if (tracked.cleanupTimer) clearTimeout(tracked.cleanupTimer);
+    canaryTrackerStore.delete(trackingKey);
+    return null;
+  }
+
+  let failureReason = null;
+  const currentPrompt = (promptText || '').trim();
+
+  if (isAborted) {
+    failureReason = 'ide_abort_signal';
+  } else if (currentPrompt) {
+    const currentHash = computePromptHash(currentPrompt);
+    const currentPrefixHash = computePrefixHash(currentPrompt);
+    if ((tracked.promptHash && currentHash === tracked.promptHash) || (tracked.prefixHash && currentPrefixHash === tracked.prefixHash)) {
+      failureReason = 'rapid_context_retry_loop';
+    }
+  }
+
+  if (failureReason) {
+    console.warn(`🚨 [Canary Reasoning Optimizer Quality Degradation Alert] Key ${trackingKey} encountered quality failure '${failureReason}' within ${elapsedSec.toFixed(1)}s of reasoning downgrade.`);
+
+    logCanaryQualityFailureAsync({
+      orgId,
+      developerKeyId,
+      clientIp,
+      sessionId: tracked.sessionId,
+      failureReason,
+      elapsedSeconds: elapsedSec,
+      decision: tracked.decision
+    });
+
+    if (tracked.cleanupTimer) clearTimeout(tracked.cleanupTimer);
+    canaryTrackerStore.delete(trackingKey);
+
+    return {
+      isDegradation: true,
+      failureReason,
+      elapsedSeconds: elapsedSec,
+      trackingKey
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Asynchronously logs quality failure alerts to shadow_reasoning_effort_log.
+ */
+export async function logCanaryQualityFailureAsync({
+  orgId,
+  developerKeyId,
+  clientIp,
+  sessionId,
+  failureReason,
+  elapsedSeconds,
+  decision
+}) {
+  try {
+    const isValidUuid = (str) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str || '');
+    const safeOrgId = isValidUuid(orgId) ? orgId : null;
+    const safeDevKeyId = isValidUuid(developerKeyId) ? developerKeyId : null;
+    const safeSessionId = isValidUuid(sessionId) ? sessionId : null;
+
+    if (!safeOrgId) return;
+
+    const { query } = await import('../config/db.js');
+    await query(
+      `INSERT INTO public.shadow_reasoning_effort_log (
+        org_id, developer_key_id, session_id,
+        complexity_score, client_tier_hint,
+        original_effort, original_budget_tokens,
+        optimized_effort, optimized_budget_tokens,
+        reason_code, estimated_tokens_saved, timestamp
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())`,
+      [
+        safeOrgId,
+        safeDevKeyId,
+        safeSessionId,
+        1,
+        `canary_degraded:${failureReason}`,
+        decision?.originalReasoning?.effort || null,
+        decision?.originalReasoning?.budgetTokens || null,
+        decision?.optimizedReasoning?.effort || null,
+        decision?.optimizedReasoning?.budgetTokens || null,
+        `CANARY_QUALITY_FAILURE:${failureReason}:${Math.round(elapsedSeconds)}s`,
+        0
+      ]
+    );
+  } catch (err) {
+    console.warn('[Canary Quality Failure Log Warning]', err.message);
+  }
+}
+
 /**
  * Asynchronous out-of-band logging for Shadow Mode Reasoning-Effort Optimization decisions.
  * Mirrors the established Model Routing shadow-log pattern.
@@ -197,6 +428,15 @@ export async function logShadowReasoningEffortAsync({
   decision
 }) {
   try {
+    const isValidUuid = (str) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str || '');
+    const safeOrgId = isValidUuid(orgId) ? orgId : null;
+    const safeDevKeyId = isValidUuid(developerKeyId) ? developerKeyId : null;
+    const safeSessionId = isValidUuid(sessionId) ? sessionId : null;
+    const safePromptLogId = isValidUuid(promptLogId) ? promptLogId : null;
+    const numericScore = typeof complexityScore === 'object' ? (complexityScore?.complexityScore || 2) : (Number(complexityScore) || 2);
+
+    if (!safeOrgId) return;
+
     // We import query inline to avoid circular dependencies or massive imports if not needed at top
     const { query } = await import('../config/db.js');
 
@@ -209,11 +449,11 @@ export async function logShadowReasoningEffortAsync({
         reason_code, estimated_tokens_saved, timestamp
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())`,
       [
-        orgId,
-        developerKeyId,
-        sessionId || null,
-        promptLogId || null,
-        complexityScore,
+        safeOrgId,
+        safeDevKeyId,
+        safeSessionId,
+        safePromptLogId,
+        numericScore,
         clientTierHint || null,
         decision.originalReasoning?.effort || null,
         decision.originalReasoning?.budgetTokens || null,

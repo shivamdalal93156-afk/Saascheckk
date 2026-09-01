@@ -65,6 +65,39 @@ export function extractFilePathsFromText(text) {
 }
 
 /**
+ * Extracts all fenced code blocks (```...```) from candidate turns.
+ * Preserves exact code blocks with their triple-backtick fences intact.
+ * 
+ * @param {Array} candidateTurns Array of { turnIndex, role, text }
+ * @returns {Array} Array of { turnIndex, codeBlock }
+ */
+export function extractFencedCodeBlocksFromTurns(candidateTurns) {
+  if (!Array.isArray(candidateTurns)) return [];
+  const codeBlocks = [];
+
+  // Match all markdown code blocks wrapped in ```...``` (non-greedy, including multiline and language tags)
+  const codeFenceRegex = /```[\w-]*\r?\n[\s\S]*?\r?\n```|```[\s\S]*?```/g;
+
+  for (const turn of candidateTurns) {
+    if (!turn || !turn.text) continue;
+    const matches = turn.text.match(codeFenceRegex);
+    if (matches && matches.length > 0) {
+      for (const block of matches) {
+        const trimmed = block.trim();
+        if (trimmed.length > 6) { // Ensure substantive block beyond bare ``` ```
+          codeBlocks.push({
+            turnIndex: turn.turnIndex,
+            codeBlock: trimmed
+          });
+        }
+      }
+    }
+  }
+
+  return codeBlocks;
+}
+
+/**
  * Helper to extract substantive subject keywords (excluding common English stopwords).
  */
 export function extractSubjectKeywords(text) {
@@ -628,8 +661,15 @@ export function generateDeterministicTurnSummary(compactedTurns) {
 
 /**
  * Formats validated summary object into standard markdown compact block.
+ * Preserves structural code blocks verbatim inside ## Preserved Structural Code Blocks if present.
+ * 
+ * @param {Object} summaryObj
+ * @param {number} startTurn
+ * @param {number} endTurn
+ * @param {Array} preservedCodeBlocks Array of { turnIndex, codeBlock }
+ * @returns {string} compactedMarkdown
  */
-export function formatCompactedBlock(summaryObj, startTurn, endTurn) {
+export function formatCompactedBlock(summaryObj, startTurn, endTurn, preservedCodeBlocks = []) {
   let block = `<compacted_context start_turn="${startTurn}" end_turn="${endTurn}" status="verified_grounded">\n`;
   block += `[Context Summary of Earlier Turns ${startTurn} to ${endTurn} (Superseded file states and tool executions compacted)]:\n\n`;
 
@@ -663,6 +703,26 @@ export function formatCompactedBlock(summaryObj, startTurn, endTurn) {
       block += `- ${q.text} (Turn ${q.source_turn_index})\n`;
     }
     block += '\n';
+  }
+
+  // Preserved Structural Code Blocks (Intent-Anchored Code Preservation)
+  const codeBlocksToInclude = Array.isArray(preservedCodeBlocks) && preservedCodeBlocks.length > 0
+    ? preservedCodeBlocks
+    : (Array.isArray(summaryObj?.preserved_code_blocks) ? summaryObj.preserved_code_blocks : []);
+
+  if (codeBlocksToInclude.length > 0) {
+    block += `## Preserved Structural Code Blocks\n`;
+    for (const b of codeBlocksToInclude) {
+      const blockStr = typeof b === 'string' ? b : (b.codeBlock || b.rawBlock || '');
+      const turnNum = b.turnIndex ? ` (Turn ${b.turnIndex})` : '';
+      if (blockStr) {
+        if (turnNum) {
+          block += `### Preserved Code${turnNum}\n${blockStr}\n\n`;
+        } else {
+          block += `${blockStr}\n\n`;
+        }
+      }
+    }
   }
 
   block += `</compacted_context>`;
@@ -834,10 +894,13 @@ export async function compactSessionContext(sessionId, requestBody, options = {}
     };
   }
 
+  // Step 3.5: Extract Fenced Code Blocks from Candidate Turns for Intent-Anchored Code Preservation
+  const preservedCodeBlocks = extractFencedCodeBlocksFromTurns(candidateTurns);
+
   // Step 4: Format Compacted Block and Replace Candidate Turns
   const startTurnIndex = candidateTurns[0].turnIndex;
   const endTurnIndex = candidateTurns[candidateTurns.length - 1].turnIndex;
-  const compactedMarkdown = formatCompactedBlock(rawSummary, startTurnIndex, endTurnIndex);
+  const compactedMarkdown = formatCompactedBlock(rawSummary, startTurnIndex, endTurnIndex, preservedCodeBlocks);
   const summaryTokens = estimateTokens(compactedMarkdown);
   const tokensSaved = Math.max(0, candidateTokens - summaryTokens);
 
@@ -865,13 +928,15 @@ export async function compactSessionContext(sessionId, requestBody, options = {}
     originalTokens: candidateTokens,
     summaryTokens,
     tokensSaved,
+    preservedCodeBlocksCount: preservedCodeBlocks.length,
     groundingPassed: true,
     wasCompacted: true,
     summaryObj: rawSummary,
     details: {
       ...groundingRes.details,
       triggerType: supersededCheck.triggerType,
-      routingTransition: supersededCheck.routingTransition
+      routingTransition: supersededCheck.routingTransition,
+      preservedCodeBlocksCount: preservedCodeBlocks.length
     }
   };
 

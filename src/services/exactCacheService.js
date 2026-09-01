@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { query } from '../config/db.js';
-import { generateEmbedding } from './embeddingService.js';
+import { generateEmbedding, recordSemanticCacheFailure } from './embeddingService.js';
 import { shouldExcludeFromCacheDueToPersonalization } from './cacheEligibilityService.js';
 
 /**
@@ -396,10 +396,11 @@ export async function checkSemanticCache(workspaceId, systemPromptHash, userQuer
 
   const isLegacyNumeric = typeof optionsOrThreshold === 'number';
   const options = isLegacyNumeric ? { numericThreshold: optionsOrThreshold, disableJudge: true } : (optionsOrThreshold || {});
+  const startTime = Date.now();
 
   try {
-    // Generate 768-dim query embedding
-    const queryVector = await generateEmbedding(userQueryText);
+    // Generate 768-dim query embedding with strict 200ms Promise.race timeout ceiling
+    const queryVector = await generateEmbedding(userQueryText, { timeoutMs: 200 });
     const vectorString = `[${queryVector.join(',')}]`;
 
     // Cosine Similarity = 1 - (embedding <=> query_vector)
@@ -506,6 +507,18 @@ export async function checkSemanticCache(workspaceId, systemPromptHash, userQuer
       judgeLatencyMs: judgeResult.latencyMs
     };
   } catch (err) {
+    const latencyMs = Date.now() - startTime;
+    const isTimeout = /timeout|aborted|exceeded/i.test(err.message || '');
+    const is429 = /429|quota/i.test(err.message || '');
+    const errorType = isTimeout ? 'TIMEOUT' : (is429 ? 'RATE_LIMIT_429' : 'EMBEDDING_API_ERROR');
+
+    recordSemanticCacheFailure({
+      orgId: workspaceId,
+      errorType,
+      latencyMs,
+      reason: err.message
+    });
+
     console.warn(`[Semantic Cache Check Fail-Open] ${err.message}`);
     return null;
   }

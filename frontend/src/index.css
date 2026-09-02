@@ -96,32 +96,32 @@
 
 @layer base {
   :root {
-    --background: #0A0A0A;
-    --foreground: #fafafa;
-    --primary: #3b82f6;
+    --background: #f8fafc;
+    --foreground: #09090b;
+    --primary: #2563eb;
     --primary-foreground: #ffffff;
-    --secondary: #18181b;
-    --secondary-foreground: #fafafa;
-    --card: #121215;
-    --card-foreground: #fafafa;
-    --surface: #121215;
-    --surface-deep: #0A0A0A;
-    --surface-variant: #18181b;
-    --on-surface-variant: #a1a1aa;
-    --surface-dim: #0e0e0e;
-    --surface-container-lowest: #09090b;
-    --surface-container-low: #141416;
-    --surface-container: #18181b;
-    --surface-container-high: #27272a;
-    --surface-container-highest: #3f3f46;
-    --border: #262626;
-    --border-subtle: #262626;
-    --border-active: #404040;
-    --outline: #27272a;
-    --muted: #18181b;
-    --muted-foreground: #a1a1aa;
-    --accent: #27272a;
-    --accent-foreground: #fafafa;
+    --secondary: #f1f5f9;
+    --secondary-foreground: #0f172a;
+    --card: #ffffff;
+    --card-foreground: #09090b;
+    --surface: #ffffff;
+    --surface-deep: #f8fafc;
+    --surface-variant: #f1f5f9;
+    --on-surface-variant: #64748b;
+    --surface-dim: #e2e8f0;
+    --surface-container-lowest: #ffffff;
+    --surface-container-low: #f8fafc;
+    --surface-container: #f1f5f9;
+    --surface-container-high: #e2e8f0;
+    --surface-container-highest: #cbd5e1;
+    --border: #e2e8f0;
+    --border-subtle: #f1f5f9;
+    --border-active: #94a3b8;
+    --outline: #cbd5e1;
+    --muted: #f1f5f9;
+    --muted-foreground: #64748b;
+    --accent: #f1f5f9;
+    --accent-foreground: #0f172a;
     --error: #ef4444;
     --on-error: #ffffff;
     --accent-gradient: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
@@ -198,11 +198,17 @@ body {
   background-color: var(--color-surface-deep);
   color: var(--color-on-surface);
   font-family: var(--font-body-md);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .glass-panel {
-  background: rgba(28, 28, 30, 0.6);
+  background: rgba(255, 255, 255, 0.8);
   backdrop-filter: blur(20px);
+  border: 1px solid var(--color-border);
+}
+
+.dark .glass-panel {
+  background: rgba(28, 28, 30, 0.6);
   border: 1px solid var(--color-border-subtle);
 }
 

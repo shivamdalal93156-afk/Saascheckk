@@ -65,6 +65,26 @@
       "dest": "frontend/$1"
     },
     {
+  "src": "/sitemap.xml",
+  "dest": "frontend/sitemap.xml"
+},
+{
+  "src": "/robots.txt",
+  "dest": "frontend/robots.txt"
+},
+{
+  "src": "/install.sh",
+  "dest": "frontend/install.sh"
+},
+{
+  "src": "/install.ps1",
+  "dest": "frontend/install.ps1"
+},
+{
+  "src": "/assets/(.*)",
+  "dest": "frontend/assets/$1"
+},
+    {
       "handle": "filesystem"
     },
     {

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+j#!/usr/bin/env bash
 # SaaSCheck one-line installer for Claude Code and OpenCode
 # Usage: curl -s https://saascheck.software/install.sh | bash
 #    or: curl -s https://saascheck.software/install.sh | bash -s sk-sc-dev-xxxxxxxx
@@ -15,7 +15,7 @@ echo ""
 if [ -n "$1" ]; then
   DEV_KEY="$1"
 else
-  read -rp "Paste your SaaSCheck dev key (sk-sc-dev-...): " DEV_KEY
+  read -rp "Paste your SaaSCheck dev key (sk-sc-dev-...): " DEV_KEY < /dev/tty
 fi
 
 if [ -z "$DEV_KEY" ]; then

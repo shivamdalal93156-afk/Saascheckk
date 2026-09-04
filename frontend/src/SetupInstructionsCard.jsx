@@ -27,7 +27,14 @@ export default function SetupInstructionsCard({
 }) {
   const [activeTab, setActiveTab] = useState('cmd');
   const [copied, setCopied] = useState(false);
+  const [copiedQuick, setCopiedQuick] = useState(null);
   const [localKeyIndex, setLocalKeyIndex] = useState(0);
+
+  const handleCopyCommand = (text, id) => {
+    navigator.clipboard.writeText(text);
+    setCopiedQuick(id);
+    setTimeout(() => setCopiedQuick(null), 2000);
+  };
 
   const effectiveKey = allKeys.length > 0
     ? (allKeys.find(k => k.id === selectedKeyId)?.virtual_key || allKeys[localKeyIndex]?.virtual_key || virtualKey)
@@ -165,6 +172,53 @@ EOF`;
             </select>
           </div>
         )}
+      </div>
+
+      {/* Set up in one command block */}
+      <div className="bg-secondary/40 border border-border rounded-lg p-4 space-y-3">
+        <p className="text-xs font-semibold text-foreground">
+          Set up in one command — copy the key above, then run this and paste it when asked:
+        </p>
+
+        <div className="space-y-2">
+          {/* Mac/Linux */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-background border border-border rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 overflow-x-auto">
+              <span className="text-muted-foreground font-semibold text-xs shrink-0">Mac/Linux:</span>
+              <code className="text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">curl -s https://www.saascheck.software/install.sh | bash</code>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCopyCommand('curl -s https://www.saascheck.software/install.sh | bash', 'quick-mac')}
+              className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all self-end sm:self-auto shrink-0 cursor-pointer"
+            >
+              {copiedQuick === 'quick-mac' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedQuick === 'quick-mac' ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+
+          {/* Windows */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-background border border-border rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 overflow-x-auto">
+              <span className="text-muted-foreground font-semibold text-xs shrink-0">Windows:</span>
+              <code className="text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">irm https://www.saascheck.software/install.ps1 | iex</code>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCopyCommand('irm https://www.saascheck.software/install.ps1 | iex', 'quick-win')}
+              className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all self-end sm:self-auto shrink-0 cursor-pointer"
+            >
+              {copiedQuick === 'quick-win' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedQuick === 'quick-win' ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="text-center pt-1">
+          <span className="text-[11px] font-semibold text-muted-foreground tracking-wider uppercase">
+            — or set up manually below —
+          </span>
+        </div>
       </div>
 
       {/* Tab Switcher */}

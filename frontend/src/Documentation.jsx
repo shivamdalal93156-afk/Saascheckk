@@ -358,6 +358,85 @@ curl https://api.saascheck.software/proxy/anthropic-compatible/v1/messages \\
           </div>
         </section>
 
+        {/* Quick Setup Section */}
+        <section className="bg-gradient-to-br from-[#121212] to-[#161616] border border-[#262626] rounded-2xl p-6 sm:p-8 shadow-xl space-y-6">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-400 font-semibold">
+              <Zap size={14} className="text-indigo-400" />
+              <span>Automated Setup</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Quick Setup
+            </h2>
+            <p className="text-sm text-gray-300">
+              Run one command, paste your dev key when prompted, restart your terminal.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Mac/Linux */}
+            <div className="bg-[#0e0e0e] border border-[#262626] rounded-xl p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-300">Mac/Linux:</span>
+                <button
+                  onClick={() => handleCopy('curl -s https://www.saascheck.software/install.sh | bash', 'quick-mac')}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-xs text-gray-300 hover:text-white transition-colors cursor-pointer border border-white/10"
+                >
+                  {copiedId === 'quick-mac' ? (
+                    <>
+                      <Check size={12} className="text-emerald-400" />
+                      <span className="text-emerald-400 font-semibold">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={12} />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="font-mono text-xs p-3 bg-black/60 border border-white/5 rounded-lg text-emerald-400 overflow-x-auto">
+                <code>curl -s https://www.saascheck.software/install.sh | bash</code>
+              </pre>
+            </div>
+
+            {/* Windows (PowerShell) */}
+            <div className="bg-[#0e0e0e] border border-[#262626] rounded-xl p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-300">Windows (PowerShell):</span>
+                <button
+                  onClick={() => handleCopy('irm https://www.saascheck.software/install.ps1 | iex', 'quick-win')}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-xs text-gray-300 hover:text-white transition-colors cursor-pointer border border-white/10"
+                >
+                  {copiedId === 'quick-win' ? (
+                    <>
+                      <Check size={12} className="text-emerald-400" />
+                      <span className="text-emerald-400 font-semibold">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={12} />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="font-mono text-xs p-3 bg-black/60 border border-white/5 rounded-lg text-emerald-400 overflow-x-auto">
+                <code>irm https://www.saascheck.software/install.ps1 | iex</code>
+              </pre>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2 text-xs text-gray-300 leading-relaxed">
+            <p>
+              This detects Claude Code and/or OpenCode if installed and configures both automatically — it only edits the SaaSCheck-related fields in your config, nothing else is touched or overwritten. If you were previously signed into a personal Claude subscription, run <code className="px-1.5 py-0.5 rounded bg-black/60 text-indigo-300 font-mono">/logout</code> inside claude once afterward.
+            </p>
+            <p className="text-gray-400 font-medium">
+              Prefer to see exactly what's happening? Manual steps for each tool are below.
+            </p>
+          </div>
+        </section>
+
         {/* Interactive Quickstart Section */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

@@ -1,4 +1,4 @@
-j#!/usr/bin/env bash
+#!/usr/bin/env bash
 # SaaSCheck one-line installer for Claude Code and OpenCode
 # Usage: curl -s https://saascheck.software/install.sh | bash
 #    or: curl -s https://saascheck.software/install.sh | bash -s sk-sc-dev-xxxxxxxx

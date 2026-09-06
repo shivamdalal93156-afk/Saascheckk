@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Activity,
   Layers,
@@ -340,6 +340,62 @@ export default function App() {
   const [editName, setEditName] = useState('');
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState('');
+
+  const profileDropdownTimeoutRef = useRef(null);
+  const profileDropdownRef = useRef(null);
+  const notificationDropdownRef = useRef(null);
+
+  const handleProfileMouseEnter = () => {
+    if (profileDropdownTimeoutRef.current) {
+      clearTimeout(profileDropdownTimeoutRef.current);
+      profileDropdownTimeoutRef.current = null;
+    }
+    setShowProfileDropdown(true);
+    setShowNotificationDropdown(false);
+  };
+
+  const handleProfileMouseLeave = () => {
+    if (profileDropdownTimeoutRef.current) {
+      clearTimeout(profileDropdownTimeoutRef.current);
+    }
+    // Keep profile dropdown visible for 3 seconds after mouse leaves
+    profileDropdownTimeoutRef.current = setTimeout(() => {
+      setShowProfileDropdown(false);
+    }, 3000);
+  };
+
+  const handleProfileToggle = () => {
+    if (profileDropdownTimeoutRef.current) {
+      clearTimeout(profileDropdownTimeoutRef.current);
+      profileDropdownTimeoutRef.current = null;
+    }
+    setShowProfileDropdown(prev => !prev);
+    setShowNotificationDropdown(false);
+  };
+
+  // Close dropdowns on outside click and cleanup timer
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (profileDropdownRef.current && !profileDropdownRef.current.contains(event.target)) {
+        if (profileDropdownTimeoutRef.current) {
+          clearTimeout(profileDropdownTimeoutRef.current);
+          profileDropdownTimeoutRef.current = null;
+        }
+        setShowProfileDropdown(false);
+      }
+      if (notificationDropdownRef.current && !notificationDropdownRef.current.contains(event.target)) {
+        setShowNotificationDropdown(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      if (profileDropdownTimeoutRef.current) {
+        clearTimeout(profileDropdownTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Fetch notifications
   const fetchNotifications = async () => {
@@ -1304,13 +1360,17 @@ export default function App() {
             <div className="flex items-center gap-3 relative">
 
               {/* Bell Icon with dynamic alerts dropdown */}
-              <div className="relative">
+              <div className="relative" ref={notificationDropdownRef}>
                 <button
                   onClick={() => {
+                    if (profileDropdownTimeoutRef.current) {
+                      clearTimeout(profileDropdownTimeoutRef.current);
+                      profileDropdownTimeoutRef.current = null;
+                    }
                     setShowNotificationDropdown(!showNotificationDropdown);
                     setShowProfileDropdown(false);
                   }}
-                  className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-transform duration-200 hover:scale-110 relative"
+                  className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-transform duration-200 hover:scale-110 relative cursor-pointer"
                   title="Notifications"
                 >
                   <Bell className="w-4.5 h-4.5" />
@@ -1377,16 +1437,18 @@ export default function App() {
 
               {/* User Profile Info & Dropdown Trigger */}
               <div 
+                ref={profileDropdownRef}
                 className="relative"
-                onMouseEnter={() => {
-                  setShowProfileDropdown(true);
-                  setShowNotificationDropdown(false);
-                }}
-                onMouseLeave={() => setShowProfileDropdown(false)}
+                onMouseEnter={handleProfileMouseEnter}
+                onMouseLeave={handleProfileMouseLeave}
               >
-                <div
-                  className="flex items-center gap-2.5 group cursor-pointer"
+                <button
+                  type="button"
+                  onClick={handleProfileToggle}
+                  className="flex items-center gap-2.5 group cursor-pointer text-left focus:outline-none"
                   title={currentUser?.name || 'User Profile'}
+                  aria-expanded={showProfileDropdown}
+                  aria-haspopup="true"
                 >
                   <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-xs text-primary transition-all duration-300 group-hover:scale-105 ring-2 ring-primary/20 group-hover:ring-primary/40">
                     {currentUser?.initials || 'US'}
@@ -1395,33 +1457,46 @@ export default function App() {
                     <span className="text-xs font-bold text-foreground">{currentUser?.name || 'User'}</span>
                     <span className="text-[9px] text-muted-foreground">{currentUser?.email || ''}</span>
                   </div>
-                </div>
+                </button>
 
-                {/* Profile actions dropdown (Animated In/Out via CSS) */}
+                {/* Profile actions dropdown with invisible hover bridge & 3-sec timer retention */}
                 <div 
-                  className={`absolute right-0 mt-2 w-48 bg-card border border-border rounded-xl shadow-2xl z-50 p-2 space-y-1 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
+                  className={`absolute right-0 top-full pt-1.5 w-48 z-50 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible pointer-events-auto' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
                 >
-                  <div className="px-3 py-2 border-b border-border/60">
-                    <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Signed In As</p>
-                    <p className="text-xs font-bold text-foreground truncate">{currentUser?.name || 'User'}</p>
+                  <div className="bg-card border border-border rounded-xl shadow-2xl p-2 space-y-1">
+                    <div className="px-3 py-2 border-b border-border/60">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">Signed In As</p>
+                      <p className="text-xs font-bold text-foreground truncate">{currentUser?.name || 'User'}</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (profileDropdownTimeoutRef.current) {
+                          clearTimeout(profileDropdownTimeoutRef.current);
+                          profileDropdownTimeoutRef.current = null;
+                        }
+                        setEditName(currentUser?.name || '');
+                        setEditError('');
+                        setShowEditProfileModal(true);
+                        setShowProfileDropdown(false);
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer"
+                    >
+                      Edit Profile
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (profileDropdownTimeoutRef.current) {
+                          clearTimeout(profileDropdownTimeoutRef.current);
+                          profileDropdownTimeoutRef.current = null;
+                        }
+                        setShowProfileDropdown(false);
+                        handleLogout();
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
                   </div>
-                  <button
-                    onClick={() => {
-                      setEditName(currentUser?.name || '');
-                      setEditError('');
-                      setShowEditProfileModal(true);
-                      setShowProfileDropdown(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-colors"
-                  >
-                    Edit Profile
-                  </button>
-                  <button
-                    onClick={handleLogout}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-destructive hover:bg-destructive/10 transition-colors"
-                  >
-                    Sign Out
-                  </button>
                 </div>
               </div>
 

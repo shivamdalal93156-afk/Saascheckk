@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Key,
   Activity,
@@ -30,6 +30,56 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [editName, setEditName] = useState('');
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState('');
+
+  const profileDropdownTimeoutRef = useRef(null);
+  const profileDropdownRef = useRef(null);
+
+  const handleProfileMouseEnter = () => {
+    if (profileDropdownTimeoutRef.current) {
+      clearTimeout(profileDropdownTimeoutRef.current);
+      profileDropdownTimeoutRef.current = null;
+    }
+    setShowProfileDropdown(true);
+  };
+
+  const handleProfileMouseLeave = () => {
+    if (profileDropdownTimeoutRef.current) {
+      clearTimeout(profileDropdownTimeoutRef.current);
+    }
+    // Keep profile dropdown visible for 3 seconds after cursor leaves
+    profileDropdownTimeoutRef.current = setTimeout(() => {
+      setShowProfileDropdown(false);
+    }, 3000);
+  };
+
+  const handleProfileToggle = () => {
+    if (profileDropdownTimeoutRef.current) {
+      clearTimeout(profileDropdownTimeoutRef.current);
+      profileDropdownTimeoutRef.current = null;
+    }
+    setShowProfileDropdown(prev => !prev);
+  };
+
+  // Close dropdowns on click outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (profileDropdownRef.current && !profileDropdownRef.current.contains(event.target)) {
+        if (profileDropdownTimeoutRef.current) {
+          clearTimeout(profileDropdownTimeoutRef.current);
+          profileDropdownTimeoutRef.current = null;
+        }
+        setShowProfileDropdown(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      if (profileDropdownTimeoutRef.current) {
+        clearTimeout(profileDropdownTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Keys state
   const [keysList, setKeysList] = useState([]);
@@ -386,10 +436,18 @@ export default function DeveloperPortal({ token, onLogout }) {
         </div>
 
         {/* User Profile Info & Dropdown Trigger */}
-        <div className="relative">
+        <div 
+          ref={profileDropdownRef}
+          className="relative"
+          onMouseEnter={handleProfileMouseEnter}
+          onMouseLeave={handleProfileMouseLeave}
+        >
           <button
-            onClick={() => setShowProfileDropdown(!showProfileDropdown)}
-            className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-secondary border border-transparent hover:border-border transition-all"
+            type="button"
+            onClick={handleProfileToggle}
+            className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-secondary border border-transparent hover:border-border transition-all cursor-pointer text-left focus:outline-none"
+            aria-expanded={showProfileDropdown}
+            aria-haspopup="true"
           >
             <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center text-xs font-bold font-mono">
               {currentUser?.initials || 'US'}
@@ -401,31 +459,44 @@ export default function DeveloperPortal({ token, onLogout }) {
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
           </button>
 
-          {/* Profile actions dropdown */}
-          {showProfileDropdown && (
-            <div className="absolute right-0 top-11 z-50 w-56 rounded-xl bg-card border border-border p-1.5 shadow-xl animate-fade-in text-left">
+          {/* Profile actions dropdown with invisible bridge & 3-sec timer retention */}
+          <div 
+            className={`absolute right-0 top-full pt-1.5 z-50 w-56 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible pointer-events-auto' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
+          >
+            <div className="rounded-xl bg-card border border-border p-1.5 shadow-xl">
               <div className="px-3 py-2 border-b border-border/60">
                 <div className="text-xs font-bold text-foreground truncate">{currentUser?.name}</div>
                 <div className="text-[10px] text-muted-foreground truncate font-mono mt-0.5">{currentUser?.email}</div>
               </div>
               <button
                 onClick={() => {
+                  if (profileDropdownTimeoutRef.current) {
+                    clearTimeout(profileDropdownTimeoutRef.current);
+                    profileDropdownTimeoutRef.current = null;
+                  }
                   setShowEditProfileModal(true);
                   setShowProfileDropdown(false);
                 }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-all text-left mt-1.5"
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-all text-left mt-1.5 cursor-pointer"
               >
                 <User className="w-3.5 h-3.5 text-slate-400" />
                 <span>Edit Profile</span>
               </button>
               <button
-                onClick={onLogout}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 transition-all text-left mt-1"
+                onClick={() => {
+                  if (profileDropdownTimeoutRef.current) {
+                    clearTimeout(profileDropdownTimeoutRef.current);
+                    profileDropdownTimeoutRef.current = null;
+                  }
+                  setShowProfileDropdown(false);
+                  onLogout();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 transition-all text-left mt-1 cursor-pointer"
               >
                 Sign Out
               </button>
             </div>
-          )}
+          </div>
         </div>
       </header>
 

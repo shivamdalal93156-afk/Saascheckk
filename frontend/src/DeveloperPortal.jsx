@@ -800,6 +800,8 @@ export default function DeveloperPortal({ token, onLogout }) {
                     </span>
                     <div className="flex items-center gap-3">
                       <span className="text-[11px] text-muted-foreground font-mono">{new Date(s.flagged_at).toLocaleString()}</span>
+                      {/* View Trail Toggle Button (Disabled/Commented Out) */}
+                      {/*
                       <button
                         onClick={() => setExpandedSessionId(prev => ({ ...prev, [s.id]: !prev[s.id] }))}
                         className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground font-semibold px-2.5 py-1 rounded-lg bg-secondary/80 hover:bg-secondary border border-border transition-all cursor-pointer"
@@ -807,12 +809,14 @@ export default function DeveloperPortal({ token, onLogout }) {
                         <span>{expandedSessionId[s.id] ? 'Hide Trail' : 'View Trail'}</span>
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${expandedSessionId[s.id] ? 'rotate-180' : ''}`} />
                       </button>
+                      */}
                     </div>
                   </div>
 
                   <p className="text-xs text-muted-foreground">{s.failed_reason || 'Infinite loop pattern detected.'}</p>
 
-                  {/* Expandable Turn-by-Turn Conversation Trail */}
+                  {/* Expandable Turn-by-Turn Conversation Trail (Disabled/Commented Out) */}
+                  {/*
                   {expandedSessionId[s.id] && (
                     <div className="bg-background/90 border border-border/80 rounded-xl p-4 space-y-3 animate-fade-in my-2">
                       <div className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground font-mono flex items-center justify-between border-b border-border/50 pb-2">
@@ -848,6 +852,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                       )}
                     </div>
                   )}
+                  */}
 
                   {s.resolved_prompt && (
                     <div className="bg-secondary/40 border border-border rounded-lg p-3 text-xs font-mono space-y-1">

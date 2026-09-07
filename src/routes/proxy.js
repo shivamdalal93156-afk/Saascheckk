@@ -1787,26 +1787,45 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
        FROM public.loop_resolutions lr
        LEFT JOIN public.waste_ledger wl ON lr.session_id = wl.session_id AND lr.org_id = wl.org_id
        WHERE lr.developer_key_id = ANY($1::uuid[]) AND lr.org_id = $2
-       ORDER BY lr.flagged_at DESC`,
+       ORDER BY lr.flagged_at DESC
+       LIMIT 20`,
       [keyIds, orgId]
     );
 
-    const { extractLatestUserMessage } = await import('../services/loopDetector.js');
+    // const { extractLatestUserMessage } = await import('../services/loopDetector.js');
     const rows = suggestionsRes.rows;
+    /*
+    const sessionIds = [...new Set(rows.map(r => r.session_id).filter(Boolean))];
+
+    // Single batched query across all returned sessions instead of N+1 per-session loop
+    const logsBySession = new Map();
+    if (sessionIds.length > 0) {
+      const logsRes = await query(
+        `SELECT id, session_id, prompt_text, LEFT(completion_text, 1000) as completion_text, input_tokens, output_tokens, created_at
+         FROM public.prompt_logs
+         WHERE session_id = ANY($1::text[]) AND org_id = $2
+         ORDER BY created_at ASC`,
+        [sessionIds, orgId]
+      );
+
+      for (const pl of logsRes.rows) {
+        if (!logsBySession.has(pl.session_id)) {
+          logsBySession.set(pl.session_id, []);
+        }
+        logsBySession.get(pl.session_id).push(pl);
+      }
+    }
+    */
 
     for (const row of rows) {
-      if (row.session_id) {
-        const logsRes = await query(
-          `SELECT id, prompt_text, completion_text, input_tokens, output_tokens, created_at
-           FROM public.prompt_logs
-           WHERE session_id = $1 AND org_id = $2
-           ORDER BY created_at ASC`,
-          [row.session_id, orgId]
-        );
-        row.prompt_trail = logsRes.rows.map((pl, idx) => ({
+      row.prompt_trail = [];
+      /*
+      if (row.session_id && logsBySession.has(row.session_id)) {
+        const sessionLogs = logsBySession.get(row.session_id) || [];
+        row.prompt_trail = sessionLogs.map((pl, idx) => ({
           turn: idx + 1,
           id: pl.id,
-          user_prompt: extractLatestUserMessage(pl.prompt_text),
+          user_prompt: extractLatestUserMessage(pl.prompt_text).slice(0, 1000),
           ai_response: pl.completion_text || '',
           input_tokens: Number(pl.input_tokens || 0),
           output_tokens: Number(pl.output_tokens || 0),
@@ -1815,6 +1834,7 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
       } else {
         row.prompt_trail = [];
       }
+      */
     }
 
     return res.json(rows);

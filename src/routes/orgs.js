@@ -149,28 +149,35 @@ router.get('/alerts/notifications', requireAuth, async (req, res) => {
   try {
     const notifications = [];
 
-    // 1. Fetch budget details
-    const orgRes = await query(
-      `SELECT name, budget_threshold_usd::numeric as budget_threshold_usd FROM organizations WHERE id = $1`,
+    // 1. Fetch budget threshold and spend totals in a single CTE query
+    const budgetRes = await query(
+      `WITH org AS (
+         SELECT name, budget_threshold_usd::numeric as budget_threshold_usd 
+         FROM organizations 
+         WHERE id = $1
+       ),
+       proxy AS (
+         SELECT COALESCE(SUM(cost_usd), 0)::numeric as proxy_total 
+         FROM prompt_logs 
+         WHERE org_id = $1
+       ),
+       manual AS (
+         SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_total 
+         FROM manual_spend 
+         WHERE org_id = $1
+       )
+       SELECT org.name, org.budget_threshold_usd, proxy.proxy_total, manual.manual_total
+       FROM org, proxy, manual`,
       [orgId]
     );
-    if (orgRes.rows.length > 0) {
-      const { name, budget_threshold_usd } = orgRes.rows[0];
+
+    if (budgetRes.rows.length > 0) {
+      const { name, budget_threshold_usd, proxy_total, manual_total } = budgetRes.rows[0];
       const threshold = parseFloat(budget_threshold_usd || 0);
 
       if (threshold > 0) {
-        // Calculate total spend
-        const proxyRes = await query(
-          `SELECT COALESCE(SUM(cost_usd), 0)::numeric as proxy_total FROM prompt_logs WHERE org_id = $1`,
-          [orgId]
-        );
-        const manualRes = await query(
-          `SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_total FROM manual_spend WHERE org_id = $1`,
-          [orgId]
-        );
-
-        const proxyTotal = parseFloat(proxyRes.rows[0]?.proxy_total || 0);
-        const manualTotal = parseFloat(manualRes.rows[0]?.manual_total || 0);
+        const proxyTotal = parseFloat(proxy_total || 0);
+        const manualTotal = parseFloat(manual_total || 0);
         const totalSpend = proxyTotal + manualTotal;
 
         if (totalSpend > threshold) {

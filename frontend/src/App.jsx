@@ -415,7 +415,7 @@ export default function App() {
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 15000); // refresh every 15s
+    const interval = setInterval(fetchNotifications, 60000); // refresh every 60s
     return () => clearInterval(interval);
   }, [token]);
 

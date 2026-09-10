@@ -12,30 +12,30 @@ let isInitialized = false;
 // Fallback hardcoded rates to guarantee synchronous non-null safety at boot
 const FALLBACK_PRICING = [
   // OpenAI (https://openai.com/api/pricing/)
-  { model: 'gpt-5.6-sol', provider: 'openai', input_rate_per_1m: 5.0, output_rate_per_1m: 30.0, cache_read_rate_per_1m: 2.5, cache_create_rate_per_1m: 5.0 },
-  { model: 'gpt-4o', provider: 'openai', input_rate_per_1m: 2.5, output_rate_per_1m: 10.0, cache_read_rate_per_1m: 1.25, cache_create_rate_per_1m: 2.5 },
-  { model: 'gpt-4o-mini', provider: 'openai', input_rate_per_1m: 0.15, output_rate_per_1m: 0.6, cache_read_rate_per_1m: 0.075, cache_create_rate_per_1m: 0.15 },
-  { model: 'o3', provider: 'openai', input_rate_per_1m: 2.0, output_rate_per_1m: 8.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 2.0 },
-  { model: 'o1', provider: 'openai', input_rate_per_1m: 15.0, output_rate_per_1m: 60.0, cache_read_rate_per_1m: 7.5, cache_create_rate_per_1m: 15.0 },
+  { model: 'gpt-5.6-sol', provider: 'openai', input_rate_per_1m: 5.0, output_rate_per_1m: 30.0, cache_read_rate_per_1m: 2.5, cache_create_rate_per_1m: 5.0, cache_create_rate_1h_per_1m: 5.0 },
+  { model: 'gpt-4o', provider: 'openai', input_rate_per_1m: 2.5, output_rate_per_1m: 10.0, cache_read_rate_per_1m: 1.25, cache_create_rate_per_1m: 2.5, cache_create_rate_1h_per_1m: 2.5 },
+  { model: 'gpt-4o-mini', provider: 'openai', input_rate_per_1m: 0.15, output_rate_per_1m: 0.6, cache_read_rate_per_1m: 0.075, cache_create_rate_per_1m: 0.15, cache_create_rate_1h_per_1m: 0.15 },
+  { model: 'o3', provider: 'openai', input_rate_per_1m: 2.0, output_rate_per_1m: 8.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 2.0, cache_create_rate_1h_per_1m: 2.0 },
+  { model: 'o1', provider: 'openai', input_rate_per_1m: 15.0, output_rate_per_1m: 60.0, cache_read_rate_per_1m: 7.5, cache_create_rate_per_1m: 15.0, cache_create_rate_1h_per_1m: 15.0 },
 
   // Anthropic (https://docs.anthropic.com/en/docs/about-claude/models)
-  { model: 'claude-fable-5', provider: 'anthropic', input_rate_per_1m: 10.0, output_rate_per_1m: 50.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 12.5 },
-  { model: 'claude-opus-5', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.5, cache_create_rate_per_1m: 6.25 },
-  { model: 'claude-sonnet-5', provider: 'anthropic', input_rate_per_1m: 2.0, output_rate_per_1m: 10.0, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 2.5 },
-  { model: 'claude-haiku-4.5', provider: 'anthropic', input_rate_per_1m: 1.0, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.1, cache_create_rate_per_1m: 1.25 },
-  { model: 'claude-3-5-sonnet', provider: 'anthropic', input_rate_per_1m: 3.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 0.3, cache_create_rate_per_1m: 3.75 },
-  { model: 'claude-3-5-haiku', provider: 'anthropic', input_rate_per_1m: 0.8, output_rate_per_1m: 4.0, cache_read_rate_per_1m: 0.08, cache_create_rate_per_1m: 1.0 },
-  { model: 'claude-3-opus', provider: 'anthropic', input_rate_per_1m: 15.0, output_rate_per_1m: 75.0, cache_read_rate_per_1m: 1.5, cache_create_rate_per_1m: 18.75 },
-  { model: 'claude-3-haiku', provider: 'anthropic', input_rate_per_1m: 0.25, output_rate_per_1m: 1.25, cache_read_rate_per_1m: 0.025, cache_create_rate_per_1m: 0.3125 },
+  { model: 'claude-fable-5', provider: 'anthropic', input_rate_per_1m: 10.0, output_rate_per_1m: 50.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 12.5, cache_create_rate_1h_per_1m: 20.0 },
+  { model: 'claude-opus-5', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.5, cache_create_rate_per_1m: 6.25, cache_create_rate_1h_per_1m: 10.0 },
+  { model: 'claude-sonnet-5', provider: 'anthropic', input_rate_per_1m: 2.0, output_rate_per_1m: 10.0, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 2.5, cache_create_rate_1h_per_1m: 4.0 },
+  { model: 'claude-haiku-4.5', provider: 'anthropic', input_rate_per_1m: 1.0, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.1, cache_create_rate_per_1m: 1.25, cache_create_rate_1h_per_1m: 2.0 },
+  { model: 'claude-3-5-sonnet', provider: 'anthropic', input_rate_per_1m: 3.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 0.3, cache_create_rate_per_1m: 3.75, cache_create_rate_1h_per_1m: 6.0 },
+  { model: 'claude-3-5-haiku', provider: 'anthropic', input_rate_per_1m: 0.8, output_rate_per_1m: 4.0, cache_read_rate_per_1m: 0.08, cache_create_rate_per_1m: 1.0, cache_create_rate_1h_per_1m: 1.6 },
+  { model: 'claude-3-opus', provider: 'anthropic', input_rate_per_1m: 15.0, output_rate_per_1m: 75.0, cache_read_rate_per_1m: 1.5, cache_create_rate_per_1m: 18.75, cache_create_rate_1h_per_1m: 30.0 },
+  { model: 'claude-3-haiku', provider: 'anthropic', input_rate_per_1m: 0.25, output_rate_per_1m: 1.25, cache_read_rate_per_1m: 0.025, cache_create_rate_per_1m: 0.3125, cache_create_rate_1h_per_1m: 0.5 },
 
   // Google Gemini (https://ai.google.dev/gemini-api/docs/pricing)
-  { model: 'gemini-3.1-pro-preview', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25 },
-  { model: 'gemini-3.6-flash', provider: 'google', input_rate_per_1m: 0.75, output_rate_per_1m: 3.75, cache_read_rate_per_1m: 0.1875, cache_create_rate_per_1m: 0.75 },
-  { model: 'gemini-2.5-pro', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25 },
-  { model: 'gemini-2.5-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075 },
-  { model: 'gemini-2.0-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075 },
-  { model: 'gemini-1.5-pro', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25 },
-  { model: 'gemini-1.5-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075 },
+  { model: 'gemini-3.1-pro-preview', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25, cache_create_rate_1h_per_1m: 1.25 },
+  { model: 'gemini-3.6-flash', provider: 'google', input_rate_per_1m: 0.75, output_rate_per_1m: 3.75, cache_read_rate_per_1m: 0.1875, cache_create_rate_per_1m: 0.75, cache_create_rate_1h_per_1m: 0.75 },
+  { model: 'gemini-2.5-pro', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25, cache_create_rate_1h_per_1m: 1.25 },
+  { model: 'gemini-2.5-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075, cache_create_rate_1h_per_1m: 0.075 },
+  { model: 'gemini-2.0-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075, cache_create_rate_1h_per_1m: 0.075 },
+  { model: 'gemini-1.5-pro', provider: 'google', input_rate_per_1m: 1.25, output_rate_per_1m: 5.0, cache_read_rate_per_1m: 0.3125, cache_create_rate_per_1m: 1.25, cache_create_rate_1h_per_1m: 1.25 },
+  { model: 'gemini-1.5-flash', provider: 'google', input_rate_per_1m: 0.075, output_rate_per_1m: 0.3, cache_read_rate_per_1m: 0.01875, cache_create_rate_per_1m: 0.075, cache_create_rate_1h_per_1m: 0.075 },
 
   // DeepSeek (https://api-docs.deepseek.com/quick_start/pricing)
   { 
@@ -45,6 +45,7 @@ const FALLBACK_PRICING = [
     output_rate_per_1m: 1.98, 
     cache_read_rate_per_1m: 0.022, 
     cache_create_rate_per_1m: 0.66,
+    cache_create_rate_1h_per_1m: 0.66,
     input_rate_peak: 1.32,
     output_rate_peak: 3.96,
     cache_read_rate_peak: 0.044
@@ -56,6 +57,7 @@ const FALLBACK_PRICING = [
     output_rate_per_1m: 0.66, 
     cache_read_rate_per_1m: 0.007, 
     cache_create_rate_per_1m: 0.22,
+    cache_create_rate_1h_per_1m: 0.22,
     input_rate_peak: 0.44,
     output_rate_peak: 1.32,
     cache_read_rate_peak: 0.014
@@ -67,16 +69,17 @@ const FALLBACK_PRICING = [
     output_rate_per_1m: 0.66, 
     cache_read_rate_per_1m: 0.007, 
     cache_create_rate_per_1m: 0.22,
+    cache_create_rate_1h_per_1m: 0.22,
     input_rate_peak: 0.44,
     output_rate_peak: 1.32,
     cache_read_rate_peak: 0.014
   },
 
   // Zhipu AI (GLM) (https://open.bigmodel.cn/pricing)
-  { model: 'glm-5.2', provider: 'zhipu', input_rate_per_1m: 1.4, output_rate_per_1m: 4.4, cache_read_rate_per_1m: 0.7, cache_create_rate_per_1m: 1.4 },
+  { model: 'glm-5.2', provider: 'zhipu', input_rate_per_1m: 1.4, output_rate_per_1m: 4.4, cache_read_rate_per_1m: 0.7, cache_create_rate_per_1m: 1.4, cache_create_rate_1h_per_1m: 1.4 },
 
   // Modal / Moonshot Kimi (https://platform.moonshot.cn/pricing)
-  { model: 'moonshotai/kimi-k3', provider: 'modal', input_rate_per_1m: 5.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 1.75, cache_create_rate_per_1m: 5.0 }
+  { model: 'moonshotai/kimi-k3', provider: 'modal', input_rate_per_1m: 5.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 1.75, cache_create_rate_per_1m: 5.0, cache_create_rate_1h_per_1m: 5.0 }
 ];
 
 // Initialize with fallback rates immediately
@@ -88,6 +91,7 @@ for (const item of FALLBACK_PRICING) {
     output_rate_per_1m: parseFloat(item.output_rate_per_1m),
     cache_read_rate_per_1m: parseFloat(item.cache_read_rate_per_1m),
     cache_create_rate_per_1m: parseFloat(item.cache_create_rate_per_1m),
+    cache_create_rate_1h_per_1m: item.cache_create_rate_1h_per_1m != null ? parseFloat(item.cache_create_rate_1h_per_1m) : parseFloat(item.cache_create_rate_per_1m),
     input_rate_peak: item.input_rate_peak != null ? parseFloat(item.input_rate_peak) : null,
     output_rate_peak: item.output_rate_peak != null ? parseFloat(item.output_rate_peak) : null,
     cache_read_rate_peak: item.cache_read_rate_peak != null ? parseFloat(item.cache_read_rate_peak) : null
@@ -101,7 +105,7 @@ export async function loadModelPricing() {
   try {
     const res = await query(`
       SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m,
-             input_rate_peak, output_rate_peak, cache_read_rate_peak
+             cache_create_rate_1h_per_1m, input_rate_peak, output_rate_peak, cache_read_rate_peak
       FROM public.model_pricing
       WHERE effective_until IS NULL OR effective_until > NOW()
     `);
@@ -115,6 +119,9 @@ export async function loadModelPricing() {
           output_rate_per_1m: parseFloat(row.output_rate_per_1m),
           cache_read_rate_per_1m: parseFloat(row.cache_read_rate_per_1m),
           cache_create_rate_per_1m: parseFloat(row.cache_create_rate_per_1m),
+          cache_create_rate_1h_per_1m: row.cache_create_rate_1h_per_1m != null
+            ? parseFloat(row.cache_create_rate_1h_per_1m)
+            : (row.provider === 'anthropic' ? parseFloat(row.input_rate_per_1m) * 2.0 : parseFloat(row.cache_create_rate_per_1m)),
           input_rate_peak: row.input_rate_peak != null ? parseFloat(row.input_rate_peak) : null,
           output_rate_peak: row.output_rate_peak != null ? parseFloat(row.output_rate_peak) : null,
           cache_read_rate_peak: row.cache_read_rate_peak != null ? parseFloat(row.cache_read_rate_peak) : null
@@ -181,9 +188,10 @@ export async function reloadPricingCache() {
  * @param {number|Date|string} [timestamp=Date.now()] - Request timestamp for time-of-day rates
  * @returns {{ inputRate: number, cacheReadRate: number, cacheCreateRate: number, outputRate: number, isPeak?: boolean }}
  */
-export function getModelRates(model, provider, timestamp = Date.now()) {
+export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl = '5m') {
   const m = (model || '').toLowerCase().trim();
   const prov = (provider || '').toLowerCase().trim();
+  const is1h = (cacheTtl || '').toLowerCase().trim() === '1h';
 
   let matchedEntry = null;
 
@@ -244,6 +252,11 @@ export function getModelRates(model, provider, timestamp = Date.now()) {
   }
 
   if (matchedEntry) {
+    const rate1h = matchedEntry.cache_create_rate_1h_per_1m != null
+      ? matchedEntry.cache_create_rate_1h_per_1m
+      : (matchedEntry.provider === 'anthropic' ? matchedEntry.input_rate_per_1m * 2.0 : matchedEntry.cache_create_rate_per_1m);
+    const effectiveCreateRate1m = is1h ? rate1h : matchedEntry.cache_create_rate_per_1m;
+
     // Check if model has dynamic peak pricing (e.g. DeepSeek)
     if (matchedEntry.input_rate_peak != null) {
       const isOffPeak = isDeepSeekOffPeak(timestamp);
@@ -254,6 +267,8 @@ export function getModelRates(model, provider, timestamp = Date.now()) {
           outputRate: matchedEntry.output_rate_peak / 1000000,
           cacheReadRate: matchedEntry.cache_read_rate_peak / 1000000,
           cacheCreateRate: matchedEntry.input_rate_peak / 1000000,
+          cacheCreateRate5m: matchedEntry.input_rate_peak / 1000000,
+          cacheCreateRate1h: matchedEntry.input_rate_peak / 1000000,
           isPeak: true
         };
       }
@@ -264,7 +279,9 @@ export function getModelRates(model, provider, timestamp = Date.now()) {
       inputRate: matchedEntry.input_rate_per_1m / 1000000,
       outputRate: matchedEntry.output_rate_per_1m / 1000000,
       cacheReadRate: matchedEntry.cache_read_rate_per_1m / 1000000,
-      cacheCreateRate: matchedEntry.cache_create_rate_per_1m / 1000000,
+      cacheCreateRate: effectiveCreateRate1m / 1000000,
+      cacheCreateRate5m: matchedEntry.cache_create_rate_per_1m / 1000000,
+      cacheCreateRate1h: rate1h / 1000000,
       isPeak: false
     };
   }
@@ -274,7 +291,9 @@ export function getModelRates(model, provider, timestamp = Date.now()) {
     inputRate: 2.50 / 1000000,
     outputRate: 10.00 / 1000000,
     cacheReadRate: 1.25 / 1000000,
-    cacheCreateRate: 2.50 / 1000000,
+    cacheCreateRate: (is1h ? 5.00 : 2.50) / 1000000,
+    cacheCreateRate5m: 2.50 / 1000000,
+    cacheCreateRate1h: 5.00 / 1000000,
     isPeak: false
   };
 }

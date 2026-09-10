@@ -90,7 +90,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
               attached_files_meta,
               COALESCE(llmlingua_savings_tokens, 0)::bigint as llmlingua_savings_tokens,
               COALESCE(cache_read_tokens, 0)::bigint as cache_read_tokens, 
-              COALESCE(cache_creation_tokens, 0)::bigint as cache_creation_tokens
+              COALESCE(cache_creation_tokens, 0)::bigint as cache_creation_tokens,
+              COALESCE(cache_ttl, '5m') as cache_ttl
        FROM public.prompt_logs 
        WHERE org_id = $1 AND session_id = $2 
        ORDER BY created_at ASC`,
@@ -139,7 +140,8 @@ export async function recomputeWasteLedgerForOrgSession(orgId, sessionId) {
       const uncachedPrefixTokens = Math.max(0, prefixTokens - cacheReadTokens);
       const isAnthropic = provider === 'anthropic';
       const threshold = isAnthropic ? 1024 : 2048;
-      const rates = getModelRates(model, provider, currLog.created_at);
+      const cacheTtl = currLog.cache_ttl || '5m';
+      const rates = getModelRates(model, provider, currLog.created_at, cacheTtl);
 
       if (prefixTokens > 0) {
         // ROUTING RULE:

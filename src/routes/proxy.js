@@ -182,8 +182,8 @@ export async function saveCompletionToResponseCache(orgId, reqBody, responseData
 }
 
 // Helper to calculate exact invoice token cost accounting for provider prompt caching
-export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens = 0, cacheCreationTokens = 0, provider = 'openai') {
-  const { inputRate, outputRate, cacheReadRate, cacheCreateRate } = getModelRates(model, provider);
+export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens = 0, cacheCreationTokens = 0, provider = 'openai', cacheTtl = '5m') {
+  const { inputRate, outputRate, cacheReadRate, cacheCreateRate } = getModelRates(model, provider, Date.now(), cacheTtl);
   const prov = (provider || '').toLowerCase();
 
   // Calculate uncached base prompt tokens
@@ -2064,7 +2064,8 @@ export async function logRequestAsync({
   contextCompacted = false,
   batchWarning = null,
   routingRes = null,
-  chunkCount = 0
+  chunkCount = 0,
+  cacheTtl = '5m'
 }) {
   try {
     const rawInputTokens = (usage && (usage.input_tokens || usage.prompt_tokens))
@@ -2099,7 +2100,7 @@ export async function logRequestAsync({
       : null;
     const rawCostUsd = (upstreamBilledCost !== null)
       ? upstreamBilledCost
-      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider);
+      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider, cacheTtl);
 
     const inputTokens = Number(rawInputTokens) + Number(wastedCheapInputTokens);
     const outputTokens = Number(rawOutputTokens) + Number(wastedCheapOutputTokens);
@@ -2142,8 +2143,8 @@ export async function logRequestAsync({
       `INSERT INTO prompt_logs (
         org_id, developer_key_id, session_id, provider, model, 
         prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
-        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted, batch_warning
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted, batch_warning, cache_ttl
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
       RETURNING id`,
       [
         orgId,
@@ -2163,7 +2164,8 @@ export async function logRequestAsync({
         attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
         developerTurnNumber,
         Boolean(contextCompacted),
-        batchWarning || null
+        batchWarning || null,
+        cacheTtl || '5m'
       ]
     );
     const insertedPromptLogId = promptLogRes.rows[0]?.id || null;
@@ -3997,6 +3999,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         }
       }
 
+      const selectedTtl = (breakpointPlan && breakpointPlan.length > 0) ? (breakpointPlan[0]?.ttl || '5m') : '5m';
+
       logRequestAsync({
         orgId,
         developerKeyId,
@@ -4012,7 +4016,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         wastedCheapOutputTokens,
         wastedCheapCostUsd,
         contextCompacted: wasContextCompacted,
-        chunkCount: streamChunkCountAnthropic
+        chunkCount: streamChunkCountAnthropic,
+        cacheTtl: selectedTtl
       });
 
       if (breakpointPlan && breakpointPlan.length > 0) {
@@ -4023,7 +4028,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           model,
           provider: 'anthropic',
           breakpointPlan,
-          ttlSelected: breakpointPlan[0]?.ttl || '5m',
+          ttlSelected: selectedTtl,
           usage: aggregatedUsage || {},
           timeGapSeconds: 0
         });
@@ -4076,6 +4081,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           .join('');
       }
 
+      const selectedTtl = (breakpointPlan && breakpointPlan.length > 0) ? (breakpointPlan[0]?.ttl || '5m') : '5m';
+
       logRequestAsync({
         orgId,
         developerKeyId,
@@ -4090,7 +4097,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         wastedCheapInputTokens,
         wastedCheapOutputTokens,
         wastedCheapCostUsd,
-        contextCompacted: wasContextCompacted
+        contextCompacted: wasContextCompacted,
+        cacheTtl: selectedTtl
       });
 
       if (breakpointPlan && breakpointPlan.length > 0) {
@@ -4101,7 +4109,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
           model,
           provider: 'anthropic',
           breakpointPlan,
-          ttlSelected: breakpointPlan[0]?.ttl || '5m',
+          ttlSelected: selectedTtl,
           usage: responseData.usage || {},
           timeGapSeconds: 0
         });

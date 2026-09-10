@@ -312,11 +312,11 @@ export async function logCacheBreakpointTelemetry({
     const cacheReadTokens = usage.cache_read_input_tokens || usage.prompt_tokens_details?.cached_tokens || 0;
     const cacheCreationTokens = usage.cache_creation_input_tokens || 0;
 
-    const actualCost = calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider);
+    const actualCost = calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider, ttlSelected);
     
     // Hypothetical uncached cost: all input tokens billed at standard base input rate
     const totalInputWithoutCache = rawInputTokens + cacheReadTokens + cacheCreationTokens;
-    const hypotheticalCost = calculateCost(model, totalInputWithoutCache, rawOutputTokens, 0, 0, provider);
+    const hypotheticalCost = calculateCost(model, totalInputWithoutCache, rawOutputTokens, 0, 0, provider, '5m');
     const costSaved = Math.max(0, Number((hypotheticalCost - actualCost).toFixed(6)));
 
     await query(

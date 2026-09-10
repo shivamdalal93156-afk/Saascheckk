@@ -54,3 +54,6 @@ database/fact_store.json
 
 # Reference codebases
 reference/
+
+# Scratch & temporary testing scripts
+scratch/

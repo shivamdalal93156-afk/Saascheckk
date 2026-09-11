@@ -276,16 +276,25 @@ export default function BudgetAlertsTab({ token }) {
           {/* Spend Limit & Visual Progress */}
           <div className="p-5 rounded-xl bg-secondary/30 border border-border space-y-3 lg:col-span-2 flex flex-col justify-between">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-foreground">Budget Progress ({spendPct}%)</span>
-              <span className="font-mono text-muted-foreground">
-                Limit: {thresholdVal > 0 ? formatUsd(thresholdVal) : 'No Limit Set'}
+              <span className="font-bold text-foreground">
+                {thresholdVal > 0 
+                  ? `${formatUsd(currentSpend)} of ${formatUsd(thresholdVal)} used — ${spendPct}%`
+                  : `No budget threshold set — ${formatUsd(currentSpend)} total spend`
+                }
+              </span>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                enforcementMode === 'block' 
+                  ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
+                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+              }`}>
+                Mode: {enforcementMode === 'block' ? 'Block Traffic' : 'Alert Only'}
               </span>
             </div>
 
             {/* Progress bar */}
             <div className="w-full h-3 bg-secondary rounded-full overflow-hidden border border-border">
               <div
-                className={`h-full transition-all duration-500 ${isBudgetExceeded ? 'bg-rose-500 shadow-lg shadow-rose-500/50' : 'bg-primary'}`}
+                className={`h-full transition-all duration-500 ${isBudgetExceeded ? 'bg-rose-500 shadow-lg shadow-rose-500/50' : spendPct > 80 ? 'bg-amber-500' : 'bg-primary'}`}
                 style={{ width: `${thresholdVal > 0 ? spendPct : 0}%` }}
               />
             </div>
@@ -345,7 +354,7 @@ export default function BudgetAlertsTab({ token }) {
             <thead>
               <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
                 <th className="py-3 px-4">Employee</th>
-                <th className="py-3 px-4 w-1/4">Spend / Limit Progress</th>
+                <th className="py-3 px-4 w-1/3">Spend / Limit Progress</th>
                 <th className="py-3 px-4">Budget Limit ($)</th>
                 <th className="py-3 px-4">Enforcement</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -373,13 +382,23 @@ export default function BudgetAlertsTab({ token }) {
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="space-y-1.5 w-full">
-                        <div className="flex items-center justify-between text-[10px] font-mono">
-                          <span className="text-foreground">{formatUsd(spendVal)}</span>
-                          <span className="text-muted-foreground">{limitVal > 0 ? formatUsd(limitVal) : 'No limit'}</span>
+                        <div className="flex items-center justify-between text-[11px] font-mono">
+                          <span className="text-foreground font-semibold">
+                            {limitVal > 0 
+                              ? `${formatUsd(spendVal)} of ${formatUsd(limitVal)} used — ${pct}%`
+                              : `${formatUsd(spendVal)} used — No limit set`
+                            }
+                          </span>
                         </div>
-                        <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden border border-border">
+                        <div className="w-full h-2 bg-secondary rounded-full overflow-hidden border border-border">
                           <div
-                            className={`h-full transition-all duration-500 ${isExceeded ? 'bg-rose-500 shadow-sm shadow-rose-500/50' : 'bg-sky-500'}`}
+                            className={`h-full transition-all duration-500 ${
+                              isExceeded 
+                                ? 'bg-rose-500 shadow-sm shadow-rose-500/50' 
+                                : pct > 80 
+                                ? 'bg-amber-500' 
+                                : 'bg-sky-500'
+                            }`}
                             style={{ width: `${limitVal > 0 ? pct : 0}%` }}
                           />
                         </div>

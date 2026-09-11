@@ -19,24 +19,20 @@ export async function triggerEmployeeBudgetAlertAsync({ orgId, userId, currentSp
   // Run in next tick so caller is completely unblocked
   setImmediate(async () => {
     try {
-      // 1. Check if alert was sent in the last 24 hours
-      const roleRes = await query(
-        `SELECT budget_limit, enforcement_mode, last_budget_alert_sent_at 
-         FROM public.user_roles 
-         WHERE user_id = $1 AND workspace_id = $2`,
+      // 1. Atomic claim lock: only 1 concurrent request can successfully update the timestamp
+      const claimRes = await query(
+        `UPDATE public.user_roles 
+         SET last_budget_alert_sent_at = NOW() 
+         WHERE user_id = $1 
+           AND workspace_id = $2 
+           AND (last_budget_alert_sent_at IS NULL OR last_budget_alert_sent_at < NOW() - INTERVAL '24 hours')
+         RETURNING budget_limit, enforcement_mode, last_budget_alert_sent_at`,
         [userId, orgId]
       );
 
-      if (roleRes.rows.length === 0) return;
-
-      const { last_budget_alert_sent_at } = roleRes.rows[0];
-      if (last_budget_alert_sent_at) {
-        const lastSent = new Date(last_budget_alert_sent_at).getTime();
-        const cooldownMs = COOLDOWN_HOURS * 60 * 60 * 1000;
-        if (Date.now() - lastSent < cooldownMs) {
-          // Cooldown active, skip dispatch
-          return;
-        }
+      // If 0 rows updated, another concurrent process already acquired the lock or cooldown is active
+      if (claimRes.rows.length === 0) {
+        return;
       }
 
       // 2. Fetch employee email and workspace details
@@ -121,15 +117,6 @@ export async function triggerEmployeeBudgetAlertAsync({ orgId, userId, currentSp
         });
         console.log(`[Budget Alert Email]: Successfully dispatched budget exceed email to ${userEmail}`);
       }
-
-      // 5. Update last_budget_alert_sent_at timestamp
-      await query(
-        `UPDATE public.user_roles 
-         SET last_budget_alert_sent_at = NOW() 
-         WHERE user_id = $1 AND workspace_id = $2`,
-        [userId, orgId]
-      );
-
     } catch (err) {
       console.error('[Employee Budget Alert Email Error]:', err.message);
     }
@@ -144,24 +131,22 @@ export async function triggerOrgBudgetAlertAsync({ orgId, currentSpend, budgetTh
 
   setImmediate(async () => {
     try {
-      // 1. Check cooldown
-      const orgRes = await query(
-        `SELECT name, owner_id, last_budget_alert_sent_at 
-         FROM public.organizations 
-         WHERE id = $1`,
+      // 1. Atomic claim lock: only 1 concurrent request can successfully update the timestamp
+      const claimRes = await query(
+        `UPDATE public.organizations 
+         SET last_budget_alert_sent_at = NOW() 
+         WHERE id = $1 
+           AND (last_budget_alert_sent_at IS NULL OR last_budget_alert_sent_at < NOW() - INTERVAL '24 hours')
+         RETURNING name, owner_id, last_budget_alert_sent_at`,
         [orgId]
       );
 
-      if (orgRes.rows.length === 0) return;
-
-      const { name: workspaceName, owner_id: ownerId, last_budget_alert_sent_at } = orgRes.rows[0];
-      if (last_budget_alert_sent_at) {
-        const lastSent = new Date(last_budget_alert_sent_at).getTime();
-        const cooldownMs = COOLDOWN_HOURS * 60 * 60 * 1000;
-        if (Date.now() - lastSent < cooldownMs) {
-          return;
-        }
+      // If 0 rows updated, another concurrent process already acquired the lock or cooldown is active
+      if (claimRes.rows.length === 0) {
+        return;
       }
+
+      const { name: workspaceName, owner_id: ownerId } = claimRes.rows[0];
 
       // 2. Fetch owner email
       const ownerRes = await query(
@@ -236,13 +221,6 @@ export async function triggerOrgBudgetAlertAsync({ orgId, currentSpend, budgetTh
         });
         console.log(`[Org Budget Alert Email]: Successfully dispatched workspace budget exceed email to ${ownerEmail}`);
       }
-
-      await query(
-        `UPDATE public.organizations 
-         SET last_budget_alert_sent_at = NOW() 
-         WHERE id = $1`,
-        [orgId]
-      );
 
     } catch (err) {
       console.error('[Org Budget Alert Email Error]:', err.message);

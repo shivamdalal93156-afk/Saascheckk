@@ -386,4 +386,75 @@ router.put('/members/:userId/budget', requireAuth, requireAdmin, async (req, res
   }
 });
 
+// GET /api/org-settings/budget-summary - Unified spend vs budget data for org and employees (Admin Only)
+router.get('/org-settings/budget-summary', requireAuth, requireAdmin, async (req, res) => {
+  const orgId = req.user.orgId || req.user.org_id;
+  try {
+    // 1. Fetch Org Settings & Threshold
+    const orgRes = await query(
+      'SELECT budget_threshold_usd::numeric as budget_threshold_usd, enforcement_mode FROM organizations WHERE id = $1',
+      [orgId]
+    );
+    if (orgRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Organization not found.' });
+    }
+    const { budget_threshold_usd, enforcement_mode } = orgRes.rows[0];
+
+    // 2. Fetch Org Total Spend (infra_usage + manual_spend + prompt_logs)
+    const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [orgId]);
+    const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [orgId]);
+    const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [orgId]);
+    const currentSpend = Number(infraRes.rows[0].plane1_spend) + Number(manualRes.rows[0].manual_spend) + Number(proxyRes.rows[0].plane2_spend);
+
+    // 3. Fetch Employees with Budgets & Individual Spend
+    const queryStr = `
+      WITH UserProxySpend AS (
+        SELECT dk.user_id, COALESCE(SUM(pl.cost_usd), 0)::numeric as proxy_spend
+        FROM developer_keys dk
+        JOIN prompt_logs pl ON dk.id = pl.developer_key_id
+        WHERE dk.org_id = $1
+        GROUP BY dk.user_id
+      ),
+      UserManualSpend AS (
+        SELECT user_id, COALESCE(SUM(cost_usd), 0)::numeric as manual_spend
+        FROM manual_spend
+        WHERE org_id = $1 AND user_id IS NOT NULL
+        GROUP BY user_id
+      )
+      SELECT 
+        u.id as user_id,
+        COALESCE(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', split_part(u.email, '@', 1)) as name,
+        u.email,
+        ur.budget_limit::numeric as budget_limit,
+        ur.enforcement_mode,
+        (COALESCE(ups.proxy_spend, 0) + COALESCE(ums.manual_spend, 0))::numeric as total_spend
+      FROM auth.users u
+      JOIN user_roles ur ON u.id = ur.user_id AND ur.workspace_id = $1
+      LEFT JOIN UserProxySpend ups ON u.id = ups.user_id
+      LEFT JOIN UserManualSpend ums ON u.id = ums.user_id
+      ORDER BY name ASC;
+    `;
+    const membersRes = await query(queryStr, [orgId]);
+
+    return res.json({
+      org: {
+        current_spend: currentSpend,
+        budget_threshold_usd: budget_threshold_usd !== null ? parseFloat(budget_threshold_usd) : null,
+        enforcement_mode: enforcement_mode || 'alert_only'
+      },
+      employees: membersRes.rows.map(r => ({
+        user_id: r.user_id,
+        name: r.name,
+        email: r.email,
+        budget_limit: r.budget_limit !== null ? parseFloat(r.budget_limit) : null,
+        enforcement_mode: r.enforcement_mode || 'block',
+        total_spend: parseFloat(r.total_spend || 0)
+      }))
+    });
+  } catch (err) {
+    console.error('Error fetching budget summary:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 export default router;

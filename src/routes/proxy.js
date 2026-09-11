@@ -73,6 +73,7 @@ import {
 import { emitCachedResponse } from '../services/cacheStreamEmitter.js';
 import { checkOrgRateLimit, recordActualTokenUsage } from '../middleware/rateLimiter.js';
 import { classifyComplexityHeuristic, classifyTaskCategory } from '../services/taskClassifier.js';
+import { triggerEmployeeBudgetAlertAsync, triggerOrgBudgetAlertAsync } from '../services/budgetAlertEmailService.js';
 
 const router = express.Router();
 
@@ -849,7 +850,8 @@ router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (
     const updateRes = await query(
       `UPDATE organizations 
        SET budget_threshold_usd = $1, 
-           enforcement_mode = COALESCE($2, enforcement_mode) 
+           enforcement_mode = COALESCE($2, enforcement_mode),
+           last_budget_alert_sent_at = NULL
        WHERE id = $3 
        RETURNING id, budget_threshold_usd::numeric as budget_threshold_usd, enforcement_mode`,
       [parseFloat(budget_threshold_usd), enforcement_mode, org_id]
@@ -2479,15 +2481,18 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
         const { budget_threshold_usd: threshold, enforcement_mode: mode } = orgRes.rows[0];
         const thresholdVal = parseFloat(threshold || 0);
 
-        if (mode === 'block' && thresholdVal > 0) {
+        if (thresholdVal > 0) {
           const infraRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1', [orgId]);
           const manualRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1', [orgId]);
           const proxyRes = await query('SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1', [orgId]);
 
           const totalSpend = Number(infraRes.rows[0].plane1_spend) + Number(manualRes.rows[0].manual_spend) + Number(proxyRes.rows[0].plane2_spend);
           if (totalSpend > thresholdVal) {
-            setOrgBudgetBlockedCached(orgId, true);
-            return true;
+            triggerOrgBudgetAlertAsync({ orgId, currentSpend: totalSpend, budgetThreshold: thresholdVal, enforcementMode: mode });
+            if (mode === 'block') {
+              setOrgBudgetBlockedCached(orgId, true);
+              return true;
+            }
           }
         }
         setOrgBudgetBlockedCached(orgId, false);
@@ -2509,7 +2514,7 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
         const { budget_limit, enforcement_mode } = userRes.rows[0];
         const userThreshold = parseFloat(budget_limit || 0);
         
-        if (enforcement_mode === 'block' && userThreshold > 0) {
+        if (userThreshold > 0) {
           const userProxyRes = await query(
             'SELECT COALESCE(SUM(pl.cost_usd), 0)::numeric as proxy_spend FROM prompt_logs pl JOIN developer_keys dk ON pl.developer_key_id = dk.id WHERE dk.user_id = $1 AND pl.org_id = $2',
             [userId, orgId]
@@ -2522,7 +2527,10 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
           const totalUserSpend = Number(userProxyRes.rows[0].proxy_spend) + Number(userManualRes.rows[0].manual_spend);
           
           if (totalUserSpend > userThreshold) {
-            return true; // User is blocked
+            triggerEmployeeBudgetAlertAsync({ orgId, userId, currentSpend: totalUserSpend, budgetLimit: userThreshold, enforcementMode });
+            if (enforcement_mode === 'block') {
+              return true; // User is blocked
+            }
           }
         }
       }

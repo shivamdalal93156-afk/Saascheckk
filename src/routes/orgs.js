@@ -364,7 +364,9 @@ router.put('/members/:userId/budget', requireAuth, requireAdmin, async (req, res
   try {
     const updateRes = await query(
       `UPDATE user_roles 
-       SET budget_limit = $1, enforcement_mode = $2 
+       SET budget_limit = $1, 
+           enforcement_mode = $2,
+           last_budget_alert_sent_at = NULL
        WHERE user_id = $3 AND workspace_id = $4
        RETURNING user_id, budget_limit, enforcement_mode`,
       [budget_limit !== '' && budget_limit !== null ? budget_limit : null, enforcement_mode || 'block', userId, orgId]

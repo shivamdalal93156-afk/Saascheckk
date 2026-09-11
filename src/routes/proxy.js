@@ -2455,7 +2455,7 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
   if (!orgId) return false;
 
   // 1. Try Cached Budget Status First (Organization level)
-  let orgBlocked = false;
+  let orgBlocked = null;
   try {
     const cachedBlocked = getOrgBudgetBlockedCached(orgId);
     if (cachedBlocked === true) {
@@ -2469,7 +2469,7 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
   }
 
   // 2. Direct DB Query Fallback Path for Org
-  if (orgBlocked !== false) {
+  if (orgBlocked === null) {
     try {
       const orgRes = await query(
         'SELECT budget_threshold_usd::numeric, enforcement_mode FROM organizations WHERE id = $1',
@@ -2511,7 +2511,7 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
       );
       
       if (userRes.rows.length > 0) {
-        const { budget_limit, enforcement_mode } = userRes.rows[0];
+        const { budget_limit, enforcement_mode: enforcementMode } = userRes.rows[0];
         const userThreshold = parseFloat(budget_limit || 0);
         
         if (userThreshold > 0) {
@@ -2528,7 +2528,7 @@ export async function isBudgetExceededAndBlocked(orgId, userId = null) {
           
           if (totalUserSpend > userThreshold) {
             triggerEmployeeBudgetAlertAsync({ orgId, userId, currentSpend: totalUserSpend, budgetLimit: userThreshold, enforcementMode });
-            if (enforcement_mode === 'block') {
+            if (enforcementMode === 'block') {
               return true; // User is blocked
             }
           }
@@ -4197,29 +4197,18 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
     }
 
     // 2. Dev Key Auth Cache & Validation
-    let authData = getDevKeyAuthCached(rawDevKey);
+    const authData = await resolveDevKeyAuth(rawDevKey);
     if (!authData) {
-      const keyRes = await query(
-        `SELECT dk.id as developer_key_id, dk.org_id, dk.status, pr.encrypted_upstream_api_key, pr.upstream_base_url, pr.compatibility_mode
-         FROM public.developer_keys dk
-         JOIN public.proxy_routes pr ON dk.proxy_route_id = pr.id
-         WHERE dk.api_key = $1`,
-        [rawDevKey]
-      );
-      if (keyRes.rows.length === 0) {
-        return res.status(401).json({
-          error: {
-            code: 401,
-            message: 'Invalid developer API key.',
-            status: 'UNAUTHENTICATED'
-          }
-        });
-      }
-      authData = keyRes.rows[0];
-      setDevKeyAuthCached(rawDevKey, authData);
+      return res.status(401).json({
+        error: {
+          code: 401,
+          message: 'Invalid developer API key.',
+          status: 'UNAUTHENTICATED'
+        }
+      });
     }
 
-    if (authData && authData.status === 'revoked') {
+    if (authData.status === 'revoked') {
       return res.status(401).json({
         error: {
           code: 401,
@@ -4229,15 +4218,15 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       });
     }
 
-    const { developer_key_id: developerKeyId, org_id: orgId, encrypted_upstream_api_key, upstream_base_url } = authData;
+    const { developer_key_id: developerKeyId, org_id: orgId, user_id: userId, encrypted_upstream_api_key, upstream_base_url } = authData;
 
-    // 3. Org Budget Limit Cache Check
-    const isBudgetBlocked = await getOrgBudgetBlockedCached(orgId);
+    // 3. Budget Limit Block Check (Org-wide and Per-Employee)
+    const isBudgetBlocked = await isBudgetExceededAndBlocked(orgId, userId);
     if (isBudgetBlocked) {
       return res.status(429).json({
         error: {
           code: 429,
-          message: 'Organization budget limit exceeded.',
+          message: 'Budget threshold exceeded — contact your admin',
           status: 'RESOURCE_EXHAUSTED'
         }
       });

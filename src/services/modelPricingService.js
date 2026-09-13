@@ -12,6 +12,7 @@ let isInitialized = false;
 // Fallback hardcoded rates to guarantee synchronous non-null safety at boot
 const FALLBACK_PRICING = [
   // OpenAI (https://openai.com/api/pricing/)
+  { model: 'gpt-6-astra', provider: 'openai', input_rate_per_1m: 10.0, output_rate_per_1m: 50.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 12.5, cache_create_rate_1h_per_1m: 12.5 },
   { model: 'gpt-5.6-sol', provider: 'openai', input_rate_per_1m: 5.0, output_rate_per_1m: 30.0, cache_read_rate_per_1m: 2.5, cache_create_rate_per_1m: 5.0, cache_create_rate_1h_per_1m: 5.0 },
   { model: 'gpt-4o', provider: 'openai', input_rate_per_1m: 2.5, output_rate_per_1m: 10.0, cache_read_rate_per_1m: 1.25, cache_create_rate_per_1m: 2.5, cache_create_rate_1h_per_1m: 2.5 },
   { model: 'gpt-4o-mini', provider: 'openai', input_rate_per_1m: 0.15, output_rate_per_1m: 0.6, cache_read_rate_per_1m: 0.075, cache_create_rate_per_1m: 0.15, cache_create_rate_1h_per_1m: 0.15 },

@@ -80,7 +80,12 @@ const FALLBACK_PRICING = [
   { model: 'glm-5.2', provider: 'zhipu', input_rate_per_1m: 1.4, output_rate_per_1m: 4.4, cache_read_rate_per_1m: 0.7, cache_create_rate_per_1m: 1.4, cache_create_rate_1h_per_1m: 1.4 },
 
   // Modal / Moonshot Kimi (https://platform.moonshot.cn/pricing)
-  { model: 'moonshotai/kimi-k3', provider: 'modal', input_rate_per_1m: 5.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 1.75, cache_create_rate_per_1m: 5.0, cache_create_rate_1h_per_1m: 5.0 }
+  { model: 'moonshotai/kimi-k3', provider: 'modal', input_rate_per_1m: 5.0, output_rate_per_1m: 15.0, cache_read_rate_per_1m: 1.75, cache_create_rate_per_1m: 5.0, cache_create_rate_1h_per_1m: 5.0 },
+
+  // AWS Bedrock (https://aws.amazon.com/bedrock/pricing/)
+  { model: 'us.amazon.nova-pro-v1:0', provider: 'amazon', input_rate_per_1m: 0.8, output_rate_per_1m: 3.2, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 0.8, cache_create_rate_1h_per_1m: 0.8 },
+  { model: 'amazon.nova-pro-v1:0', provider: 'amazon', input_rate_per_1m: 0.8, output_rate_per_1m: 3.2, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 0.8, cache_create_rate_1h_per_1m: 0.8 },
+  { model: 'nova-pro', provider: 'amazon', input_rate_per_1m: 0.8, output_rate_per_1m: 3.2, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 0.8, cache_create_rate_1h_per_1m: 0.8 }
 ];
 
 // Initialize with fallback rates immediately
@@ -207,48 +212,94 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
     }
   }
 
-  // 3. Fallback Substring / Alias Matching if no direct key matched
+  // 3. Fallback Provider-Scoped Family / Alias Matching if no direct key matched
   if (!matchedEntry) {
-    if (m.includes('sonnet-5') || m.includes('sonnet5')) {
-      matchedEntry = pricingCache.get('claude-sonnet-5');
-    } else if (m.includes('opus-5') || m.includes('opus5')) {
-      matchedEntry = pricingCache.get('claude-opus-5');
-    } else if (m.includes('3-5-sonnet') || m.includes('3.5-sonnet')) {
-      matchedEntry = pricingCache.get('claude-3-5-sonnet');
-    } else if (m.includes('3-5-haiku') || m.includes('3.5-haiku')) {
-      matchedEntry = pricingCache.get('claude-3-5-haiku');
-    } else if (m.includes('opus')) {
-      matchedEntry = pricingCache.get('claude-3-opus');
-    } else if (m.includes('sonnet')) {
-      matchedEntry = pricingCache.get('claude-3-5-sonnet');
-    } else if (m.includes('haiku')) {
-      matchedEntry = pricingCache.get('claude-3-haiku');
-    } else if (m.includes('gpt-5.6') || m.includes('sol')) {
-      matchedEntry = pricingCache.get('gpt-5.6-sol');
-    } else if (m.includes('gpt-4o-mini')) {
-      matchedEntry = pricingCache.get('gpt-4o-mini');
-    } else if (m.includes('gpt-4o')) {
-      matchedEntry = pricingCache.get('gpt-4o');
-    } else if (m.includes('o3')) {
-      matchedEntry = pricingCache.get('o3');
-    } else if (m.includes('o1')) {
-      matchedEntry = pricingCache.get('o1');
-    } else if (m.includes('gemini-3.1-pro') || m.includes('gemini-3.1-pro-preview')) {
-      matchedEntry = pricingCache.get('gemini-3.1-pro-preview');
-    } else if (m.includes('gemini-3.6-flash')) {
-      matchedEntry = pricingCache.get('gemini-3.6-flash');
-    } else if (m.includes('gemini-2.5-pro') || m.includes('gemini-1.5-pro') || m.includes('pro')) {
-      matchedEntry = pricingCache.get('gemini-2.5-pro');
-    } else if (m.includes('gemini-2.5-flash') || m.includes('gemini-2.0-flash') || m.includes('gemini-1.5-flash') || m.includes('gemini') || m.includes('flash')) {
-      matchedEntry = pricingCache.get('gemini-2.5-flash');
-    } else if (m.includes('deepseek-v4-pro')) {
-      matchedEntry = pricingCache.get('deepseek-v4-pro');
-    } else if (m.includes('deepseek')) {
-      matchedEntry = pricingCache.get('deepseek-v4-flash');
-    } else if (m.includes('glm') || m.includes('z-ai')) {
-      matchedEntry = pricingCache.get('glm-5.2');
-    } else if (prov === 'modal' || m.includes('modal') || m.includes('kimi')) {
-      matchedEntry = pricingCache.get('moonshotai/kimi-k3');
+    // Resolve effective provider:
+    // If model namespace explicitly declares provider (e.g. AWS Bedrock 'us.amazon.', 'meta.', 'mistral.', etc.), that overrides generic or mistaken provider hints
+    let prov = (provider || '').toLowerCase().trim();
+    if (m.startsWith('us.amazon.') || m.startsWith('amazon.') || m.includes('nova-') || m.includes('amazon.nova')) {
+      prov = 'amazon';
+    } else if (m.startsWith('us.anthropic.') || m.startsWith('anthropic.') || m.includes('claude-')) {
+      prov = 'anthropic';
+    } else if (m.startsWith('meta.') || m.startsWith('us.meta.') || m.includes('llama')) {
+      prov = 'meta';
+    } else if (m.startsWith('mistral.') || m.startsWith('us.mistral.') || m.includes('mixtral') || m.includes('mistral')) {
+      prov = 'mistral';
+    } else if (m.startsWith('gemini-') || m.includes('google/')) {
+      prov = 'google';
+    } else if (m.startsWith('deepseek-') || m.includes('deepseek/')) {
+      prov = 'deepseek';
+    } else if (!prov || prov === 'openai-compatible' || prov === 'anthropic-compatible' || prov === 'gemini-compatible' || prov === 'ai-gateway') {
+      if (m.startsWith('gpt-') || m.startsWith('o1') || m.startsWith('o3') || m.startsWith('o4')) {
+        prov = 'openai';
+      } else if (m.includes('glm-') || m.includes('z-ai/')) {
+        prov = 'zhipu';
+      } else if (m.includes('kimi') || m.includes('moonshot')) {
+        prov = 'moonshot';
+      }
+    }
+
+    // PROVIDER-SCOPED MATCHING ONLY — PREVENTS CROSS-PROVIDER MATCHING
+    if (prov === 'anthropic') {
+      if (m.includes('sonnet-5') || m.includes('sonnet5')) {
+        matchedEntry = pricingCache.get('claude-sonnet-5');
+      } else if (m.includes('opus-5') || m.includes('opus5')) {
+        matchedEntry = pricingCache.get('claude-opus-5');
+      } else if (m.includes('fable-5')) {
+        matchedEntry = pricingCache.get('claude-fable-5');
+      } else if (m.includes('haiku-4.5') || m.includes('haiku-4-5')) {
+        matchedEntry = pricingCache.get('claude-haiku-4.5');
+      } else if (m.includes('3-5-sonnet') || m.includes('3.5-sonnet')) {
+        matchedEntry = pricingCache.get('claude-3-5-sonnet');
+      } else if (m.includes('3-5-haiku') || m.includes('3.5-haiku')) {
+        matchedEntry = pricingCache.get('claude-3-5-haiku');
+      } else if (m.includes('3-opus') || m.includes('3.0-opus')) {
+        matchedEntry = pricingCache.get('claude-3-opus');
+      } else if (m.includes('3-haiku') || m.includes('3.0-haiku')) {
+        matchedEntry = pricingCache.get('claude-3-haiku');
+      }
+    } else if (prov === 'google') {
+      if (m.includes('gemini-3.1-pro')) {
+        matchedEntry = pricingCache.get('gemini-3.1-pro-preview');
+      } else if (m.includes('gemini-3.6-flash')) {
+        matchedEntry = pricingCache.get('gemini-3.6-flash');
+      } else if (m.includes('gemini-2.5-pro') || m.includes('gemini-1.5-pro')) {
+        matchedEntry = pricingCache.get('gemini-2.5-pro');
+      } else if (m.includes('gemini-2.5-flash') || m.includes('gemini-2.0-flash') || m.includes('gemini-1.5-flash')) {
+        matchedEntry = pricingCache.get('gemini-2.5-flash');
+      }
+    } else if (prov === 'openai') {
+      if (m.includes('gpt-6-astra') || m.includes('astra')) {
+        matchedEntry = pricingCache.get('gpt-6-astra');
+      } else if (m.includes('gpt-5.6-sol') || m.includes('gpt-5.6-luna')) {
+        matchedEntry = pricingCache.get('gpt-5.6-sol');
+      } else if (m.includes('gpt-4o-mini')) {
+        matchedEntry = pricingCache.get('gpt-4o-mini');
+      } else if (m.includes('gpt-4o')) {
+        matchedEntry = pricingCache.get('gpt-4o');
+      } else if (m === 'o3' || m.startsWith('o3-') || m.includes('/o3')) {
+        matchedEntry = pricingCache.get('o3');
+      } else if (m === 'o1' || m.startsWith('o1-') || m.includes('/o1')) {
+        matchedEntry = pricingCache.get('o1');
+      }
+    } else if (prov === 'amazon' || prov === 'bedrock') {
+      if (m.includes('nova-pro')) {
+        matchedEntry = pricingCache.get('us.amazon.nova-pro-v1:0') || pricingCache.get('nova-pro');
+      }
+    } else if (prov === 'deepseek') {
+      if (m.includes('deepseek-v4-pro')) {
+        matchedEntry = pricingCache.get('deepseek-v4-pro');
+      } else if (m.includes('deepseek-v4-flash') || m.includes('deepseek-chat') || m.includes('deepseek-reasoner')) {
+        matchedEntry = pricingCache.get('deepseek-v4-flash');
+      }
+    } else if (prov === 'zhipu') {
+      if (m.includes('glm-5.2') || m.includes('glm')) {
+        matchedEntry = pricingCache.get('glm-5.2');
+      }
+    } else if (prov === 'modal' || prov === 'moonshot') {
+      if (m.includes('kimi-k3') || m.includes('kimi-k2.7') || m.includes('kimi-k2.6')) {
+        matchedEntry = pricingCache.get('moonshotai/kimi-k3');
+      }
     }
   }
 
@@ -283,7 +334,8 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
       cacheCreateRate: effectiveCreateRate1m / 1000000,
       cacheCreateRate5m: matchedEntry.cache_create_rate_per_1m / 1000000,
       cacheCreateRate1h: rate1h / 1000000,
-      isPeak: false
+      isPeak: false,
+      isFallbackRate: false
     };
   }
 
@@ -295,6 +347,7 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
     cacheCreateRate: (is1h ? 5.00 : 2.50) / 1000000,
     cacheCreateRate5m: 2.50 / 1000000,
     cacheCreateRate1h: 5.00 / 1000000,
-    isPeak: false
+    isPeak: false,
+    isFallbackRate: true
   };
 }

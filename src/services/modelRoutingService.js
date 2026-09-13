@@ -302,13 +302,19 @@ export function getSuggestedModel(categoryOrComplexity, actualModel, configuredP
   let key = Object.keys(CHEAPER_MODEL_CANDIDATES).find(k => k === modelLower);
 
   if (!key) {
-    if (modelLower.includes('opus')) key = 'claude-opus-5';
-    else if (modelLower.includes('sol')) key = 'gpt-5.6-sol';
-    else if (modelLower.includes('sonnet')) key = 'claude-sonnet-5';
-    else if (modelLower === 'gpt-4o') key = 'gpt-4o';
-    else if (modelLower.startsWith('o1') || modelLower.startsWith('o3')) key = 'o1';
-    else if (modelLower.includes('kimi') || modelLower.includes('moonshot')) key = 'moonshotai/kimi-k3';
-    else if (modelLower.includes('gemini') && (modelLower.includes('pro') || modelLower.includes('ultra'))) key = 'gemini-3.0-pro';
+    const prov = getProviderForModel(modelLower);
+    if (prov === 'anthropic') {
+      if (modelLower.includes('opus')) key = 'claude-opus-5';
+      else if (modelLower.includes('sonnet')) key = 'claude-sonnet-5';
+    } else if (prov === 'openai') {
+      if (modelLower.includes('sol')) key = 'gpt-5.6-sol';
+      else if (modelLower === 'gpt-4o') key = 'gpt-4o';
+      else if (modelLower === 'o1' || modelLower.startsWith('o1-preview')) key = 'o1';
+    } else if (prov === 'moonshot') {
+      if (modelLower.includes('kimi') || modelLower.includes('moonshot')) key = 'moonshotai/kimi-k3';
+    } else if (prov === 'google') {
+      if (modelLower.includes('gemini') && (modelLower.includes('pro') || modelLower.includes('ultra'))) key = 'gemini-3.0-pro';
+    }
   }
 
   if (!key || !CHEAPER_MODEL_CANDIDATES[key]) {
@@ -441,12 +447,16 @@ export function validatePostStreamOutput({ promptText, completionText, finishRea
 export function getProviderForModel(modelName) {
   if (!modelName) return 'openai';
   const lower = modelName.toLowerCase();
+  if (lower.startsWith('us.amazon.') || lower.startsWith('amazon.') || lower.includes('nova-') || lower.includes('amazon.nova')) return 'amazon';
+  if (lower.startsWith('meta.') || lower.startsWith('us.meta.') || lower.includes('llama')) return 'meta';
+  if (lower.startsWith('mistral.') || lower.startsWith('us.mistral.') || lower.includes('mixtral') || lower.includes('mistral')) return 'mistral';
   if (lower.includes('deepseek')) return 'deepseek';
-  if (lower.includes('claude') || lower.includes('haiku') || lower.includes('sonnet') || lower.includes('opus') || lower.includes('fable')) return 'anthropic';
+  if (lower.includes('claude') || lower.includes('haiku') || lower.includes('sonnet') || lower.includes('opus') || lower.includes('fable') || lower.startsWith('us.anthropic.') || lower.startsWith('anthropic.')) return 'anthropic';
   if (lower.includes('glm') || lower.includes('zhipu')) return 'zhipu';
   if (lower.includes('kimi') || lower.includes('moonshot')) return 'moonshot';
   if (lower.includes('modal')) return 'modal';
   if (lower.includes('gemini') || lower.includes('google')) return 'google';
+  if (lower.startsWith('gpt-') || lower.startsWith('o1') || lower.startsWith('o3') || lower.startsWith('o4') || lower.includes('openai')) return 'openai';
   return 'openai';
 }
 

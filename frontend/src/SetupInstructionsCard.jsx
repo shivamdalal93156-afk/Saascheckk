@@ -177,7 +177,9 @@ EOF`;
       {/* Set up in one command block */}
       <div className="bg-secondary/40 border border-border rounded-lg p-4 space-y-3">
         <p className="text-xs font-semibold text-foreground">
-          Set up in one command — copy the key above, then run this and paste it when asked:
+          {effectiveKey
+            ? "Set up in one command — runs unattended with your active key pre-configured:"
+            : "Set up in one command — run in your terminal to automatically configure your tools:"}
         </p>
 
         <div className="space-y-2">
@@ -185,11 +187,16 @@ EOF`;
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-background border border-border rounded-lg px-3 py-2">
             <div className="flex items-center gap-2 overflow-x-auto">
               <span className="text-muted-foreground font-semibold text-xs shrink-0">Mac/Linux:</span>
-              <code className="text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">curl -s https://www.saascheck.software/install.sh | bash</code>
+              <code className="text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">
+                {effectiveKey ? `curl -s https://www.saascheck.software/install.sh | bash -s ${effectiveKey}` : 'curl -s https://www.saascheck.software/install.sh | bash'}
+              </code>
             </div>
             <button
               type="button"
-              onClick={() => handleCopyCommand('curl -s https://www.saascheck.software/install.sh | bash', 'quick-mac')}
+              onClick={() => handleCopyCommand(
+                effectiveKey ? `curl -s https://www.saascheck.software/install.sh | bash -s ${effectiveKey}` : 'curl -s https://www.saascheck.software/install.sh | bash',
+                'quick-mac'
+              )}
               className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all self-end sm:self-auto shrink-0 cursor-pointer"
             >
               {copiedQuick === 'quick-mac' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -201,11 +208,16 @@ EOF`;
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-background border border-border rounded-lg px-3 py-2">
             <div className="flex items-center gap-2 overflow-x-auto">
               <span className="text-muted-foreground font-semibold text-xs shrink-0">Windows:</span>
-              <code className="text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">irm https://www.saascheck.software/install.ps1 | iex</code>
+              <code className="text-emerald-400 font-mono text-xs font-bold whitespace-nowrap">
+                {effectiveKey ? `& ([scriptblock]::Create((irm https://www.saascheck.software/install.ps1))) ${effectiveKey}` : 'irm https://www.saascheck.software/install.ps1 | iex'}
+              </code>
             </div>
             <button
               type="button"
-              onClick={() => handleCopyCommand('irm https://www.saascheck.software/install.ps1 | iex', 'quick-win')}
+              onClick={() => handleCopyCommand(
+                effectiveKey ? `& ([scriptblock]::Create((irm https://www.saascheck.software/install.ps1))) ${effectiveKey}` : 'irm https://www.saascheck.software/install.ps1 | iex',
+                'quick-win'
+              )}
               className="px-2.5 py-1 rounded bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1 border border-border transition-all self-end sm:self-auto shrink-0 cursor-pointer"
             >
               {copiedQuick === 'quick-win' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}

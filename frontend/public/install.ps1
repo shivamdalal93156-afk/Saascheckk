@@ -1,5 +1,16 @@
-# SaaSCheck one-line installer for Claude Code and OpenCode (Windows)
-# Usage: irm https://saascheck.software/install.ps1 | iex
+# SaaSCheck one-line installer for Claude Code, OpenCode, and Codex CLI (Windows)
+# Usage (interactive prompt):
+#   irm https://www.saascheck.software/install.ps1 | iex
+#
+# Usage (pass dev key directly):
+#   & ([scriptblock]::Create((irm https://www.saascheck.software/install.ps1))) sk-sc-dev-xxxxxxxx
+#   -- or --
+#   irm https://www.saascheck.software/install.ps1 | & { process { [scriptblock]::Create($_).Invoke($args[0]) } } sk-sc-dev-xxxxxxxx
+
+param(
+    [Parameter(Position = 0, Mandatory = $false, HelpMessage = "SaaSCheck developer API key (sk-sc-dev-...)")]
+    [string]$DevKey
+)
 
 $SaascheckUrl = "https://api.saascheck.software"
 
@@ -7,7 +18,15 @@ Write-Host ""
 Write-Host "==> SaaSCheck setup" -ForegroundColor Cyan
 Write-Host ""
 
-$DevKey = Read-Host "Paste your SaaSCheck dev key (sk-sc-dev-...)"
+# If not provided as a named/positional param, check $args
+if ([string]::IsNullOrWhiteSpace($DevKey) -and $args.Count -gt 0) {
+    $DevKey = $args[0]
+}
+
+# If still not provided, prompt interactively
+if ([string]::IsNullOrWhiteSpace($DevKey)) {
+    $DevKey = Read-Host "Paste your SaaSCheck dev key (sk-sc-dev-...)"
+}
 
 if ([string]::IsNullOrWhiteSpace($DevKey)) {
     Write-Host "No key provided. Get one from your SaaSCheck Developer Portal and re-run." -ForegroundColor Red

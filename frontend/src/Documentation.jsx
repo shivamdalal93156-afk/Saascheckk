@@ -428,8 +428,15 @@ curl https://api.saascheck.software/proxy/anthropic-compatible/v1/messages \\
           </div>
 
           <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2 text-xs text-gray-300 leading-relaxed">
-            <p>
-              This detects Claude Code and/or OpenCode if installed and configures both automatically — it only edits the SaaSCheck-related fields in your config, nothing else is touched or overwritten. If you were previously signed into a personal Claude subscription, run <code className="px-1.5 py-0.5 rounded bg-black/60 text-indigo-300 font-mono">/logout</code> inside claude once afterward.
+            <p className="font-semibold text-white">
+              Tip: Pass your dev key directly to skip prompts completely:
+            </p>
+            <div className="space-y-1.5 font-mono text-[11px] text-emerald-400/90 pl-1">
+              <div><span className="text-gray-400 font-sans font-medium">Mac/Linux:</span> <code>curl -s https://www.saascheck.software/install.sh | bash -s sk-sc-dev-xxxx</code></div>
+              <div><span className="text-gray-400 font-sans font-medium">Windows:</span> <code>&amp; ([scriptblock]::Create((irm https://www.saascheck.software/install.ps1))) sk-sc-dev-xxxx</code></div>
+            </div>
+            <p className="pt-1">
+              This detects Claude Code, OpenCode, and Codex CLI if installed and configures them automatically — it only edits the SaaSCheck-related fields in your config, nothing else is touched or overwritten. If you were previously signed into a personal Claude subscription, run <code className="px-1.5 py-0.5 rounded bg-black/60 text-indigo-300 font-mono">/logout</code> inside claude once afterward.
             </p>
             <p className="text-gray-400 font-medium">
               Prefer to see exactly what's happening? Manual steps for each tool are below.

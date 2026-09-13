@@ -79,6 +79,51 @@ function Configure-OpenCode {
     Write-Host "  - OpenCode configured ($cfgPath)"
 }
 
+function Configure-Codex {
+    $codexDir = "$env:USERPROFILE\.codex"
+    $cfgPath = "$codexDir\config.toml"
+    $authPath = "$codexDir\auth.json"
+    New-Item -ItemType Directory -Force -Path $codexDir | Out-Null
+
+    if (Test-Path $authPath) {
+        Backup-File $authPath
+        $auth = Get-Content $authPath -Raw | ConvertFrom-Json
+    } else {
+        $auth = [PSCustomObject]@{}
+    }
+    $auth | Add-Member -NotePropertyName OPENAI_API_KEY -NotePropertyValue $DevKey -Force
+    $auth | ConvertTo-Json -Depth 10 | Set-Content $authPath
+
+    $codexBaseUrl = "$SaascheckUrl/api/proxy/openai-compatible/v1"
+    $tableBlock = @"
+[model_providers.saascheck]
+name = "saascheck"
+base_url = "$codexBaseUrl"
+wire_api = "responses"
+requires_openai_auth = true
+"@
+
+    if (Test-Path $cfgPath) {
+        Backup-File $cfgPath
+        $raw = Get-Content $cfgPath -Raw
+        # Strip existing [model_providers.saascheck] block
+        $raw = $raw -replace '(?ms)\[model_providers\.saascheck\].*?(?=(\r?\n\[|\z))', ''
+
+        # Replace or insert model_provider = "saascheck" at root
+        if ($raw -match '(?m)^\s*model_provider\s*=.*$') {
+            $raw = $raw -replace '(?m)^\s*model_provider\s*=.*$', 'model_provider = "saascheck"'
+        } else {
+            $raw = "model_provider = `"saascheck`"`r`n" + $raw.TrimStart()
+        }
+
+        $newContent = $raw.Trim() + "`r`n`r`n" + $tableBlock + "`r`n"
+    } else {
+        $newContent = "model_provider = `"saascheck`"`r`n`r`n" + $tableBlock + "`r`n"
+    }
+    Set-Content -Path $cfgPath -Value $newContent
+    Write-Host "  - Codex CLI configured ($cfgPath)"
+}
+
 $foundAny = $false
 
 if (Get-Command claude -ErrorAction SilentlyContinue) {
@@ -91,13 +136,18 @@ if (Get-Command opencode -ErrorAction SilentlyContinue) {
     $foundAny = $true
 }
 
+if (Get-Command codex -ErrorAction SilentlyContinue) {
+    Configure-Codex
+    $foundAny = $true
+}
+
 if (-not $foundAny) {
-    Write-Host "Didn't detect 'claude' or 'opencode' on this machine." -ForegroundColor Yellow
+    Write-Host "Didn't detect 'claude', 'opencode', or 'codex' on this machine." -ForegroundColor Yellow
     Write-Host "Install one of them first, then re-run this script."
     exit 1
 }
 
 Write-Host ""
-Write-Host "==> Done. Restart your terminal before using claude/opencode." -ForegroundColor Green
+Write-Host "==> Done. Restart your terminal before using claude/opencode/codex." -ForegroundColor Green
 Write-Host "==> If you were logged into a personal Claude subscription before, run /logout inside claude first."
 Write-Host ""

@@ -101,6 +101,89 @@ PYEOF
   echo "  - OpenCode configured ($cfg)"
 }
 
+configure_codex() {
+  local dir="$HOME/.codex"
+  local cfg="$dir/config.toml"
+  local auth="$dir/auth.json"
+  mkdir -p "$dir"
+  [ -f "$auth" ] || echo '{}' > "$auth"
+  backup_file "$cfg"
+  backup_file "$auth"
+
+  local codex_base="$SAASCHECK_URL/api/proxy/openai-compatible/v1"
+
+  # 1. Update auth.json setting .OPENAI_API_KEY
+  if [ "$JSON_TOOL" = "jq" ]; then
+    jq --arg key "$DEV_KEY" '.OPENAI_API_KEY = $key' "$auth" > "$auth.tmp" && mv "$auth.tmp" "$auth"
+  else
+    python3 - "$auth" "$DEV_KEY" << 'PYEOF'
+import json, sys
+path, key = sys.argv[1], sys.argv[2]
+try:
+  d = json.load(open(path))
+except Exception:
+  d = {}
+d['OPENAI_API_KEY'] = key
+json.dump(d, open(path, 'w'), indent=2)
+PYEOF
+  fi
+
+  # 2. Non-destructively merge config.toml preserving existing tables & settings
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$cfg" "$codex_base" << 'PYEOF'
+import sys, re, os
+
+path, base_url = sys.argv[1], sys.argv[2]
+content = ""
+if os.path.exists(path):
+  try:
+    content = open(path, "r", encoding="utf-8").read()
+  except Exception:
+    content = ""
+
+# Strip old saascheck table
+content = re.sub(r'(?ms)\[model_providers\.saascheck\].*?(?=(\n\[|\Z))', '', content)
+
+# Replace or insert model_provider = "saascheck" at root
+if re.search(r'(?m)^\s*model_provider\s*=.*$', content):
+  content = re.sub(r'(?m)^\s*model_provider\s*=.*$', 'model_provider = "saascheck"', content)
+else:
+  content = 'model_provider = "saascheck"\n' + content.lstrip()
+
+table_block = f'''[model_providers.saascheck]
+name = "saascheck"
+base_url = "{base_url}"
+wire_api = "responses"
+requires_openai_auth = true'''
+
+new_content = content.strip() + "\n\n" + table_block + "\n"
+open(path, "w", encoding="utf-8").write(new_content)
+PYEOF
+  else
+    local tmp="$cfg.tmp"
+    grep -v '^[[:space:]]*model_provider[[:space:]]*=' "$cfg" 2>/dev/null | awk '
+      BEGIN { skip = 0 }
+      /^\[model_providers\.saascheck\]/ { skip = 1; next }
+      /^\[/ && skip { skip = 0 }
+      !skip { print }
+    ' > "$tmp" 2>/dev/null || true
+    echo 'model_provider = "saascheck"' > "$cfg"
+    if [ -s "$tmp" ]; then
+      cat "$tmp" >> "$cfg"
+    fi
+    cat << EOF >> "$cfg"
+
+[model_providers.saascheck]
+name = "saascheck"
+base_url = "$codex_base"
+wire_api = "responses"
+requires_openai_auth = true
+EOF
+    rm -f "$tmp"
+  fi
+  echo "  - Codex CLI configured ($cfg)"
+}
+
 FOUND_ANY=0
 
 if command -v claude >/dev/null 2>&1; then
@@ -113,13 +196,18 @@ if command -v opencode >/dev/null 2>&1; then
   FOUND_ANY=1
 fi
 
+if command -v codex >/dev/null 2>&1; then
+  configure_codex
+  FOUND_ANY=1
+fi
+
 if [ "$FOUND_ANY" -eq 0 ]; then
-  echo "Didn't detect 'claude' or 'opencode' on this machine."
+  echo "Didn't detect 'claude', 'opencode', or 'codex' on this machine."
   echo "Install one of them first, then re-run this script."
   exit 1
 fi
 
 echo ""
-echo "==> Done. Restart your terminal (or open a new tab) before using claude/opencode."
+echo "==> Done. Restart your terminal (or open a new tab) before using claude/opencode/codex."
 echo "==> If you were logged into a personal Claude subscription before, run /logout inside claude first."
 echo ""

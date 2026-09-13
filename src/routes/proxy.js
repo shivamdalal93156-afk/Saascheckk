@@ -2087,6 +2087,7 @@ export async function logRequestAsync({
     }
     const cacheReadTokens = usage
       ? (usage.cache_read_input_tokens || 
+         usage.input_tokens_details?.cached_tokens || 
          usage.prompt_tokens_details?.cached_tokens || 
          usage.prompt_cache_hit_tokens || 
          usage.cachedContentTokenCount || 
@@ -2095,7 +2096,10 @@ export async function logRequestAsync({
          0)
       : 0;
     const cacheCreationTokens = usage
-      ? (usage.cache_creation_input_tokens || usage.cache_creation_tokens || 0)
+      ? (usage.cache_creation_input_tokens || 
+         usage.input_tokens_details?.cache_write_tokens || 
+         usage.cache_creation_tokens || 
+         0)
       : 0;
     const upstreamBilledCost = (usage && usage.cost !== undefined && usage.cost !== null && !isNaN(Number(usage.cost)))
       ? Number(usage.cost)
@@ -2103,6 +2107,13 @@ export async function logRequestAsync({
     const rawCostUsd = (upstreamBilledCost !== null)
       ? upstreamBilledCost
       : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider, cacheTtl);
+
+    // Visible Fallback Auditing: If model has no confirmed catalog rate, flag visibly in batch_warning
+    const modelRateCheck = getModelRates(model, provider, Date.now(), cacheTtl);
+    if (modelRateCheck.isFallbackRate) {
+      batchWarning = batchWarning ? `${batchWarning},unpriced_model_fallback` : 'unpriced_model_fallback';
+      console.warn(`[Unpriced Model Notice] Session ${sessionId || 'unknown'}: Model '${model}' has no published pricing entry in catalog. Applied defensive fallback rate ($${(modelRateCheck.inputRate * 1e6).toFixed(2)}/$${(modelRateCheck.outputRate * 1e6).toFixed(2)}/1M). Flagged in prompt_logs.`);
+    }
 
     const inputTokens = Number(rawInputTokens) + Number(wastedCheapInputTokens);
     const outputTokens = Number(rawOutputTokens) + Number(wastedCheapOutputTokens);
@@ -2268,9 +2279,22 @@ export async function logRequestAsync({
 }
 
 // Extract prompt text in a standardized conversational JSON string
-function formatPromptText(body) {
-  if (body && body.messages) {
+export function formatPromptText(body) {
+  if (!body) return '';
+  if (body.messages) {
     return JSON.stringify(body.messages);
+  }
+  if (body.input) {
+    if (body.instructions) {
+      return JSON.stringify({ instructions: body.instructions, input: body.input });
+    }
+    return typeof body.input === 'string' ? body.input : JSON.stringify(body.input);
+  }
+  if (body.contents) {
+    return JSON.stringify(body.contents);
+  }
+  if (body.prompt) {
+    return typeof body.prompt === 'string' ? body.prompt : JSON.stringify(body.prompt);
   }
   return '';
 }
@@ -2835,7 +2859,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       cleanBase = cleanBase.slice(0, -3);
     } else if (cleanBase.includes('generativelanguage.googleapis.com') && cleanBase.endsWith('/openai') && cleanPath.startsWith('v1/')) {
       cleanPath = cleanPath.slice(3);
-    } else if (!cleanBase.endsWith('/v1') && !cleanBase.endsWith('/openai') && cleanPath.startsWith('chat/completions')) {
+    } else if (!cleanBase.endsWith('/v1') && !cleanBase.endsWith('/openai') && (cleanPath.startsWith('chat/completions') || cleanPath.startsWith('responses'))) {
       cleanPath = 'v1/' + cleanPath;
     }
 
@@ -3094,6 +3118,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       let fullCompletionText = '';
       let aggregatedUsage = null;
       let streamFinishReason = null;
+      let streamChunkCount = 0;
 
       if (targetProvider === 'google' && upstreamUrl.includes('models/')) {
         const streamTransform = new GeminiToHubSseTransform();
@@ -3170,7 +3195,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         const decoder = new TextDecoder();
         let isFirstChunk = true;
         let sseBuffer = '';
-        let streamChunkCount = 0;
+        streamChunkCount = 0;
 
         try {
           while (true) {
@@ -3203,6 +3228,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
                   if (dataStr === '[DONE]') continue;
                   try {
                     const parsed = JSON.parse(dataStr);
+                    // 1. Chat Completions format
                     if (parsed.choices?.[0]?.delta?.content) {
                       fullCompletionText += parsed.choices[0].delta.content;
                     }
@@ -3211,6 +3237,22 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
                     }
                     if (parsed.usage) {
                       aggregatedUsage = parsed.usage;
+                    }
+
+                    // 2. Responses API format
+                    if (parsed.type === 'response.output_text.delta' && typeof parsed.delta === 'string') {
+                      fullCompletionText += parsed.delta;
+                    } else if (parsed.type === 'response.completed') {
+                      if (parsed.response?.usage) {
+                        aggregatedUsage = parsed.response.usage;
+                      }
+                      if (parsed.response?.status) {
+                        streamFinishReason = parsed.response.status;
+                      }
+                    } else if (parsed.type === 'response.failed') {
+                      streamFinishReason = 'failed';
+                    } else if (parsed.type === 'response.incomplete') {
+                      streamFinishReason = 'incomplete';
                     }
                   } catch (e) {
                     // Ignore parser issues on partial event chunks
@@ -3228,6 +3270,16 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
                 const parsed = JSON.parse(dataStr);
                 if (parsed.choices?.[0]?.delta?.content) {
                   fullCompletionText += parsed.choices[0].delta.content;
+                }
+                if (parsed.type === 'response.output_text.delta' && typeof parsed.delta === 'string') {
+                  fullCompletionText += parsed.delta;
+                } else if (parsed.type === 'response.completed') {
+                  if (parsed.response?.usage) {
+                    aggregatedUsage = parsed.response.usage;
+                  }
+                  if (parsed.response?.status) {
+                    streamFinishReason = parsed.response.status;
+                  }
                 }
               } catch (e) {}
             }
@@ -3361,8 +3413,17 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
 
       sendSanitizedUpstreamResponse(res, upstreamResponse, rawBody, extraResponseHeaders);
 
-      const completionText = responseData.choices?.[0]?.message?.content || '';
-      const finishReason = responseData.choices?.[0]?.finish_reason || null;
+      let completionText = responseData.choices?.[0]?.message?.content || '';
+      if (!completionText && responseData.output_text !== undefined) {
+        completionText = responseData.output_text || '';
+      } else if (!completionText && Array.isArray(responseData.output)) {
+        completionText = responseData.output
+          .flatMap(item => item.content || [])
+          .filter(c => c && (c.type === 'output_text' || c.text))
+          .map(c => c.text || (typeof c === 'string' ? c : ''))
+          .join('');
+      }
+      const finishReason = responseData.choices?.[0]?.finish_reason || responseData.status || null;
 
       if (cacheResult?.isEligible && responseData && (responseData.choices || responseData.id)) {
         const totTokens = responseData.usage?.total_tokens || Math.ceil(promptText.length / 4) + Math.ceil(completionText.length / 4);

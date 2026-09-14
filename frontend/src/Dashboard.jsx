@@ -590,18 +590,6 @@ export default function Dashboard({ token, refreshKey }) {
                 : `${wasteSummary?.total_saved?.total_saved_pct || 0}% of unoptimized spend (${formatUsd(wasteSummary?.total_saved?.baseline_spend_usd || 0)})`}
             </p>
           </div>
-
-          <div className={`p-2.5 rounded-lg text-[11px] flex items-start gap-2 ${
-            isCardActive('total_saved') ? 'bg-primary-foreground/10 border border-primary-foreground/20 text-primary-foreground/95' : 'bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/40 text-emerald-900 dark:text-emerald-200'
-          }`}>
-            <Sparkles className={`w-4 h-4 shrink-0 mt-0.5 ${isCardActive('total_saved') ? 'text-primary-foreground/80' : 'text-emerald-600 dark:text-emerald-400'}`} />
-            <div className="flex flex-col gap-0.5">
-              <span className="font-semibold">Actual measured savings:</span>
-              <span className="font-mono text-[10.5px] opacity-90">
-                Routing ${Number(wasteSummary?.total_saved?.breakdown?.auto_routing_usd || 0).toFixed(2)} · Caching ${Number(wasteSummary?.total_saved?.breakdown?.cache_breakpoint_usd || 0).toFixed(2)} · Diff ${Number(wasteSummary?.total_saved?.breakdown?.diff_context_usd || 0).toFixed(2)} · Compaction ${Number(wasteSummary?.total_saved?.breakdown?.context_compaction_usd || 0).toFixed(2)}
-              </span>
-            </div>
-          </div>
         </div>
 
       </div>

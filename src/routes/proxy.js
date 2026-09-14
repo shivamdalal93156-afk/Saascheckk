@@ -183,26 +183,70 @@ export async function saveCompletionToResponseCache(orgId, reqBody, responseData
 }
 
 // Helper to calculate exact invoice token cost accounting for provider prompt caching
-export function calculateCost(model, inputTokens, outputTokens, cacheReadTokens = 0, cacheCreationTokens = 0, provider = 'openai', cacheTtl = '5m') {
-  const { inputRate, outputRate, cacheReadRate, cacheCreateRate } = getModelRates(model, provider, Date.now(), cacheTtl);
+export function calculateCost(
+  model, 
+  inputTokens, 
+  outputTokens, 
+  cacheReadTokens = 0, 
+  cacheCreationTokens = 0, 
+  provider = 'openai', 
+  cacheTtl = '5m',
+  cache1hTokens = 0
+) {
+  const { inputRate, outputRate, cacheReadRate, cacheCreateRate, cacheCreateRate5m, cacheCreateRate1h } = getModelRates(model, provider, Date.now(), cacheTtl);
   const prov = (provider || '').toLowerCase();
 
   // Calculate uncached base prompt tokens
   // Anthropic's input_tokens response field already excludes cached tokens, while OpenAI includes them.
   const isAnthropic = prov === 'anthropic';
-  const totalRawInputTokens = inputTokens || 0;
-  const totalRawOutputTokens = outputTokens || 0;
-  const readTokens = cacheReadTokens || 0;
-  const createTokens = cacheCreationTokens || 0;
+  const totalRawInputTokens = Number(inputTokens) || 0;
+  const totalRawOutputTokens = Number(outputTokens) || 0;
+  const readTokens = Number(cacheReadTokens) || 0;
+
+  // Separate 5m and 1h cache creation tokens
+  let tokens5m = 0;
+  let tokens1h = 0;
+
+  if (typeof cacheCreationTokens === 'object' && cacheCreationTokens !== null) {
+    tokens5m = Number(
+      cacheCreationTokens.ephemeral_5m_input_tokens ?? 
+      cacheCreationTokens.cache5mTokens ?? 
+      cacheCreationTokens['5m'] ?? 
+      0
+    ) || 0;
+    tokens1h = Number(
+      cacheCreationTokens.ephemeral_1h_input_tokens ?? 
+      cacheCreationTokens.cache1hTokens ?? 
+      cacheCreationTokens['1h'] ?? 
+      0
+    ) || 0;
+  } else {
+    const rawTokens = Number(cacheCreationTokens) || 0;
+    const extra1h = Number(cache1hTokens) || 0;
+    if (extra1h > 0) {
+      tokens5m = rawTokens;
+      tokens1h = extra1h;
+    } else if (String(cacheTtl).toLowerCase() === '1h') {
+      tokens1h = rawTokens;
+      tokens5m = 0;
+    } else {
+      tokens5m = rawTokens;
+      tokens1h = 0;
+    }
+  }
 
   const baseInputTokens = isAnthropic 
     ? totalRawInputTokens 
     : Math.max(0, totalRawInputTokens - readTokens);
 
+  const rate5m = cacheCreateRate5m != null ? cacheCreateRate5m : (cacheCreateRate ?? inputRate * 1.25);
+  const rate1h = cacheCreateRate1h != null ? cacheCreateRate1h : (isAnthropic ? inputRate * 2.0 : rate5m);
+
   const cost = (baseInputTokens * inputRate) +
                (totalRawOutputTokens * outputRate) +
                (readTokens * cacheReadRate) +
-               (createTokens * cacheCreateRate);
+               (tokens5m * rate5m) +
+               (tokens1h * rate1h);
 
   return Number(cost.toFixed(8));
 }
@@ -2095,18 +2139,34 @@ export async function logRequestAsync({
          usage.cached_tokens || 
          0)
       : 0;
-    const cacheCreationTokens = usage
-      ? (usage.cache_creation_input_tokens || 
-         usage.input_tokens_details?.cache_write_tokens || 
-         usage.cache_creation_tokens || 
-         0)
-      : 0;
+    let cache5mTokens = 0;
+    let cache1hTokens = 0;
+
+    if (usage?.cache_creation && typeof usage.cache_creation === 'object') {
+      cache5mTokens = Number(usage.cache_creation.ephemeral_5m_input_tokens) || 0;
+      cache1hTokens = Number(usage.cache_creation.ephemeral_1h_input_tokens) || 0;
+    } else if (usage?.cache5mTokens !== undefined || usage?.cache1hTokens !== undefined) {
+      cache5mTokens = Number(usage.cache5mTokens) || 0;
+      cache1hTokens = Number(usage.cache1hTokens) || 0;
+    } else {
+      // Fallback: treat the full flat cache_creation_input_tokens as 5m (current behavior) — do not guess 1h
+      const flatCreationTokens = usage
+        ? (usage.cache_creation_input_tokens || 
+           usage.input_tokens_details?.cache_write_tokens || 
+           usage.cache_creation_tokens || 
+           0)
+        : 0;
+      cache5mTokens = Number(flatCreationTokens) || 0;
+      cache1hTokens = 0;
+    }
+
+    const cacheCreationTokens = cache5mTokens + cache1hTokens;
     const upstreamBilledCost = (usage && usage.cost !== undefined && usage.cost !== null && !isNaN(Number(usage.cost)))
       ? Number(usage.cost)
       : null;
     const rawCostUsd = (upstreamBilledCost !== null)
       ? upstreamBilledCost
-      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider, cacheTtl);
+      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, { cache5mTokens, cache1hTokens }, provider, cacheTtl);
 
     // Visible Fallback Auditing: If model has no confirmed catalog rate, flag visibly in batch_warning
     const modelRateCheck = getModelRates(model, provider, Date.now(), cacheTtl);

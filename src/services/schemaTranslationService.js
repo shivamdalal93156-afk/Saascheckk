@@ -605,6 +605,10 @@ export function anthropicResponseToHub(anthropicResp, requestedModel = 'anthropi
       total_tokens: (anthropicResp.usage?.input_tokens || 0) + (anthropicResp.usage?.output_tokens || 0),
       cache_read_input_tokens: anthropicResp.usage?.cache_read_input_tokens || 0,
       cache_creation_input_tokens: anthropicResp.usage?.cache_creation_input_tokens || 0,
+      cache_creation: anthropicResp.usage?.cache_creation || {
+        ephemeral_5m_input_tokens: anthropicResp.usage?.cache_creation_input_tokens || 0,
+        ephemeral_1h_input_tokens: 0
+      },
       prompt_tokens_details: { cached_tokens: anthropicResp.usage?.cache_read_input_tokens || 0 }
     }
   };
@@ -800,6 +804,7 @@ export class AnthropicToHubSseTransform extends Transform {
     this.id = `chatcmpl-${Math.random().toString(36).substring(2, 10)}`;
     this.firstChunk = null;
     this.firstChunkResolver = null;
+    this.cacheCreation = null;
     this.firstChunkPromise = new Promise(resolve => {
       this.firstChunkResolver = resolve;
     });
@@ -860,6 +865,9 @@ export class AnthropicToHubSseTransform extends Transform {
       }
       if (event.message?.usage?.cache_creation_input_tokens) {
         this.cacheCreationTokens = event.message.usage.cache_creation_input_tokens;
+      }
+      if (event.message?.usage?.cache_creation) {
+        this.cacheCreation = event.message.usage.cache_creation;
       }
       hubChunk = {
         id: this.id,
@@ -953,6 +961,10 @@ export class AnthropicToHubSseTransform extends Transform {
       total_tokens: (this.promptTokens || 0) + (this.completionTokens || 0),
       cache_read_input_tokens: this.cacheReadTokens || 0,
       cache_creation_input_tokens: this.cacheCreationTokens || 0,
+      cache_creation: this.cacheCreation || {
+        ephemeral_5m_input_tokens: this.cacheCreationTokens || 0,
+        ephemeral_1h_input_tokens: 0
+      },
       prompt_tokens_details: { cached_tokens: this.cacheReadTokens || 0 }
     };
   }

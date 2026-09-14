@@ -310,9 +310,24 @@ export async function logCacheBreakpointTelemetry({
     const rawInputTokens = usage.input_tokens || usage.prompt_tokens || 0;
     const rawOutputTokens = usage.output_tokens || usage.completion_tokens || 0;
     const cacheReadTokens = usage.cache_read_input_tokens || usage.prompt_tokens_details?.cached_tokens || 0;
-    const cacheCreationTokens = usage.cache_creation_input_tokens || 0;
 
-    const actualCost = calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, cacheCreationTokens, provider, ttlSelected);
+    let cache5mTokens = 0;
+    let cache1hTokens = 0;
+
+    if (usage?.cache_creation && typeof usage.cache_creation === 'object') {
+      cache5mTokens = Number(usage.cache_creation.ephemeral_5m_input_tokens) || 0;
+      cache1hTokens = Number(usage.cache_creation.ephemeral_1h_input_tokens) || 0;
+    } else {
+      const flat = Number(usage.cache_creation_input_tokens) || 0;
+      if (String(ttlSelected).toLowerCase() === '1h') {
+        cache1hTokens = flat;
+      } else {
+        cache5mTokens = flat;
+      }
+    }
+    const cacheCreationTokens = cache5mTokens + cache1hTokens;
+
+    const actualCost = calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, { cache5mTokens, cache1hTokens }, provider, ttlSelected);
     
     // Hypothetical uncached cost: all input tokens billed at standard base input rate
     const totalInputWithoutCache = rawInputTokens + cacheReadTokens + cacheCreationTokens;

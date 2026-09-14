@@ -485,6 +485,7 @@ export async function runEvalSuite({
         let currentTurnInputTokens = accumulatedPrefixTokens + turnPromptTokens;
         let currentTurnCacheReadTokens = 0;
         let currentTurnCacheCreateTokens = 0;
+        let breakpointPlan = null;
 
         if (mode === 'optimized') {
           if (optimizationFlags.contextCompaction) {
@@ -507,12 +508,12 @@ export async function runEvalSuite({
           if (optimizationFlags.cacheBreakpointOptimizer) {
             // Evaluate real breakpoint computation on current turn prompt sequence
             const currentTurnMessages = userTurns.slice(0, turnIdx + 1).map(u => ({ role: 'user', content: u.content }));
-            const plan = computeBreakpoints({
+            breakpointPlan = computeBreakpoints({
               turnCount: turnIdx + 1,
               expectedTurns
             }, { messages: currentTurnMessages });
 
-            if (plan && plan.length > 0) {
+            if (breakpointPlan && breakpointPlan.length > 0) {
               if (turnIdx === 0) {
                 currentTurnCacheCreateTokens = currentTurnInputTokens;
                 currentTurnInputTokens = 0;
@@ -538,13 +539,26 @@ export async function runEvalSuite({
           ? 'anthropic' 
           : (model.includes('gemini') ? 'gemini' : (model.includes('gpt') ? 'openai' : 'deepseek'));
 
+        const selectedTtl = (breakpointPlan && breakpointPlan.length > 0)
+          ? (breakpointPlan[0]?.ttl || '5m')
+          : '5m';
+
+        let cache5mTokens = 0;
+        let cache1hTokens = 0;
+        if (selectedTtl === '1h') {
+          cache1hTokens = currentTurnCacheCreateTokens;
+        } else {
+          cache5mTokens = currentTurnCacheCreateTokens;
+        }
+
         const turnCost = calculateCost(
           model,
           currentTurnInputTokens,
           turnOutputTokens,
           currentTurnCacheReadTokens,
-          currentTurnCacheCreateTokens,
-          prov
+          { cache5mTokens, cache1hTokens },
+          prov,
+          selectedTtl
         );
 
         sessionCost += turnCost;

@@ -41,6 +41,7 @@ export default function BudgetAlertsTab({ token }) {
   const [successMsg, setSuccessMsg] = useState('');
 
   const [members, setMembers] = useState([]);
+  const [savedMembers, setSavedMembers] = useState({});
   const [savingMemberId, setSavingMemberId] = useState(null);
 
   const fetchData = async () => {
@@ -66,6 +67,15 @@ export default function BudgetAlertsTab({ token }) {
 
       setLoops(loopsData);
       setMembers(membersData);
+
+      const initialSaved = {};
+      (membersData || []).forEach(m => {
+        initialSaved[m.user_id] = {
+          budget_limit: m.budget_limit,
+          enforcement_mode: m.enforcement_mode || 'block'
+        };
+      });
+      setSavedMembers(initialSaved);
 
       const threshold = budgetData.budget_threshold_usd || '0.00';
       const mode = budgetData.enforcement_mode || 'alert_only';
@@ -158,12 +168,36 @@ export default function BudgetAlertsTab({ token }) {
     setMembers(prev => prev.map(m => m.user_id === userId ? { ...m, [field]: value } : m));
   };
 
+  const isMemberDirty = (member) => {
+    const saved = savedMembers[member.user_id];
+    if (!saved) return false;
+
+    const parseLimit = (val) => {
+      if (val === '' || val === null || val === undefined) return null;
+      const parsed = parseFloat(val);
+      return isNaN(parsed) ? null : parsed;
+    };
+
+    const currentLimit = parseLimit(member.budget_limit);
+    const savedLimit = parseLimit(saved.budget_limit);
+    if (currentLimit !== savedLimit) return true;
+
+    const currentMode = member.enforcement_mode || 'block';
+    const savedMode = saved.enforcement_mode || 'block';
+    if (currentMode !== savedMode) return true;
+
+    return false;
+  };
+
   const handleSaveMemberBudget = async (e, member) => {
     e.preventDefault();
     try {
       setSavingMemberId(member.user_id);
       setError('');
       setSuccessMsg('');
+      const payloadLimit = member.budget_limit !== '' && member.budget_limit !== null ? parseFloat(member.budget_limit) : null;
+      const payloadMode = member.enforcement_mode || 'block';
+
       const res = await fetch(`/api/members/${member.user_id}/budget`, {
         method: 'PUT',
         headers: {
@@ -171,8 +205,8 @@ export default function BudgetAlertsTab({ token }) {
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({ 
-          budget_limit: member.budget_limit !== '' && member.budget_limit !== null ? parseFloat(member.budget_limit) : null,
-          enforcement_mode: member.enforcement_mode || 'block'
+          budget_limit: payloadLimit,
+          enforcement_mode: payloadMode
         })
       });
 
@@ -180,6 +214,14 @@ export default function BudgetAlertsTab({ token }) {
         const errData = await res.json();
         throw new Error(errData.error || 'Failed to update employee budget.');
       }
+
+      setSavedMembers(prev => ({
+        ...prev,
+        [member.user_id]: {
+          budget_limit: payloadLimit,
+          enforcement_mode: payloadMode
+        }
+      }));
 
       setSuccessMsg(`Budget settings saved for ${member.name}.`);
       setTimeout(() => setSuccessMsg(''), 3000);
@@ -366,9 +408,10 @@ export default function BudgetAlertsTab({ token }) {
                 const spendVal = parseFloat(member.total_spend) || 0;
                 const pct = limitVal > 0 ? Math.min(100, Math.round((spendVal / limitVal) * 100)) : 0;
                 const isExceeded = limitVal > 0 && spendVal > limitVal;
+                const isDirty = isMemberDirty(member);
 
                 return (
-                  <tr key={member.user_id} className="border-b border-border/50 hover:bg-secondary/20 transition-all">
+                  <tr key={member.user_id} className={`border-b border-border/50 hover:bg-secondary/20 transition-all ${isDirty ? 'bg-primary/[0.03]' : ''}`}>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
@@ -429,10 +472,22 @@ export default function BudgetAlertsTab({ token }) {
                       <button
                         onClick={(e) => handleSaveMemberBudget(e, member)}
                         disabled={savingMemberId === member.user_id}
-                        className="h-8 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-bold transition-all disabled:opacity-50 inline-flex items-center gap-1.5"
+                        title={isDirty ? 'Unsaved changes' : undefined}
+                        className={`h-8 px-3 rounded-lg text-xs font-bold transition-all disabled:opacity-50 inline-flex items-center gap-1.5 ${
+                          isDirty
+                            ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/25 ring-1 ring-primary/50'
+                            : 'bg-secondary hover:bg-secondary/80 text-foreground'
+                        }`}
                       >
-                        {savingMemberId === member.user_id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-muted-foreground" />}
+                        {savingMemberId === member.user_id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Save className={`w-3.5 h-3.5 ${isDirty ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
+                        )}
                         <span>Save</span>
+                        {isDirty && savingMemberId !== member.user_id && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                        )}
                       </button>
                     </td>
                   </tr>

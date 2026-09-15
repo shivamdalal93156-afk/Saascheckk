@@ -11,18 +11,18 @@ export const PROVIDERS = [
     name: "OpenAI",
     logoSlug: "openai",
     keyType: "admin",
-    apiKeyUrl: "https://platform.openai.com/api-keys",
-    apiKeyUrlLabel: "OpenAI Dashboard",
+    apiKeyUrl: "https://platform.openai.com/settings/organization/admin-keys",
+    apiKeyUrlLabel: "OpenAI Admin Keys",
     fields: [
       { name: "name", label: "Integration Name", default: "My OpenAI" },
       {
         name: "adminKey",
         label: "Admin key",
         type: "password",
-        placeholder: "Enter Admin key",
+        placeholder: "sk-admin-...",
       },
     ],
-    note: "Requires an Admin API key (usage/cost access) — a separate standard key is needed later for inference-based features, not this connection.",
+    note: "Requires an Organization Admin API key (starts with 'sk-admin-') with read permissions for usage and costs. Standard project keys ('sk-proj-') cannot read organization billing data.",
   },
   {
     id: "anthropic",
@@ -37,7 +37,7 @@ export const PROVIDERS = [
         name: "adminKey",
         label: "Admin key",
         type: "password",
-        placeholder: "Enter Admin key",
+        placeholder: "sk-ant-admin...",
       },
     ],
     note: "Console orgs: any admin can create this key. Enterprise orgs: only the primary owner can create it, and must select the read:analytics scope.",
@@ -53,9 +53,9 @@ export const PROVIDERS = [
       { name: "name", label: "Integration Name", default: "My GitHub" },
       {
         name: "pat",
-        label: "Personal Access Token (Classic)",
+        label: "Personal Access Token",
         type: "password",
-        placeholder: "ghp_...",
+        placeholder: "github_pat_... or ghp_...",
       },
       {
         name: "orgName",
@@ -64,7 +64,7 @@ export const PROVIDERS = [
         placeholder: "your-org-slug",
       },
     ],
-    note: "Must be a Classic PAT with repo and admin:org scopes — Fine-Grained tokens are not supported for billing endpoints.",
+    note: "Requires a Fine-Grained PAT with Organization 'Administration: read' permission, or a Classic PAT with 'read:org' scope. Authenticated user must be an Org Owner or Billing Manager.",
   },
   {
     id: "twilio",
@@ -88,6 +88,7 @@ export const PROVIDERS = [
         placeholder: "Enter Auth Token",
       },
     ],
+    note: "Find your Account SID and Auth Token on your Twilio Console dashboard under Account Info.",
   },
   {
     id: "datadog",
@@ -124,6 +125,7 @@ export const PROVIDERS = [
         ],
       },
     ],
+    note: "Application Key requires 'usage_read' permission for metrics. For dollar cost ingestion, Datadog requires a Parent-Level organization with 'billing_read' permission.",
   },
   {
     id: "mistral",
@@ -141,7 +143,7 @@ export const PROVIDERS = [
         placeholder: "Enter Admin key",
       },
     ],
-    note: "Requires a key created by a user with the Admin role in your Mistral organization.",
+    note: "NOTE: Mistral does not publish a public programmatic usage or billing API for standard API keys. Automated sync is currently blocked pending Enterprise documentation.",
   },
   {
     id: "vercel",

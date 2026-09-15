@@ -91,7 +91,7 @@ async function main() {
     assert(3, 'Apm Host units resolved to hosts', rowApm && rowApm.unit === 'hosts');
     assert(4, 'Logs count parsed as Number (500000)', rowLogs && rowLogs.quantity === 500000);
     assert(5, 'Correct daily date bucket assigned (2026-07-11)', rowInfra && rowInfra.date_bucket === '2026-07-11');
-    assert(6, 'Cost estimated using fallback pricing structure', rowInfra && rowInfra.cost_usd > 0);
+    assert(6, 'Cost is zero when cost API unavailable (zero synthetic multipliers)', rowInfra && rowInfra.cost_usd === 0 && rowInfra.cost_is_estimated === false);
 
     // 4. Test Database Insertion
     console.log('\nInserting rows into infra_usage table...');

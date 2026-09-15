@@ -9,7 +9,7 @@
 
 import { executeWithRetry } from './scheduler.js';
 
-const GITHUB_API_VERSION = '2026-03-10';
+const GITHUB_API_VERSION = '2022-11-28';
 
 /**
  * Validates GitHub Personal Access Token (PAT) and Organization access.
@@ -37,13 +37,12 @@ export async function validateGitHubKey(apiKey) {
     return { valid: false, error: 'GitHub Organization Name is required.' };
   }
 
-
-  if (token.startsWith('mock-') || token === 'mock') {
-    return { valid: true };
-  }
-
   try {
-    const url = `https://api.github.com/organizations/${encodeURIComponent(org)}/settings/billing/usage`;
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const currentMonth = now.getUTCMonth() + 1;
+    const url = `https://api.github.com/organizations/${encodeURIComponent(org)}/settings/billing/usage?year=${currentYear}&month=${currentMonth}`;
+    
     const res = await fetch(url, {
       method: 'GET',
       headers: {
@@ -62,7 +61,7 @@ export async function validateGitHubKey(apiKey) {
       if (res.status === 404) {
         return { 
           valid: false, 
-          error: `Organization not found, or token lacks billing permissions. Note: Only Classic PAT tokens are supported for billing; Fine-Grained tokens are not allowed (Error: ${errorMsg}).`
+          error: `Organization not found, or token lacks billing permissions. Requires a Fine-Grained PAT with Organization 'Administration: read' permission or a Classic PAT with 'read:org' scope (Error: ${errorMsg}).`
         };
       }
       return { valid: false, error: errorMsg };
@@ -75,10 +74,31 @@ export async function validateGitHubKey(apiKey) {
 }
 
 /**
+ * Computes all unique { year, month } pairs between two YYYY-MM-DD date strings.
+ */
+function getYearMonthIntervals(startDateStr, endDateStr) {
+  const [sYear, sMonth] = startDateStr.split('-').map(Number);
+  const [eYear, eMonth] = endDateStr.split('-').map(Number);
+
+  const intervals = [];
+  let curYear = sYear;
+  let curMonth = sMonth;
+
+  while (curYear < eYear || (curYear === eYear && curMonth <= eMonth)) {
+    intervals.push({ year: curYear, month: curMonth });
+    curMonth++;
+    if (curMonth > 12) {
+      curMonth = 1;
+      curYear++;
+    }
+  }
+
+  return intervals;
+}
+
+/**
  * Polls GitHub's consolidated billing usage endpoint and maps items to standard FOCUS format.
- * 
- * WARNING: Field-level parsing is spec-derived and unverified against non-empty live billing datasets
- * because the test organization successfully returned '200 OK' but with an empty 'usageItems' array.
+ * Explicitly passes year and month parameters to prevent defaulting to current month/year.
  * 
  * @param {string} token - GitHub Access Token
  * @param {string} org - GitHub organization name
@@ -89,11 +109,14 @@ export async function validateGitHubKey(apiKey) {
  * @returns {Promise<Array>} - Normalized rows to upsert
  */
 export async function pollGitHubUsage(token, org, orgId, integrationId, startDate, endDate) {
-  console.log(`[GitHub Poller] Fetching billing usage for org "${org}"`);
+  console.log(`[GitHub Poller] Fetching billing usage for org "${org}" from ${startDate} to ${endDate}`);
   
-  const url = `https://api.github.com/organizations/${encodeURIComponent(org)}/settings/billing/usage`;
+  const intervals = getYearMonthIntervals(startDate, endDate);
+  const allUsageItems = [];
 
-  try {
+  for (const { year, month } of intervals) {
+    const url = `https://api.github.com/organizations/${encodeURIComponent(org)}/settings/billing/usage?year=${year}&month=${month}`;
+
     const bodyText = await executeWithRetry(async () => {
       const res = await fetch(url, {
         method: 'GET',
@@ -116,49 +139,42 @@ export async function pollGitHubUsage(token, org, orgId, integrationId, startDat
     });
 
     const data = JSON.parse(bodyText);
-    const usageItems = data.usageItems || [];
-    console.log(`[GitHub Poller] Found ${usageItems.length} usage items.`);
+    const monthItems = data.usageItems || [];
+    allUsageItems.push(...monthItems);
+  }
 
-    const finalRows = [];
-    const startObj = new Date(startDate);
-    const endObj = new Date(endDate);
+  console.log(`[GitHub Poller] Found ${allUsageItems.length} total usage items across ${intervals.length} monthly query intervals.`);
 
-    for (const item of usageItems) {
-      // Expect item to have a date property: e.g. "2023-08-01"
-      const itemDateStr = item.date;
-      if (!itemDateStr) continue;
+  const finalRows = [];
 
-      const itemDate = new Date(itemDateStr);
-      // Filter records within the polled range
-      if (itemDate < startObj || itemDate > endObj) {
-        continue;
-      }
+  for (const item of allUsageItems) {
+    const itemDateStr = item.date;
+    if (!itemDateStr) continue;
 
-      // Spec-derived mappings (unverified against non-empty live datasets)
-      const resourceOrSku = item.sku || item.product || 'GitHub Service';
-      const quantity = Number(item.quantity || 0);
-      const unit = item.unitType || item.unit_type || 'units';
-      
-      // Use netAmount as standard cost representation, falling back to totalPrice or grossAmount
-      const costUsd = Number(item.netAmount ?? item.net_amount ?? item.totalPrice ?? item.grossAmount ?? item.gross_amount ?? 0);
-
-      finalRows.push({
-        org_id: orgId,
-        integration_id: integrationId,
-        provider: 'github',
-        resource_or_sku: resourceOrSku,
-        date_bucket: itemDateStr,
-        quantity,
-        unit,
-        cost_usd: Number(costUsd.toFixed(6)),
-        raw_response_json: item,
-        cost_is_estimated: false
-      });
+    // Filter to requested date window (inclusive)
+    if (itemDateStr < startDate || itemDateStr > endDate) {
+      continue;
     }
 
-    return finalRows;
-  } catch (err) {
-    console.error('[GitHub Poller] Polling usage failed:', err.message);
-    throw err;
+    // Exact documented schema mapping: product, sku, quantity, unitType, netAmount
+    const resourceOrSku = item.sku || item.product || 'GitHub Service';
+    const quantity = Number(item.quantity || 0);
+    const unit = item.unitType || 'units';
+    const costUsd = Number(item.netAmount || 0);
+
+    finalRows.push({
+      org_id: orgId,
+      integration_id: integrationId,
+      provider: 'github',
+      resource_or_sku: resourceOrSku,
+      date_bucket: itemDateStr,
+      quantity,
+      unit,
+      cost_usd: Number(costUsd.toFixed(6)),
+      raw_response_json: item,
+      cost_is_estimated: false
+    });
   }
+
+  return finalRows;
 }

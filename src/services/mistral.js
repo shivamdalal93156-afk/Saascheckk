@@ -21,7 +21,6 @@ export async function validateMistralKey(apiKey) {
     const config = JSON.parse(apiKey);
     token = config.token;
   } catch (e) {
-    // If it's a raw string, treat as token directly
     token = apiKey;
   }
 
@@ -29,20 +28,22 @@ export async function validateMistralKey(apiKey) {
     return { valid: false, error: 'Mistral API key is required.' };
   }
 
-
   return {
     valid: false,
-    error: 'Mistral Admin API access is BLOCKED. Requires a Team or Enterprise plan and an Admin API key issued via the Backoffice panel.'
+    error: 'Mistral does not publish a public programmatic usage or billing API for standard API keys. Automated sync is currently blocked pending Enterprise documentation.'
   };
 }
 
 /**
  * Polls Mistral usage.
- * MOCK: Returns empty usage array since endpoint is blocked.
- * 
- * @returns {Promise<Array>} - Empty list
+ * Explicitly throws an error stating that programmatic usage API is not publicly available.
+ * Zero silent empty arrays, zero synthetic calculations.
  */
 export async function pollMistralUsage(token, orgId, integrationId, startDate, endDate) {
-  console.log('[Mistral Poller] MOCK: Skipping polling (Admin API is plan-blocked).');
-  return [];
+  console.log('[Mistral Poller] Programmatic usage API is not publicly available for standard API keys.');
+  const err = new Error(
+    'Mistral programmatic usage and billing API is not publicly documented or available for standard API keys. Automated ingestion is blocked pending official Enterprise API documentation.'
+  );
+  err.code = 'MISTRAL_API_UNAVAILABLE';
+  throw err;
 }

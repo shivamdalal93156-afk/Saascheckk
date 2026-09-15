@@ -107,13 +107,25 @@ export async function pollOpenAIUsage(apiKey, orgId, integrationId, startDate, e
       return await res.json();
     });
 
-    // Logging the actual structure of the response (Research Step constraint)
     console.log('=== [RAW OPENAI USAGE PAGE RESPONSE] ===');
     console.log(JSON.stringify(usageData, null, 2));
     console.log('========================================');
 
-    const pageRecords = usageData.data || [];
-    usageRecords.push(...pageRecords);
+    // Documented schema: { object: "page", data: [ { object: "bucket", start_time, end_time, results: [...] } ] }
+    for (const bucket of (usageData.data || [])) {
+      const dateBucket = new Date(bucket.start_time * 1000).toISOString().split('T')[0];
+      for (const result of (bucket.results || [])) {
+        usageRecords.push({
+          date_bucket: dateBucket,
+          project_id: result.project_id || '',
+          api_key_id: result.api_key_id || '',
+          model: result.model || 'unknown',
+          input_tokens: result.input_tokens || 0,
+          output_tokens: result.output_tokens || 0,
+          raw_usage: result
+        });
+      }
+    }
 
     hasMore = usageData.has_more || false;
     nextCursor = usageData.next_page || null;
@@ -121,121 +133,103 @@ export async function pollOpenAIUsage(apiKey, orgId, integrationId, startDate, e
 
   console.log(`[OpenAI Poller] Fetched total of ${usageRecords.length} completions records.`);
 
-  // 2. Fetch project costs
-  const costParams = new URLSearchParams();
-  costParams.append('start_time', start.toString());
-  costParams.append('end_time', end.toString());
-  costParams.append('group_by', 'project_id');
-
-  const costUrl = `https://api.openai.com/v1/organization/costs?${costParams.toString()}`;
-
-  const costData = await executeWithRetry(async () => {
-    const res = await fetch(costUrl, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`
-      }
-    });
-    if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}));
-      const err = new Error(errorData.error?.message || `HTTP ${res.status}`);
-      err.status = res.status;
-      throw err;
-    }
-    return await res.json();
-  });
-
-  // Logging the actual structure of the cost response (Research Step constraint)
-  console.log('=== [RAW OPENAI COSTS RESPONSE] ===');
-  console.log(JSON.stringify(costData, null, 2));
-  console.log('===================================');
-
-  const rawCosts = costData.data || [];
-
-  // Group costs by project_id and date_bucket (format: YYYY-MM-DD from timestamp)
-  // OpenAI returns cost items. Let's map date to YYYY-MM-DD.
+  // 2. Fetch project costs (paginated)
   const costMap = {};
-  for (const item of rawCosts) {
-    const projectId = item.project_id || '';
-    // OpenAI timestamps are in seconds or milliseconds, let's handle standard seconds Unix TS.
-    // If it's a date string, split. Let's check format. Assume Unix timestamp if numeric.
-    const timeVal = item.time_bucket || item.start_time;
-    const dateBucket = new Date(timeVal * 1000).toISOString().split('T')[0];
-    const amount = Number(item.amount || item.cost || 0);
+  let costNextCursor = null;
+  let costHasMore = true;
 
-    const key = `${projectId}:${dateBucket}`;
-    costMap[key] = (costMap[key] || 0) + amount;
+  while (costHasMore) {
+    const costParams = new URLSearchParams();
+    costParams.append('start_time', start.toString());
+    costParams.append('end_time', end.toString());
+    costParams.append('bucket_width', '1d');
+    costParams.append('group_by', 'project_id');
+    if (costNextCursor) {
+      costParams.append('after', costNextCursor);
+    }
+
+    const costUrl = `https://api.openai.com/v1/organization/costs?${costParams.toString()}`;
+
+    const costData = await executeWithRetry(async () => {
+      const res = await fetch(costUrl, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`
+        }
+      });
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return await res.json();
+    });
+
+    console.log('=== [RAW OPENAI COSTS RESPONSE] ===');
+    console.log(JSON.stringify(costData, null, 2));
+    console.log('===================================');
+
+    // Documented schema: { object: "page", data: [ { object: "bucket", start_time, end_time, results: [ { amount: { value, currency }, project_id } ] } ] }
+    for (const bucket of (costData.data || [])) {
+      const dateBucket = new Date(bucket.start_time * 1000).toISOString().split('T')[0];
+      for (const result of (bucket.results || [])) {
+        const projectId = result.project_id || '';
+        const amountValue = result.amount && typeof result.amount === 'object' && 'value' in result.amount
+          ? Number(result.amount.value)
+          : Number(result.amount || 0);
+        const key = `${projectId}:${dateBucket}`;
+        costMap[key] = (costMap[key] || 0) + (isNaN(amountValue) ? 0 : amountValue);
+      }
+    }
+
+    costHasMore = costData.has_more || false;
+    costNextCursor = costData.next_page || null;
   }
 
   // 3. Match and proportionally distribute costs across usage
-  // First, group completions usage by project_id and date_bucket to get total tokens per project/day
   const usageGroupTotals = {};
-  const processedUsage = [];
-
   for (const item of usageRecords) {
-    // For OpenAI, date is returned as string or unix timestamp in starting_at/time_bucket/date_bucket.
-    // Let's assume standard starts_at/date string. Format: "starting_at" or "date" (typically starting_at timestamp in OpenAI completions usage API).
-    // Let's extract date from starting_at (Unix timestamp in completions usage)
-    const timeVal = item.aggregation_bucket || item.starting_at || item.time_bucket;
-    const dateBucket = new Date(timeVal * 1000).toISOString().split('T')[0];
-    const projectId = item.project_id || '';
-    
-    const inputTokens = BigInt(item.input_tokens || 0);
-    const outputTokens = BigInt(item.output_tokens || 0);
+    const inputTokens = BigInt(item.input_tokens);
+    const outputTokens = BigInt(item.output_tokens);
     const totalTokens = inputTokens + outputTokens;
+    const groupKey = `${item.project_id}:${item.date_bucket}`;
 
-    const groupKey = `${projectId}:${dateBucket}`;
-    if (!usageGroupTotals[groupKey]) {
-      usageGroupTotals[groupKey] = 0n;
-    }
-    usageGroupTotals[groupKey] += totalTokens;
-
-    processedUsage.push({
-      org_id: orgId,
-      integration_id: integrationId,
-      provider: 'openai',
-      provider_workspace_id: projectId,
-      provider_key_id: item.api_key_id || '',
-      model: item.model || 'unknown',
-      date_bucket: dateBucket,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-      total_tokens: totalTokens,
-      group_key: groupKey,
-      raw_usage: item
-    });
+    usageGroupTotals[groupKey] = (usageGroupTotals[groupKey] || 0n) + totalTokens;
   }
 
-  // Distribute costs
-  const finalRows = processedUsage.map((row) => {
-    const projectDayTotalTokens = usageGroupTotals[row.group_key] || 0n;
-    const projectDayTotalCost = costMap[row.group_key] || 0;
+  const finalRows = usageRecords.map((item) => {
+    const inputTokens = BigInt(item.input_tokens);
+    const outputTokens = BigInt(item.output_tokens);
+    const totalTokens = inputTokens + outputTokens;
+    const groupKey = `${item.project_id}:${item.date_bucket}`;
+
+    const projectDayTotalTokens = usageGroupTotals[groupKey] || 0n;
+    const projectDayTotalCost = costMap[groupKey] || 0;
 
     let distributedCost = 0;
     if (projectDayTotalTokens > 0n) {
-      // Calculate proportional share as decimal number
-      const rowTokens = Number(row.total_tokens);
+      const rowTokens = Number(totalTokens);
       const totalTokensNum = Number(projectDayTotalTokens);
       distributedCost = (rowTokens / totalTokensNum) * projectDayTotalCost;
     }
 
-    // Prepare raw audit JSON
     const raw_response_json = {
-      usage_payload: row.raw_usage,
+      usage_payload: item.raw_usage,
       total_project_day_cost: projectDayTotalCost,
       total_project_day_tokens: projectDayTotalTokens.toString()
     };
 
     return {
-      org_id: row.org_id,
-      integration_id: row.integration_id,
-      provider: row.provider,
-      provider_workspace_id: row.provider_workspace_id,
-      provider_key_id: row.provider_key_id,
-      model: row.model,
-      date_bucket: row.date_bucket,
-      input_tokens: row.input_tokens,
-      output_tokens: row.output_tokens,
+      org_id: orgId,
+      integration_id: integrationId,
+      provider: 'openai',
+      provider_workspace_id: item.project_id,
+      provider_key_id: item.api_key_id,
+      model: item.model,
+      date_bucket: item.date_bucket,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
       cost_usd: Number(distributedCost.toFixed(6)),
       raw_response_json
     };

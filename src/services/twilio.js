@@ -22,22 +22,17 @@ export async function validateTwilioKey(apiKey) {
 
   try {
     const config = JSON.parse(apiKey);
-    accountSid = config.accountSid;
-    authToken = config.authToken;
+    accountSid = String(config.accountSid || '').trim();
+    authToken = String(config.authToken || '').trim();
   } catch (e) {
     return { valid: false, error: 'Invalid Twilio credentials format. Expected JSON: {"accountSid": "...", "authToken": "..."}' };
   }
 
-  if (!accountSid || typeof accountSid !== 'string') {
+  if (!accountSid) {
     return { valid: false, error: 'Twilio Account SID is required.' };
   }
-  if (!authToken || typeof authToken !== 'string') {
+  if (!authToken) {
     return { valid: false, error: 'Twilio Auth Token is required.' };
-  }
-
-
-  if (process.env.NODE_ENV === 'test' && (authToken.startsWith('mock-') || authToken === 'mock')) {
-    return { valid: true };
   }
 
   const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Usage/Records.json?PageSize=1`;
@@ -67,6 +62,7 @@ export async function validateTwilioKey(apiKey) {
 
 /**
  * Polls Twilio usage records filtered by start and end dates.
+ * Automatically pages through all result pages via next_page_uri.
  * 
  * @param {string} accountSid - Twilio Account SID
  * @param {string} authToken - Twilio Auth Token
@@ -77,100 +73,89 @@ export async function validateTwilioKey(apiKey) {
  * @returns {Promise<Array>} - Normalized rows to upsert into infra_usage
  */
 export async function pollTwilioUsage(accountSid, authToken, orgId, integrationId, startDate, endDate) {
+  accountSid = String(accountSid || '').trim();
+  authToken = String(authToken || '').trim();
   console.log(`[Twilio Poller] Fetching usage from ${startDate} to ${endDate} for SID "${accountSid}"`);
 
-  
-  // Construct the URL with Twilio date filters
+  // Construct the URL with Twilio date filters and PageSize=1000
   const params = new URLSearchParams();
   params.append('StartDate', startDate);
   params.append('EndDate', endDate);
+  params.append('PageSize', '1000');
   
-  const url = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Usage/Records.json?${params.toString()}`;
+  let currentUrl = `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Usage/Records.json?${params.toString()}`;
   const authHeader = 'Basic ' + Buffer.from(`${accountSid}:${authToken}`).toString('base64');
+  const allRecords = [];
 
-  try {
-    let bodyText;
-    if (authToken.startsWith('mock-') || authToken === 'mock') {
-      console.log('[Twilio Poller] MOCK: Stubbing responses from mock records list');
-      bodyText = JSON.stringify({
-        usage_records: [
-          {
-            category: 'calls-inbound',
-            description: 'Inbound Calls',
-            usage: '150',
-            usage_unit: 'minutes',
-            cost: '1.50000',
-            price_unit: 'usd'
-          },
-          {
-            category: 'sms-outbound',
-            description: 'Outbound SMS',
-            usage: '500',
-            usage_unit: 'messages',
-            cost: '3.75000',
-            price_unit: 'usd'
-          }
-        ]
-      });
-    } else {
-      bodyText = await executeWithRetry(async () => {
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'Authorization': authHeader,
-            'Accept': 'application/json',
-            'User-Agent': 'SaaSCheck-Agent'
-          }
-        });
-
-        if (!res.ok) {
-          const errorData = await res.json().catch(() => ({}));
-          const err = new Error(errorData.message || `HTTP ${res.status}`);
-          err.status = res.status;
-          throw err;
+  while (currentUrl) {
+    const bodyText = await executeWithRetry(async () => {
+      const res = await fetch(currentUrl, {
+        method: 'GET',
+        headers: {
+          'Authorization': authHeader,
+          'Accept': 'application/json',
+          'User-Agent': 'SaaSCheck-Agent'
         }
-
-        return await res.text();
       });
-    }
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        const err = new Error(errorData.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+
+      return await res.text();
+    });
 
     const data = JSON.parse(bodyText);
     const records = data.usage_records || [];
-    console.log(`[Twilio Poller] Found ${records.length} usage records.`);
+    allRecords.push(...records);
 
-    const finalRows = [];
+    if (data.next_page_uri) {
+      currentUrl = data.next_page_uri.startsWith('http')
+        ? data.next_page_uri
+        : `https://api.twilio.com${data.next_page_uri}`;
+    } else {
+      currentUrl = null;
+    }
+  }
 
-    for (const record of records) {
-      // Map only records that have usage
-      const quantity = Number(record.usage || 0);
-      const costUsd = Number(record.price || 0);
-      
-      // Filter out zero-usage, zero-cost records to keep DB clean
-      if (quantity === 0 && costUsd === 0) {
-        continue;
-      }
+  console.log(`[Twilio Poller] Found ${allRecords.length} usage records across all pages.`);
 
-      // Map to standard database columns for infra_usage
-      // Twilio start_date/end_date typically align with YYYY-MM-DD
-      const dateBucket = record.end_date || record.start_date || endDate;
+  const finalRows = [];
 
-      finalRows.push({
-        org_id: orgId,
-        integration_id: integrationId,
-        provider: 'twilio',
-        resource_or_sku: record.category || 'twilio-resource',
-        date_bucket: dateBucket,
-        quantity,
-        unit: record.usage_unit || 'units',
-        cost_usd: Number(costUsd.toFixed(6)),
-        raw_response_json: record,
-        cost_is_estimated: false
-      });
+  for (const record of allRecords) {
+    // Skip aggregate category 'totalprice' to prevent double-counting with granular categories
+    if (record.category === 'totalprice') {
+      continue;
     }
 
-    return finalRows;
-  } catch (err) {
-    console.error('[Twilio Poller] Polling usage failed:', err.message);
-    throw err;
+    const quantity = Number(record.usage || 0);
+    const costUsd = Number(record.price || 0);
+    
+    // Filter out zero-usage, zero-cost records to keep DB clean
+    if (quantity === 0 && costUsd === 0) {
+      continue;
+    }
+
+    // Map to standard database columns for infra_usage
+    // Twilio start_date/end_date typically align with YYYY-MM-DD
+    const dateBucket = record.end_date || record.start_date || endDate;
+
+    finalRows.push({
+      org_id: orgId,
+      integration_id: integrationId,
+      provider: 'twilio',
+      resource_or_sku: record.category || 'twilio-resource',
+      date_bucket: dateBucket,
+      quantity,
+      unit: record.usage_unit || 'units',
+      cost_usd: Number(costUsd.toFixed(6)),
+      raw_response_json: record,
+      cost_is_estimated: false
+    });
   }
+
+  return finalRows;
 }

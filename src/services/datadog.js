@@ -51,27 +51,21 @@ export async function validateDatadogKey(apiKey) {
 
   try {
     const config = JSON.parse(apiKey);
-    ddApiKey = config.apiKey;
-    ddAppKey = config.appKey;
-    region = config.region || 'us';
+    ddApiKey = String(config.apiKey || '').trim();
+    ddAppKey = String(config.appKey || '').trim();
+    region = String(config.region || 'us').toLowerCase().trim();
   } catch (e) {
     return { valid: false, error: 'Invalid Datadog credentials format. Expected JSON: {"apiKey": "...", "appKey": "...", "region": "..."}' };
   }
 
-  if (!ddApiKey || typeof ddApiKey !== 'string') {
+  if (!ddApiKey) {
     return { valid: false, error: 'Datadog API Key (apiKey) is required.' };
   }
-  if (!ddAppKey || typeof ddAppKey !== 'string') {
+  if (!ddAppKey) {
     return { valid: false, error: 'Datadog Application Key (appKey) is required.' };
   }
 
-
-  if (process.env.NODE_ENV === 'test' && (ddApiKey.startsWith('mock-') || ddApiKey === 'mock')) {
-    return { valid: true };
-  }
-
   const baseUrl = getDatadogBaseUrl(region);
-  // Get current YYYY-MM format
   const currentMonth = new Date().toISOString().substring(0, 7);
   const url = `${baseUrl}/api/v2/usage/summary?from_month=${currentMonth}&to_month=${currentMonth}`;
 
@@ -99,7 +93,12 @@ export async function validateDatadogKey(apiKey) {
 }
 
 /**
- * Polls Datadog usage summary metrics and mocks costs under local rules.
+ * Polls Datadog usage and cost data.
+ * 
+ * 1. Attempts GET /api/v2/usage/historical_cost (official documented cost API for parent/root orgs).
+ * 2. If unavailable (e.g. non-parent account or lacks billing_read), attempts GET /api/v2/usage/estimated_cost.
+ * 3. If cost APIs are inaccessible, falls back to GET /api/v2/usage/summary to report usage metric
+ *    quantities with cost_usd = 0 and an explicit reason flag. NEVER uses synthetic pricing multipliers.
  * 
  * @param {string} ddApiKey - Datadog API Key
  * @param {string} ddAppKey - Datadog Application Key
@@ -111,130 +110,184 @@ export async function validateDatadogKey(apiKey) {
  * @returns {Promise<Array>} - Normalized rows to upsert into infra_usage
  */
 export async function pollDatadogUsage(ddApiKey, ddAppKey, region, orgId, integrationId, startDate, endDate) {
-  console.log(`[Datadog Poller] Fetching usage from ${startDate} to ${endDate} (Region: ${region})`);
+  ddApiKey = String(ddApiKey || '').trim();
+  ddAppKey = String(ddAppKey || '').trim();
+  region = String(region || 'us').toLowerCase().trim();
 
+  console.log(`[Datadog Poller] Fetching usage & cost from ${startDate} to ${endDate} (Region: ${region})`);
 
   const baseUrl = getDatadogBaseUrl(region);
-  
-  // Extract month ranges: YYYY-MM
   const startMonth = startDate.substring(0, 7);
   const endMonth = endDate.substring(0, 7);
 
-  const url = `${baseUrl}/api/v2/usage/summary?from_month=${startMonth}&to_month=${endMonth}`;
+  const headers = {
+    'DD-API-KEY': ddApiKey,
+    'DD-APPLICATION-KEY': ddAppKey,
+    'Accept': 'application/json',
+    'User-Agent': 'SaaSCheck-Agent'
+  };
 
+  // 1. Attempt official historical_cost endpoint
   try {
-    let bodyText;
-    if (ddApiKey.startsWith('mock-') || ddApiKey === 'mock') {
-      console.log('[Datadog Poller] MOCK: Stubbing responses from mock attributes object');
-      bodyText = JSON.stringify({
-        data: {
-          type: 'usage_summary',
-          attributes: {
-            usage: [
-              {
-                date: startDate + 'T00:00:00+00:00',
-                org_name: 'E2E Test Org',
-                public_id: 'ab12cd34',
-                infra_host_top99p: 12,
-                apm_host_top99p: 8,
-                indexed_events_count: 500000,
-                zero_metric: 0
-              }
-            ]
-          }
+    const historicalUrl = `${baseUrl}/api/v2/usage/historical_cost?start_month=${startMonth}&end_month=${endMonth}&view=summary`;
+    console.log(`[Datadog Poller] Querying official historical_cost endpoint: ${historicalUrl}`);
+
+    const res = await fetch(historicalUrl, { method: 'GET', headers });
+    if (res.ok) {
+      const data = typeof res.json === 'function' ? await res.json() : JSON.parse(await res.text());
+      const orgItems = Array.isArray(data.data) ? data.data : [];
+      const costRows = [];
+
+      for (const item of orgItems) {
+        const itemDateStr = item.attributes?.date ? item.attributes.date.split('T')[0] : `${startMonth}-01`;
+        const charges = item.attributes?.charges || [];
+
+        for (const charge of charges) {
+          const cost = Number(charge.cost || 0);
+          if (cost === 0) continue;
+
+          costRows.push({
+            org_id: orgId,
+            integration_id: integrationId,
+            provider: 'datadog',
+            resource_or_sku: charge.product_name || 'datadog_charge',
+            date_bucket: itemDateStr,
+            quantity: 1,
+            unit: charge.charge_type || 'charges',
+            cost_usd: Number(cost.toFixed(6)),
+            raw_response_json: { ...charge, org_context: item.attributes },
+            cost_is_estimated: false
+          });
         }
-      });
+      }
+
+      if (costRows.length > 0) {
+        console.log(`[Datadog Poller] Successfully ingested ${costRows.length} real cost rows from historical_cost.`);
+        return costRows;
+      } else {
+        console.log(`[Datadog Poller] historical_cost returned 200 OK but no billed charges found (e.g. current month lag where data is unavailable until 16th of next month). Falling back to estimated_cost.`);
+      }
     } else {
-      bodyText = await executeWithRetry(async () => {
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'DD-API-KEY': ddApiKey,
-            'DD-APPLICATION-KEY': ddAppKey,
-            'Accept': 'application/json',
-            'User-Agent': 'SaaSCheck-Agent'
-          }
-        });
+      console.log(`[Datadog Poller] historical_cost returned HTTP ${res.status} (likely non-parent org or lacks billing_read).`);
+    }
+  } catch (err) {
+    console.warn(`[Datadog Poller] historical_cost query failed: ${err.message}`);
+  }
 
-        if (!res.ok) {
-          const errorData = await res.json().catch(() => ({}));
-          const err = new Error(errorData.errors?.join(', ') || `HTTP ${res.status}`);
-          err.status = res.status;
-          throw err;
+  // 2. Attempt official estimated_cost endpoint for current/recent months
+  try {
+    const estimatedUrl = `${baseUrl}/api/v2/usage/estimated_cost?start_month=${startMonth}&end_month=${endMonth}&view=summary`;
+    console.log(`[Datadog Poller] Querying official estimated_cost endpoint: ${estimatedUrl}`);
+
+    const res = await fetch(estimatedUrl, { method: 'GET', headers });
+    if (res.ok) {
+      const data = typeof res.json === 'function' ? await res.json() : JSON.parse(await res.text());
+      const orgItems = Array.isArray(data.data) ? data.data : [];
+      const costRows = [];
+
+      for (const item of orgItems) {
+        const itemDateStr = item.attributes?.date ? item.attributes.date.split('T')[0] : `${startMonth}-01`;
+        const charges = item.attributes?.charges || [];
+
+        for (const charge of charges) {
+          const cost = Number(charge.cost || 0);
+          if (cost === 0) continue;
+
+          costRows.push({
+            org_id: orgId,
+            integration_id: integrationId,
+            provider: 'datadog',
+            resource_or_sku: charge.product_name || 'datadog_charge',
+            date_bucket: itemDateStr,
+            quantity: 1,
+            unit: charge.charge_type || 'charges',
+            cost_usd: Number(cost.toFixed(6)),
+            raw_response_json: { ...charge, org_context: item.attributes },
+            cost_is_estimated: true
+          });
         }
+      }
 
-        return await res.text();
+      if (costRows.length > 0) {
+        console.log(`[Datadog Poller] Successfully ingested ${costRows.length} estimated cost rows from estimated_cost.`);
+        return costRows;
+      } else {
+        console.log(`[Datadog Poller] estimated_cost returned 200 OK but no estimated charges found. Falling back to usage/summary.`);
+      }
+    } else {
+      console.log(`[Datadog Poller] estimated_cost returned HTTP ${res.status}.`);
+    }
+  } catch (err) {
+    console.warn(`[Datadog Poller] estimated_cost query failed: ${err.message}`);
+  }
+
+  // 3. Fallback to usage summary for usage metric quantities (ZERO synthetic cost calculation)
+  console.log(`[Datadog Poller] Cost endpoints unavailable. Falling back to usage/summary metrics with zero cost.`);
+  const summaryUrl = `${baseUrl}/api/v2/usage/summary?from_month=${startMonth}&to_month=${endMonth}`;
+
+  const bodyText = await executeWithRetry(async () => {
+    const res = await fetch(summaryUrl, { method: 'GET', headers });
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      const err = new Error(errorData.errors?.join(', ') || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return await res.text();
+  });
+
+  const data = JSON.parse(bodyText);
+  const usageList = data.data?.attributes?.usage || [];
+  console.log(`[Datadog Poller] Found ${usageList.length} daily usage summary records.`);
+
+  const finalRows = [];
+  const startObj = new Date(startDate);
+  const endObj = new Date(endDate);
+  const ignoreKeys = new Set(['date', 'org_name', 'public_id']);
+
+  for (const record of usageList) {
+    const recordDateStr = record.date ? record.date.split('T')[0] : null;
+    if (!recordDateStr) continue;
+
+    const recordDate = new Date(recordDateStr);
+    if (recordDate < startObj || recordDate > endObj) {
+      continue;
+    }
+
+    for (const [key, value] of Object.entries(record)) {
+      if (ignoreKeys.has(key)) continue;
+
+      const quantity = Number(value || 0);
+      if (quantity === 0) continue;
+
+      let unit = 'units';
+      if (key.includes('bytes') || key.includes('size')) {
+        unit = 'bytes';
+      } else if (key.includes('count') || key.includes('number')) {
+        unit = 'count';
+      } else if (key.includes('host') || key.includes('agent')) {
+        unit = 'hosts';
+      }
+
+      // Cost is NOT available from usage/summary.
+      // Set cost_usd to 0 with an explicit status note. ZERO synthetic formulas.
+      finalRows.push({
+        org_id: orgId,
+        integration_id: integrationId,
+        provider: 'datadog',
+        resource_or_sku: key,
+        date_bucket: recordDateStr,
+        quantity,
+        unit,
+        cost_usd: 0,
+        raw_response_json: {
+          ...record,
+          cost_status: "Cost unavailable: requires Datadog parent-level organization with 'billing_read' permission."
+        },
+        cost_is_estimated: false
       });
     }
-
-    const data = JSON.parse(bodyText);
-    const usageList = data.data?.attributes?.usage || [];
-    console.log(`[Datadog Poller] Found ${usageList.length} daily usage summary records.`);
-
-    const finalRows = [];
-    const startObj = new Date(startDate);
-    const endObj = new Date(endDate);
-
-    // List of keys to ignore when mapping metrics to resource SKUs
-    const ignoreKeys = new Set(['date', 'org_name', 'public_id']);
-
-    for (const record of usageList) {
-      const recordDateStr = record.date ? record.date.split('T')[0] : null;
-      if (!recordDateStr) continue;
-
-      const recordDate = new Date(recordDateStr);
-      // Filter by polled window
-      if (recordDate < startObj || recordDate > endObj) {
-        continue;
-      }
-
-      // Loop through all properties in the daily record to extract active metrics
-      for (const [key, value] of Object.entries(record)) {
-        if (ignoreKeys.has(key)) continue;
-
-        const quantity = Number(value || 0);
-        if (quantity === 0) continue; // Skip inactive products
-
-        // Determine unit based on metric key names
-        let unit = 'units';
-        if (key.includes('bytes') || key.includes('size')) {
-          unit = 'bytes';
-        } else if (key.includes('count') || key.includes('number')) {
-          unit = 'count';
-        } else if (key.includes('host') || key.includes('agent')) {
-          unit = 'hosts';
-        }
-
-        // MOCK: parent-org requirement unverified
-        // TODO: Swap in real GET /api/v2/usage/historical_cost cost aggregation once parent-org access is confirmed.
-        // Currently, we estimate cost based on simple default tier rates.
-        let costUsd = 0;
-        if (key.includes('host') || key.includes('agent')) {
-          costUsd = quantity * (15.00 / 30); // E.g., $15 per host per month, apportioned daily
-        } else if (key.includes('indexed_events') || key.includes('logs')) {
-          costUsd = (quantity / 1000000) * 0.10; // E.g., $0.10 per million events
-        } else {
-          costUsd = quantity * 0.0001; // Small scale pricing fallback
-        }
-
-        finalRows.push({
-          org_id: orgId,
-          integration_id: integrationId,
-          provider: 'datadog',
-          resource_or_sku: key,
-          date_bucket: recordDateStr,
-          quantity,
-          unit,
-          cost_usd: Number(costUsd.toFixed(6)),
-          raw_response_json: record,
-          cost_is_estimated: true
-        });
-      }
-    }
-
-    return finalRows;
-  } catch (err) {
-    console.error('[Datadog Poller] Polling summary failed:', err.message);
-    throw err;
   }
+
+  return finalRows;
 }

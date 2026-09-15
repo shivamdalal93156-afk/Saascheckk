@@ -1,5 +1,15 @@
 import { pool } from '../src/config/db.js';
 import { pollVercelUsage as pollVercel } from '../src/services/vercel.js';
+import { MOCK_VERCEL_FOCUS_FIXTURE } from '../src/services/fixtures/connectorMocks.js';
+
+// Setup global mock for fetch to intercept requests
+globalThis.fetch = async (url) => {
+  console.log(`[Mock Fetch] Intercepted request to Vercel: ${url}`);
+  return {
+    ok: true,
+    text: async () => MOCK_VERCEL_FOCUS_FIXTURE
+  };
+};
 
 async function main() {
   console.log('=== Vercel Poller Parser & Database Insertion Test ===\n');

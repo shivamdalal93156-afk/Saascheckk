@@ -270,20 +270,18 @@ export default function Dashboard({ token, refreshKey }) {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
         {/* Stat Box 1: Total Spend (Primary Card) */}
-        <div 
+        <div
           onMouseEnter={() => setHoveredCard('total')}
           onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${
-            isCardActive('total') 
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30' 
+          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('total')
+              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
               : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
-          }`}
+            }`}
         >
           <div className="flex justify-between items-start mb-3">
             <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('total') ? 'opacity-90' : 'text-muted-foreground'}`}>Total Spend</span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-45 ${
-              isCardActive('total') ? 'bg-primary-foreground/20' : 'bg-secondary'
-            }`}>
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-45 ${isCardActive('total') ? 'bg-primary-foreground/20' : 'bg-secondary'
+              }`}>
               <DollarSign className={`w-4 h-4 ${isCardActive('total') ? 'text-primary-foreground' : 'text-primary'}`} />
             </div>
           </div>
@@ -297,20 +295,18 @@ export default function Dashboard({ token, refreshKey }) {
         </div>
 
         {/* Stat Box 2: SaaS Spend */}
-        <div 
+        <div
           onMouseEnter={() => setHoveredCard('saas')}
           onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${
-            isCardActive('saas') 
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30' 
+          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('saas')
+              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
               : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
-          }`}
+            }`}
         >
           <div className="flex justify-between items-start mb-3">
             <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('saas') ? 'opacity-90' : 'text-muted-foreground'}`}>SaaS Spend</span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${
-              isCardActive('saas') ? 'bg-primary-foreground/20' : 'bg-secondary'
-            }`}>
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${isCardActive('saas') ? 'bg-primary-foreground/20' : 'bg-secondary'
+              }`}>
               <CreditCard className={`w-4 h-4 ${isCardActive('saas') ? 'text-primary-foreground' : 'text-primary'}`} />
             </div>
           </div>
@@ -324,20 +320,18 @@ export default function Dashboard({ token, refreshKey }) {
         </div>
 
         {/* Stat Box 3: API Spend */}
-        <div 
+        <div
           onMouseEnter={() => setHoveredCard('api')}
           onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${
-            isCardActive('api') 
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30' 
+          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('api')
+              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
               : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
-          }`}
+            }`}
         >
           <div className="flex justify-between items-start mb-3">
             <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('api') ? 'opacity-90' : 'text-muted-foreground'}`}>API Spend</span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${
-              isCardActive('api') ? 'bg-primary-foreground/20' : 'bg-secondary'
-            }`}>
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${isCardActive('api') ? 'bg-primary-foreground/20' : 'bg-secondary'
+              }`}>
               <Cpu className={`w-4 h-4 ${isCardActive('api') ? 'text-primary-foreground' : 'text-primary'}`} />
             </div>
           </div>
@@ -369,11 +363,10 @@ export default function Dashboard({ token, refreshKey }) {
             <button
               key={t.key}
               onClick={() => setTimeframe(t.key)}
-              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                timeframe === t.key
+              className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${timeframe === t.key
                   ? 'bg-primary text-primary-foreground shadow-sm font-bold'
                   : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
-              }`}
+                }`}
             >
               {t.label}
             </button>
@@ -385,14 +378,13 @@ export default function Dashboard({ token, refreshKey }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
         {/* CARD 1: Model Auto-Routing Savings (Flagship Verified Savings Card) */}
-        <div 
+        <div
           onMouseEnter={() => setHoveredCard('routing')}
           onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${
-            isCardActive('routing')
+          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${isCardActive('routing')
               ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
               : 'bg-card border border-emerald-500/40 dark:border-sky-500/40 shadow-sm'
-          }`}
+            }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -401,11 +393,10 @@ export default function Dashboard({ token, refreshKey }) {
                 Auto-Routing Savings
               </span>
             </div>
-            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-              isCardActive('routing') 
-                ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' 
+            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('routing')
+                ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground'
                 : 'bg-emerald-500/10 dark:bg-sky-500/10 border border-emerald-500/30 dark:border-sky-500/30 text-emerald-600 dark:text-sky-400'
-            }`}>
+              }`}>
               Verified Impact
             </div>
           </div>
@@ -450,13 +441,12 @@ export default function Dashboard({ token, refreshKey }) {
 
             <div className="flex justify-between items-center text-xs">
               <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Cascade Escalations</span>
-              <span className={`font-mono text-[11px] ${
-                (rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0 
+              <span className={`font-mono text-[11px] ${(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
                   ? (isCardActive('routing') ? 'text-amber-200 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold')
                   : (isCardActive('routing') ? 'text-primary-foreground/70' : 'text-muted-foreground')
-              }`}>
-                {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0 
-                  ? `${rollup.model_routing_summary.cascade_escalations.count} (${formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)})` 
+                }`}>
+                {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
+                  ? `${rollup.model_routing_summary.cascade_escalations.count} (${formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)})`
                   : '0 escalations'}
               </span>
             </div>
@@ -465,23 +455,21 @@ export default function Dashboard({ token, refreshKey }) {
 
         {/* CARD 2: Waste Detected (Headline Audit Bucket - Disabled) */}
         {false && (
-          <div 
+          <div
             onMouseEnter={() => setHoveredCard('waste')}
             onMouseLeave={() => setHoveredCard(null)}
-            className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${
-              isCardActive('waste')
+            className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${isCardActive('waste')
                 ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
                 : 'bg-card border border-amber-200/80 shadow-sm'
-            }`}
+              }`}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <AlertTriangle className={`w-4 h-4 ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`} />
                 <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('waste') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Waste Detected</span>
               </div>
-              <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                isCardActive('waste') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-amber-50 border border-amber-200 text-amber-700'
-              }`}>
+              <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('waste') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-amber-50 border border-amber-200 text-amber-700'
+                }`}>
                 Audit-Grade Fact
               </div>
             </div>
@@ -499,9 +487,8 @@ export default function Dashboard({ token, refreshKey }) {
             <div className={`pt-2 border-t ${isCardActive('waste') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
               <button
                 onClick={() => setShowBreakdown(!showBreakdown)}
-                className={`w-full flex items-center justify-between text-xs font-semibold transition-colors py-1 ${
-                  isCardActive('waste') ? 'text-primary-foreground hover:text-primary-foreground/90' : 'text-amber-700 hover:text-amber-800'
-                }`}
+                className={`w-full flex items-center justify-between text-xs font-semibold transition-colors py-1 ${isCardActive('waste') ? 'text-primary-foreground hover:text-primary-foreground/90' : 'text-amber-700 hover:text-amber-800'
+                  }`}
               >
                 <span>Sub-Signal Breakdown ({formatUsd(wasteSummary?.waste_detected_usd || 0)})</span>
                 {showBreakdown ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -559,23 +546,21 @@ export default function Dashboard({ token, refreshKey }) {
         )}
 
         {/* CARD 3: Total Saved (Real Verified Multi-Optimizer Impact) */}
-        <div 
+        <div
           onMouseEnter={() => setHoveredCard('total_saved')}
           onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${
-            isCardActive('total_saved')
+          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${isCardActive('total_saved')
               ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
               : 'bg-card border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm'
-          }`}
+            }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Zap className={`w-4 h-4 ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`} />
               <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('total_saved') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Total Saved</span>
             </div>
-            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-              isCardActive('total_saved') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-            }`}>
+            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('total_saved') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+              }`}>
               Verified Impact
             </div>
           </div>

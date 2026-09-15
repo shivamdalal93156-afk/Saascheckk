@@ -1002,19 +1002,19 @@ export default function App() {
           <div className="w-10 h-10 overflow-hidden rounded-xl flex items-center justify-center bg-transparent border border-border/40 shadow-sm shrink-0 mb-4 transition-all duration-300 hover:scale-110 cursor-pointer">
             <img src="/logo.png?v=2" alt="Logo" className="w-full h-full object-contain p-1" />
           </div>
-          
+
           {/* Dock Icons */}
-          <div 
-            className="flex flex-col gap-4 w-full items-center justify-center flex-1 relative" 
+          <div
+            className="flex flex-col gap-4 w-full items-center justify-center flex-1 relative"
             onMouseLeave={() => setHoveredIndex(null)}
           >
             {allItems.map((item, index) => {
               const IconComponent = item.icon;
               const isActive = activeTab === item.id;
-              
+
               let scaleClass = 'scale-100 opacity-60';
               let zIndexClass = 'z-10';
-              
+
               if (hoveredIndex !== null) {
                 const dist = Math.abs(hoveredIndex - index);
                 if (dist === 0) { scaleClass = 'scale-[1.7] opacity-100'; zIndexClass = 'z-50'; }
@@ -1034,7 +1034,7 @@ export default function App() {
                   className={`relative p-3 rounded-2xl transition-all duration-300 ease-out flex items-center justify-center group ${scaleClass} ${zIndexClass} ${isActive ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/30' : 'bg-secondary/50 text-foreground hover:bg-primary/20'}`}
                 >
                   <IconComponent className="w-5 h-5" />
-                  
+
                   {/* Tooltip */}
                   <div className="absolute left-16 px-3 py-1.5 rounded-lg bg-foreground text-background text-xs font-bold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-all duration-200 pointer-events-none drop-shadow-xl translate-x-2 group-hover:translate-x-0">
                     {item.label}
@@ -1436,7 +1436,7 @@ export default function App() {
               <div className="h-6 w-px bg-border" />
 
               {/* User Profile Info & Dropdown Trigger */}
-              <div 
+              <div
                 ref={profileDropdownRef}
                 className="relative"
                 onMouseEnter={handleProfileMouseEnter}
@@ -1460,7 +1460,7 @@ export default function App() {
                 </button>
 
                 {/* Profile actions dropdown with invisible hover bridge & 3-sec timer retention */}
-                <div 
+                <div
                   className={`absolute right-0 top-full pt-1.5 w-48 z-50 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible pointer-events-auto' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
                 >
                   <div className="bg-card border border-border rounded-xl shadow-2xl p-2 space-y-1">

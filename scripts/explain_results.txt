@@ -1,0 +1,281 @@
+
+################################################################################
+CHANGE 1: Query 1: proxy_routes.org_id
+################################################################################
+
+--- [BEFORE] (Execution Time: 0.079 ms | Planning: 0.071 ms) ---
+Aggregate  (cost=5.42..5.43 rows=1 width=36) (actual time=0.051..0.051 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Seq Scan on proxy_routes  (cost=0.00..5.22 rows=38 width=18) (actual time=0.014..0.034 rows=39 loops=1)
+        Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+        Rows Removed by Filter: 59
+        Buffers: shared hit=4
+Planning Time: 0.071 ms
+Execution Time: 0.079 ms
+
+--- [AFTER - Default Planner] (Execution Time: 0.078 ms | Planning: 0.078 ms) ---
+Aggregate  (cost=5.42..5.43 rows=1 width=36) (actual time=0.049..0.050 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Seq Scan on proxy_routes  (cost=0.00..5.22 rows=38 width=18) (actual time=0.013..0.032 rows=39 loops=1)
+        Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+        Rows Removed by Filter: 59
+        Buffers: shared hit=4
+Planning Time: 0.078 ms
+Execution Time: 0.078 ms
+
+--- [AFTER - Forced Index Seek Plan] (Execution Time: 0.084 ms | Planning: 0.086 ms) ---
+Aggregate  (cost=6.20..6.21 rows=1 width=36) (actual time=0.051..0.052 rows=1 loops=1)
+  Buffers: shared hit=5
+  ->  Bitmap Heap Scan on proxy_routes  (cost=1.54..6.01 rows=38 width=18) (actual time=0.018..0.030 rows=39 loops=1)
+        Recheck Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+        Heap Blocks: exact=4
+        Buffers: shared hit=5
+        ->  Bitmap Index Scan on idx_proxy_routes_org_id  (cost=0.00..1.53 rows=38 width=0) (actual time=0.008..0.008 rows=39 loops=1)
+              Index Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+              Buffers: shared hit=1
+Planning Time: 0.086 ms
+Execution Time: 0.084 ms
+
+
+################################################################################
+CHANGE 2: Query 2: user_roles.workspace_id
+################################################################################
+
+--- [BEFORE] (Execution Time: 0.037 ms | Planning: 0.059 ms) ---
+Seq Scan on user_roles  (cost=0.00..1.26 rows=6 width=52) (actual time=0.014..0.017 rows=5 loops=1)
+  Filter: (workspace_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+  Rows Removed by Filter: 16
+  Buffers: shared hit=1
+Planning Time: 0.059 ms
+Execution Time: 0.037 ms
+
+--- [AFTER - Default Planner] (Execution Time: 0.034 ms | Planning: 0.066 ms) ---
+Seq Scan on user_roles  (cost=0.00..1.26 rows=6 width=52) (actual time=0.012..0.015 rows=5 loops=1)
+  Filter: (workspace_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+  Rows Removed by Filter: 16
+  Buffers: shared hit=1
+Planning Time: 0.066 ms
+Execution Time: 0.034 ms
+
+--- [AFTER - Forced Index Seek Plan] (Execution Time: 0.038 ms | Planning: 0.07 ms) ---
+Index Scan using idx_user_roles_workspace_id on user_roles  (cost=0.14..2.44 rows=6 width=52) (actual time=0.011..0.016 rows=5 loops=1)
+  Index Cond: (workspace_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+  Buffers: shared hit=2
+Planning Time: 0.070 ms
+Execution Time: 0.038 ms
+
+
+################################################################################
+CHANGE 3: Query 3: developer_keys.proxy_route_id (join)
+################################################################################
+
+--- [BEFORE] (Execution Time: 0.144 ms | Planning: 0.181 ms) ---
+HashAggregate  (cost=9.53..9.91 rows=38 width=42) (actual time=0.096..0.103 rows=39 loops=1)
+  Group Key: pr.id
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=7
+  ->  Hash Right Join  (cost=5.70..9.34 rows=38 width=50) (actual time=0.056..0.081 rows=39 loops=1)
+        Hash Cond: (dk.proxy_route_id = pr.id)
+        Buffers: shared hit=7
+        ->  Seq Scan on developer_keys dk  (cost=0.00..3.51 rows=51 width=32) (actual time=0.006..0.019 rows=51 loops=1)
+              Buffers: shared hit=3
+        ->  Hash  (cost=5.22..5.22 rows=38 width=34) (actual time=0.045..0.046 rows=39 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 11kB
+              Buffers: shared hit=4
+              ->  Seq Scan on proxy_routes pr  (cost=0.00..5.22 rows=38 width=34) (actual time=0.013..0.034 rows=39 loops=1)
+                    Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                    Rows Removed by Filter: 59
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=7
+Planning Time: 0.181 ms
+Execution Time: 0.144 ms
+
+--- [AFTER - Default Planner] (Execution Time: 0.161 ms | Planning: 0.209 ms) ---
+HashAggregate  (cost=8.67..9.05 rows=38 width=42) (actual time=0.102..0.109 rows=39 loops=1)
+  Group Key: pr.id
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=22
+  ->  Merge Right Join  (cost=6.36..8.48 rows=38 width=50) (actual time=0.059..0.087 rows=39 loops=1)
+        Merge Cond: (dk.proxy_route_id = pr.id)
+        Buffers: shared hit=22
+        ->  Index Scan using idx_developer_keys_proxy_route_id on developer_keys dk  (cost=0.14..6.36 rows=51 width=32) (actual time=0.006..0.019 rows=22 loops=1)
+              Buffers: shared hit=18
+        ->  Sort  (cost=6.22..6.32 rows=38 width=34) (actual time=0.051..0.053 rows=39 loops=1)
+              Sort Key: pr.id
+              Sort Method: quicksort  Memory: 26kB
+              Buffers: shared hit=4
+              ->  Seq Scan on proxy_routes pr  (cost=0.00..5.22 rows=38 width=34) (actual time=0.011..0.035 rows=39 loops=1)
+                    Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                    Rows Removed by Filter: 59
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.209 ms
+Execution Time: 0.161 ms
+
+--- [AFTER - Forced Index Seek Plan] (Execution Time: 0.144 ms | Planning: 0.214 ms) ---
+GroupAggregate  (cost=7.15..9.84 rows=38 width=42) (actual time=0.057..0.102 rows=39 loops=1)
+  Group Key: pr.id
+  Buffers: shared hit=23
+  ->  Merge Left Join  (cost=7.15..9.27 rows=38 width=50) (actual time=0.052..0.080 rows=39 loops=1)
+        Merge Cond: (pr.id = dk.proxy_route_id)
+        Buffers: shared hit=23
+        ->  Sort  (cost=7.01..7.10 rows=38 width=34) (actual time=0.046..0.049 rows=39 loops=1)
+              Sort Key: pr.id
+              Sort Method: quicksort  Memory: 26kB
+              Buffers: shared hit=5
+              ->  Bitmap Heap Scan on proxy_routes pr  (cost=1.54..6.01 rows=38 width=34) (actual time=0.016..0.031 rows=39 loops=1)
+                    Recheck Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                    Heap Blocks: exact=4
+                    Buffers: shared hit=5
+                    ->  Bitmap Index Scan on idx_proxy_routes_org_id  (cost=0.00..1.53 rows=38 width=0) (actual time=0.005..0.006 rows=39 loops=1)
+                          Index Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                          Buffers: shared hit=1
+        ->  Index Scan using idx_developer_keys_proxy_route_id on developer_keys dk  (cost=0.14..6.36 rows=51 width=32) (actual time=0.003..0.016 rows=22 loops=1)
+              Buffers: shared hit=18
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.214 ms
+Execution Time: 0.144 ms
+
+
+################################################################################
+CHANGE 4: Query 4: /api/dashboard/rollup CTE with date_bucket comparison
+################################################################################
+
+--- [BEFORE] (Execution Time: 0.162 ms | Planning: 0.391 ms) ---
+Nested Loop  (cost=11.99..12.08 rows=1 width=104) (actual time=0.069..0.072 rows=1 loops=1)
+  Buffers: shared hit=10
+  ->  Nested Loop  (cost=10.90..10.98 rows=1 width=100) (actual time=0.060..0.062 rows=1 loops=1)
+        Buffers: shared hit=9
+        ->  Nested Loop  (cost=5.58..5.63 rows=1 width=96) (actual time=0.032..0.033 rows=1 loops=1)
+              Buffers: shared hit=5
+              ->  Nested Loop  (cost=3.21..3.24 rows=1 width=64) (actual time=0.025..0.026 rows=1 loops=1)
+                    Buffers: shared hit=3
+                    ->  Aggregate  (cost=2.00..2.01 rows=1 width=32) (actual time=0.014..0.015 rows=1 loops=1)
+                          Buffers: shared hit=2
+                          ->  Seq Scan on infra_usage  (cost=0.00..2.00 rows=1 width=5) (actual time=0.011..0.012 rows=0 loops=1)
+                                Filter: ((org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid) AND ((date_bucket)::timestamp without time zone >= (CURRENT_DATE - '7 days'::interval)))
+                                Buffers: shared hit=2
+                    ->  Aggregate  (cost=1.21..1.22 rows=1 width=32) (actual time=0.009..0.009 rows=1 loops=1)
+                          Buffers: shared hit=1
+                          ->  Seq Scan on manual_spend  (cost=0.00..1.20 rows=1 width=16) (actual time=0.008..0.008 rows=0 loops=1)
+                                Filter: ((org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid) AND ((date_bucket)::timestamp without time zone >= (CURRENT_DATE - '7 days'::interval)))
+                                Rows Removed by Filter: 9
+                                Buffers: shared hit=1
+              ->  Aggregate  (cost=2.37..2.38 rows=1 width=32) (actual time=0.005..0.005 rows=1 loops=1)
+                    Buffers: shared hit=2
+                    ->  Index Scan using idx_prompt_logs_created_at on prompt_logs  (cost=0.15..2.37 rows=1 width=6) (actual time=0.005..0.005 rows=0 loops=1)
+                          Index Cond: (created_at >= (now() - '7 days'::interval))
+                          Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                          Rows Removed by Filter: 1
+                          Buffers: shared hit=2
+        ->  Aggregate  (cost=5.32..5.33 rows=1 width=4) (actual time=0.028..0.028 rows=1 loops=1)
+              Buffers: shared hit=4
+              ->  Seq Scan on proxy_routes  (cost=0.00..5.22 rows=38 width=0) (actual time=0.006..0.024 rows=39 loops=1)
+                    Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                    Rows Removed by Filter: 59
+                    Buffers: shared hit=4
+  ->  Aggregate  (cost=1.08..1.09 rows=1 width=4) (actual time=0.009..0.009 rows=1 loops=1)
+        Buffers: shared hit=1
+        ->  Seq Scan on teams  (cost=0.00..1.07 rows=3 width=0) (actual time=0.006..0.008 rows=3 loops=1)
+              Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+              Rows Removed by Filter: 23
+              Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.391 ms
+Execution Time: 0.162 ms
+
+--- [AFTER - Default Planner] (Execution Time: 0.144 ms | Planning: 0.459 ms) ---
+Nested Loop  (cost=11.99..12.08 rows=1 width=104) (actual time=0.077..0.080 rows=1 loops=1)
+  Buffers: shared hit=10
+  ->  Nested Loop  (cost=10.90..10.98 rows=1 width=100) (actual time=0.067..0.069 rows=1 loops=1)
+        Buffers: shared hit=9
+        ->  Nested Loop  (cost=5.58..5.63 rows=1 width=96) (actual time=0.032..0.033 rows=1 loops=1)
+              Buffers: shared hit=5
+              ->  Nested Loop  (cost=3.21..3.24 rows=1 width=64) (actual time=0.025..0.026 rows=1 loops=1)
+                    Buffers: shared hit=3
+                    ->  Aggregate  (cost=2.00..2.01 rows=1 width=32) (actual time=0.015..0.015 rows=1 loops=1)
+                          Buffers: shared hit=2
+                          ->  Seq Scan on infra_usage  (cost=0.00..2.00 rows=1 width=5) (actual time=0.012..0.012 rows=0 loops=1)
+                                Filter: ((org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid) AND (date_bucket >= ((CURRENT_DATE - '7 days'::interval))::date))
+                                Buffers: shared hit=2
+                    ->  Aggregate  (cost=1.21..1.22 rows=1 width=32) (actual time=0.008..0.008 rows=1 loops=1)
+                          Buffers: shared hit=1
+                          ->  Seq Scan on manual_spend  (cost=0.00..1.20 rows=1 width=16) (actual time=0.008..0.008 rows=0 loops=1)
+                                Filter: ((org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid) AND (date_bucket >= ((CURRENT_DATE - '7 days'::interval))::date))
+                                Rows Removed by Filter: 9
+                                Buffers: shared hit=1
+              ->  Aggregate  (cost=2.37..2.38 rows=1 width=32) (actual time=0.005..0.005 rows=1 loops=1)
+                    Buffers: shared hit=2
+                    ->  Index Scan using idx_prompt_logs_created_at on prompt_logs  (cost=0.15..2.37 rows=1 width=6) (actual time=0.004..0.004 rows=0 loops=1)
+                          Index Cond: (created_at >= (now() - '7 days'::interval))
+                          Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                          Rows Removed by Filter: 1
+                          Buffers: shared hit=2
+        ->  Aggregate  (cost=5.32..5.33 rows=1 width=4) (actual time=0.034..0.034 rows=1 loops=1)
+              Buffers: shared hit=4
+              ->  Seq Scan on proxy_routes  (cost=0.00..5.22 rows=38 width=0) (actual time=0.006..0.030 rows=39 loops=1)
+                    Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                    Rows Removed by Filter: 59
+                    Buffers: shared hit=4
+  ->  Aggregate  (cost=1.08..1.09 rows=1 width=4) (actual time=0.009..0.009 rows=1 loops=1)
+        Buffers: shared hit=1
+        ->  Seq Scan on teams  (cost=0.00..1.07 rows=3 width=0) (actual time=0.007..0.008 rows=3 loops=1)
+              Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+              Rows Removed by Filter: 23
+              Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=4
+Planning Time: 0.459 ms
+Execution Time: 0.144 ms
+
+--- [AFTER - Forced Index Seek Plan] (Execution Time: 0.164 ms | Planning: 0.445 ms) ---
+Nested Loop  (cost=15.48..15.58 rows=1 width=104) (actual time=0.067..0.070 rows=1 loops=1)
+  Buffers: shared hit=12
+  ->  Nested Loop  (cost=13.09..13.16 rows=1 width=100) (actual time=0.056..0.058 rows=1 loops=1)
+        Buffers: shared hit=9
+        ->  Nested Loop  (cost=6.98..7.03 rows=1 width=96) (actual time=0.024..0.026 rows=1 loops=1)
+              Buffers: shared hit=4
+              ->  Nested Loop  (cost=4.61..4.64 rows=1 width=64) (actual time=0.018..0.019 rows=1 loops=1)
+                    Buffers: shared hit=2
+                    ->  Aggregate  (cost=2.24..2.25 rows=1 width=32) (actual time=0.013..0.014 rows=1 loops=1)
+                          Buffers: shared hit=1
+                          ->  Index Scan using idx_infra_usage_query on infra_usage  (cost=0.13..2.24 rows=1 width=5) (actual time=0.010..0.011 rows=0 loops=1)
+                                Index Cond: ((org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid) AND (date_bucket >= ((CURRENT_DATE - '7 days'::interval))::date))
+                                Buffers: shared hit=1
+                    ->  Aggregate  (cost=2.37..2.38 rows=1 width=32) (actual time=0.004..0.004 rows=1 loops=1)
+                          Buffers: shared hit=1
+                          ->  Index Scan using idx_manual_spend_org_date_ts on manual_spend  (cost=0.14..2.36 rows=1 width=16) (actual time=0.003..0.003 rows=0 loops=1)
+                                Index Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                                Filter: (date_bucket >= ((CURRENT_DATE - '7 days'::interval))::date)
+                                Buffers: shared hit=1
+              ->  Aggregate  (cost=2.37..2.38 rows=1 width=32) (actual time=0.004..0.005 rows=1 loops=1)
+                    Buffers: shared hit=2
+                    ->  Index Scan using idx_prompt_logs_created_at on prompt_logs  (cost=0.15..2.37 rows=1 width=6) (actual time=0.004..0.004 rows=0 loops=1)
+                          Index Cond: (created_at >= (now() - '7 days'::interval))
+                          Filter: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                          Rows Removed by Filter: 1
+                          Buffers: shared hit=2
+        ->  Aggregate  (cost=6.11..6.12 rows=1 width=4) (actual time=0.031..0.031 rows=1 loops=1)
+              Buffers: shared hit=5
+              ->  Bitmap Heap Scan on proxy_routes  (cost=1.54..6.01 rows=38 width=0) (actual time=0.014..0.026 rows=39 loops=1)
+                    Recheck Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                    Heap Blocks: exact=4
+                    Buffers: shared hit=5
+                    ->  Bitmap Index Scan on idx_proxy_routes_org_id  (cost=0.00..1.53 rows=38 width=0) (actual time=0.005..0.005 rows=39 loops=1)
+                          Index Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+                          Buffers: shared hit=1
+  ->  Aggregate  (cost=2.39..2.40 rows=1 width=4) (actual time=0.010..0.010 rows=1 loops=1)
+        Buffers: shared hit=3
+        ->  Index Only Scan using teams_org_id_name_key on teams  (cost=0.13..2.38 rows=3 width=0) (actual time=0.007..0.008 rows=3 loops=1)
+              Index Cond: (org_id = '710ee5ef-745b-41b4-a177-80dcae7386e9'::uuid)
+              Heap Fetches: 3
+              Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=4
+Planning Time: 0.445 ms
+Execution Time: 0.164 ms
+

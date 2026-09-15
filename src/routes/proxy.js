@@ -928,18 +928,18 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     let days = 3650;
 
     if (timeframe === 'today' || timeframe === '1d') {
-      infraTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '1 day'";
-      manualTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '1 day'";
+      infraTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '1 day')::date";
+      manualTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '1 day')::date";
       proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '1 day'";
       days = 1;
     } else if (timeframe === 'week' || timeframe === '7d') {
-      infraTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '7 days'";
-      manualTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '7 days'";
+      infraTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '7 days')::date";
+      manualTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '7 days')::date";
       proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '7 days'";
       days = 7;
     } else if (timeframe === 'month' || timeframe === '30d') {
-      infraTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '30 days'";
-      manualTimeframeClause = " AND date_bucket::timestamp >= CURRENT_DATE - INTERVAL '30 days'";
+      infraTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '30 days')::date";
+      manualTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '30 days')::date";
       proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '30 days'";
       days = 30;
     }

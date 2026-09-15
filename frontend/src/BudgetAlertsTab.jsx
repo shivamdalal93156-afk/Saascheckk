@@ -80,7 +80,8 @@ export default function BudgetAlertsTab({ token }) {
       const threshold = budgetData.budget_threshold_usd || '0.00';
       const mode = budgetData.enforcement_mode || 'alert_only';
       setBudgetThreshold(threshold);
-      setInputBudget(parseFloat(threshold).toString());
+      const parsedThresh = parseFloat(threshold);
+      setInputBudget(parsedThresh > 0 ? parsedThresh.toString() : '');
       setEnforcementMode(mode);
       setInputEnforcementMode(mode);
       setCurrentSpend(rollupData.total_spend || 0);
@@ -95,10 +96,29 @@ export default function BudgetAlertsTab({ token }) {
     fetchData();
   }, [token]);
 
+  // Check if organization budget or enforcement mode has unsaved modifications
+  const isOrgBudgetDirty = (() => {
+    const parseLimit = (val) => {
+      if (val === '' || val === null || val === undefined) return 0;
+      const parsed = parseFloat(val);
+      return isNaN(parsed) ? 0 : parsed;
+    };
+
+    const currentLimit = parseLimit(inputBudget);
+    const savedLimit = parseLimit(budgetThreshold);
+    if (currentLimit !== savedLimit) return true;
+
+    const currentMode = inputEnforcementMode || 'alert_only';
+    const savedMode = enforcementMode || 'alert_only';
+    if (currentMode !== savedMode) return true;
+
+    return false;
+  })();
+
   // Save Budget Threshold Handler
   const handleSaveBudget = async (e) => {
     e.preventDefault();
-    if (inputBudget === '' || isNaN(parseFloat(inputBudget))) {
+    if (inputBudget !== '' && isNaN(parseFloat(inputBudget))) {
       setError('Please enter a valid numeric budget value.');
       return;
     }
@@ -107,6 +127,7 @@ export default function BudgetAlertsTab({ token }) {
       setSavingBudget(true);
       setError('');
       setSuccessMsg('');
+      const valToSave = inputBudget.trim() === '' ? 0 : parseFloat(inputBudget);
       const res = await fetch('/api/org-settings/budget-threshold', {
         method: 'POST',
         headers: {
@@ -114,7 +135,7 @@ export default function BudgetAlertsTab({ token }) {
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({ 
-          budget_threshold_usd: parseFloat(inputBudget),
+          budget_threshold_usd: valToSave,
           enforcement_mode: inputEnforcementMode
         })
       });
@@ -125,8 +146,13 @@ export default function BudgetAlertsTab({ token }) {
       }
 
       const data = await res.json();
-      setBudgetThreshold(data.budget_threshold_usd);
-      setEnforcementMode(data.enforcement_mode);
+      const updatedThresh = data.budget_threshold_usd || '0.00';
+      const updatedMode = data.enforcement_mode || 'alert_only';
+      setBudgetThreshold(updatedThresh);
+      setEnforcementMode(updatedMode);
+      const parsed = parseFloat(updatedThresh);
+      setInputBudget(parsed > 0 ? parsed.toString() : '');
+      setInputEnforcementMode(updatedMode);
       setSuccessMsg('Budget threshold saved successfully.');
       setTimeout(() => setSuccessMsg(''), 3000);
     } catch (err) {
@@ -367,8 +393,13 @@ export default function BudgetAlertsTab({ token }) {
               </div>
               <button
                 type="submit"
-                disabled={savingBudget}
-                className="h-9 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-all disabled:opacity-50 w-full md:w-auto"
+                disabled={savingBudget || !isOrgBudgetDirty}
+                title={isOrgBudgetDirty ? 'Save settings' : 'No changes to save'}
+                className={`h-9 px-4 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all w-full md:w-auto ${
+                  isOrgBudgetDirty
+                    ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/25 ring-1 ring-primary/50 cursor-pointer'
+                    : 'bg-secondary hover:bg-secondary/80 text-muted-foreground border border-border/50 cursor-not-allowed opacity-75'
+                }`}
               >
                 {savingBudget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>{savingBudget ? 'Saving...' : 'Save Settings'}</span>

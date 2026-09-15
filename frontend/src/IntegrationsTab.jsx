@@ -18,56 +18,42 @@ const PROVIDER_OPTIONS = [
   {
     id: 'OpenAI',
     name: 'OpenAI',
-    badge: 'Tier 1 Flagship',
-    badgeColor: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
     description: 'GPT-5.6 Sol, GPT-4o, o3, and GPT-4o-mini',
     placeholder: 'sk-proj-... or sk-...'
   },
   {
     id: 'Anthropic',
     name: 'Anthropic',
-    badge: 'Coding & Agents',
-    badgeColor: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20',
     description: 'Claude Opus 5, Claude Sonnet 5, Claude 3.5 Haiku',
     placeholder: 'sk-ant-api03-...'
   },
   {
     id: 'Google Gemini',
     name: 'Google Gemini',
-    badge: 'Multimodal',
-    badgeColor: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20',
     description: 'Gemini 3.1 Pro Preview, Gemini 3.6 Flash',
     placeholder: 'AIzaSy...'
   },
   {
     id: 'DeepSeek',
     name: 'DeepSeek',
-    badge: 'Dynamic Peak/Off-Peak',
-    badgeColor: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20',
     description: 'DeepSeek-V4 Pro, DeepSeek-V4 Flash',
     placeholder: 'sk-...'
   },
   {
     id: 'Zhipu (GLM)',
     name: 'Zhipu (GLM)',
-    badge: 'Bilingual Reasoning',
-    badgeColor: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20',
     description: 'GLM-5.2 Flagship Reasoning',
     placeholder: 'api_key.secret_key...'
   },
   {
     id: 'Modal.com',
     name: 'Modal.com',
-    badge: 'Custom Deployment',
-    badgeColor: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20',
     description: 'Modal Serverless Container Endpoint',
     placeholder: 'sk-modal-... or endpoint token'
   },
   {
     id: 'OpenRouter',
     name: 'OpenRouter',
-    badge: 'Unified Gateway',
-    badgeColor: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20',
     description: 'Universal Gateway for all AI Models',
     placeholder: 'sk-or-v1-...'
   }
@@ -97,7 +83,7 @@ function ProviderDropdown({ selectedProvider, onSelectProvider }) {
         className="w-full h-10 px-3 rounded-lg bg-background border border-border text-left text-xs font-semibold flex items-center justify-between transition-all focus:outline-none focus:border-primary cursor-pointer"
       >
         <div className="flex items-center gap-2 min-w-0 pr-2">
-          <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${selected.badgeColor}`}>
+          <span className="font-bold text-xs text-foreground">
             {selected.name}
           </span>
           <span className="text-muted-foreground truncate text-xs font-medium">
@@ -128,9 +114,6 @@ function ProviderDropdown({ selectedProvider, onSelectProvider }) {
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-xs">{prov.name}</span>
-                    <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono ${prov.badgeColor}`}>
-                      {prov.badge}
-                    </span>
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-0.5">
                     {prov.description}

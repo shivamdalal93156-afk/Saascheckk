@@ -358,7 +358,7 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
                 <CreditCard className="w-5 h-5 text-sky-400" />
                 <span>Section C — Connected Integrations</span>
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Tier 1 billing connectors (GitHub, OpenAI Billing, Vercel, Datadog) for automated spend ingestion</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Billing connectors (GitHub, OpenAI Billing, Vercel, Datadog) for automated spend ingestion</p>
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-extrabold group-hover:bg-sky-500/20 transition-colors">
@@ -370,7 +370,7 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
           <div className="animate-fade-in">
             {(servicesData.connected_integrations || []).length === 0 ? (
               <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
-                No Tier 1 billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
+                No billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
               </div>
             ) : (
               <div className="overflow-x-auto mt-4">

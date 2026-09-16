@@ -344,12 +344,11 @@ export default function Dashboard({ token, refreshKey }) {
 
       </div>
 
-      {/* Timeframe Filter Toggle (Cumulative Ledger Audit Trail preserved) */}
+      {/* Timeframe Filter Toggle */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border rounded-xl p-4 shadow-sm">
         <div className="flex items-center gap-2">
           <Clock className="w-4 h-4 text-primary" />
           <span className="text-xs font-bold text-foreground uppercase tracking-wider">Audit Timeframe</span>
-          <span className="text-[11px] text-muted-foreground hidden sm:inline">(Cumulative ledger audit trail preserved)</span>
         </div>
         <div className="inline-flex p-1 bg-secondary/80 border border-border rounded-lg gap-1">
           {[

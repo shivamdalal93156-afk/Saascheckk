@@ -282,7 +282,7 @@ export default function App() {
     if (token) {
       // Background prefetch for admin dashboard data (only for admin roles)
       if (userRole !== 'developer') {
-        prefetchData('/api/dashboard/rollup', token);
+        prefetchData('/api/dashboard/rollup?timeframe=week', token);
         prefetchData('/api/teams/spend-summary', token);
         prefetchData('/api/organization/weekly-insights', token);
       }
@@ -683,6 +683,8 @@ export default function App() {
       }
 
       setIntegrationSuccess(`Successfully connected ${provider} integration.`);
+      invalidateClientCache('/api/services/summary');
+      invalidateClientCache('/api/dashboard/rollup');
       setApiKey('');
       setVercelTeamId('');
       setGithubOrg('');

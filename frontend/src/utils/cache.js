@@ -112,6 +112,7 @@ export async function cachedFetch(url, token, staleTime = 60000, onBackgroundUpd
   }
 
   if (cached) {
+    console.log(`[Client Cache HIT]: ${url}`);
     if (now - cached.timestamp > staleTime) {
       // Trigger background update
       const headers = { 'Authorization': `Bearer ${token}` };
@@ -136,6 +137,7 @@ export async function cachedFetch(url, token, staleTime = 60000, onBackgroundUpd
   }
 
   // Fresh load
+  console.log(`[Client Cache MISS]: ${url}`);
   const headers = { 'Authorization': `Bearer ${token}` };
   const res = await fetch(url, { headers });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -184,10 +186,33 @@ export function prefetchData(url, token, staleTime = 60000) {
 }
 
 /**
- * Invalidate all client-side cache entries.
+ * Retrieve cached data for a given URL without triggering any network requests.
+ * @param {string} url Endpoint URL
  */
-export function invalidateClientCache() {
+export function getCachedData(url) {
+  return globalCache[url]?.data || null;
+}
+
+/**
+ * Store data manually into the global client cache.
+ * @param {string} url Endpoint URL
+ * @param {any} data Response data
+ */
+export function setCachedData(url, data) {
+  globalCache[url] = { data, timestamp: Date.now() };
+  if (listeners[url]) {
+    listeners[url].forEach(setter => setter(data));
+  }
+}
+
+/**
+ * Invalidate all or matching client-side cache entries.
+ * @param {string} [pattern=null] Optional URL substring or prefix to target specific entries
+ */
+export function invalidateClientCache(pattern = null) {
   for (const key in globalCache) {
-    delete globalCache[key];
+    if (!pattern || key.includes(pattern)) {
+      delete globalCache[key];
+    }
   }
 }

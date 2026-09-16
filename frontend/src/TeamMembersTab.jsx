@@ -23,17 +23,18 @@ import {
   ExternalLink,
   Terminal
 } from 'lucide-react';
-import { invalidateClientCache } from './utils/cache.js';
+import { cachedFetch, getCachedData, invalidateClientCache } from './utils/cache.js';
 import SetupInstructionsCard from './SetupInstructionsCard';
 
 export default function TeamMembersTab({ token }) {
-  const [members, setMembers] = useState([]);
-  const [teams, setTeams] = useState([]);
-  const [unassigned, setUnassigned] = useState({ assigned_keys: [], assigned_subscriptions: [] });
+  const cachedDir = getCachedData('/api/members/assignments');
+  const [members, setMembers] = useState(() => cachedDir?.members || []);
+  const [teams, setTeams] = useState(() => cachedDir?.teams || []);
+  const [unassigned, setUnassigned] = useState(() => cachedDir?.unassigned || { assigned_keys: [], assigned_subscriptions: [] });
   const [subTab, setSubTab] = useState('members'); // 'members' | 'teams' | 'unassigned'
   const [expandedRow, setExpandedRow] = useState(null);
   const [expandedTeam, setExpandedTeam] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedDir);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
@@ -53,17 +54,22 @@ export default function TeamMembersTab({ token }) {
   const [selectedTeamMember, setSelectedTeamMember] = useState({});
   const [addingMemberTeamId, setAddingMemberTeamId] = useState(null);
 
-  const fetchDirectory = async () => {
+  const fetchDirectory = async (forceFresh = false) => {
     try {
       setError('');
-      const res = await fetch('/api/members/assignments', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (!res.ok) throw new Error('Failed to load member assignments directory.');
-      const data = await res.json();
-      setMembers(data.members || []);
-      setTeams(data.teams || []);
-      setUnassigned(data.unassigned || { assigned_keys: [], assigned_subscriptions: [] });
+      const data = await cachedFetch(
+        '/api/members/assignments',
+        token,
+        forceFresh ? 0 : 300000, // 5 minutes TTL
+        (freshData) => {
+          setMembers(freshData.members || []);
+          setTeams(freshData.teams || []);
+          setUnassigned(freshData.unassigned || { assigned_keys: [], assigned_subscriptions: [] });
+        }
+      );
+      setMembers(data?.members || []);
+      setTeams(data?.teams || []);
+      setUnassigned(data?.unassigned || { assigned_keys: [], assigned_subscriptions: [] });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -99,7 +105,7 @@ export default function TeamMembersTab({ token }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to generate invite link.');
 
-      invalidateClientCache();
+      invalidateClientCache('/api/members/assignments');
       setGeneratedInviteUrl(data.invite_url);
       setSuccessMsg(`Invite generated for ${inviteEmail.trim()}`);
       setInviteEmail('');
@@ -135,7 +141,10 @@ export default function TeamMembersTab({ token }) {
         throw new Error(errData.error || 'Failed to create team.');
       }
 
-      invalidateClientCache();
+      invalidateClientCache('/api/members/assignments');
+      invalidateClientCache('/api/members/assignee-options');
+      invalidateClientCache('/api/teams/spend-summary');
+      invalidateClientCache('/api/dashboard/rollup');
       setTeamName('');
       setSuccessMsg('Team created successfully!');
       fetchDirectory();
@@ -169,7 +178,9 @@ export default function TeamMembersTab({ token }) {
       if (!res.ok) {
         throw new Error(data.error || 'Failed to add member to team.');
       }
-      invalidateClientCache();
+      invalidateClientCache('/api/members/assignments');
+      invalidateClientCache('/api/members/assignee-options');
+      invalidateClientCache('/api/teams/spend-summary');
       setSuccessMsg(data.message || `Member added to ${teamName} successfully!`);
       setSelectedTeamMember(prev => ({ ...prev, [teamId]: '' }));
       fetchDirectory();
@@ -199,7 +210,8 @@ export default function TeamMembersTab({ token }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to revoke key.');
-      invalidateClientCache();
+      invalidateClientCache('/api/members/assignments');
+      invalidateClientCache('/api/services/summary');
       setSuccessMsg(`Developer key "${keyLabel}" has been revoked.`);
       fetchDirectory();
     } catch (err) {
@@ -220,7 +232,8 @@ export default function TeamMembersTab({ token }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to reactivate key.');
-      invalidateClientCache();
+      invalidateClientCache('/api/members/assignments');
+      invalidateClientCache('/api/services/summary');
       setSuccessMsg(`Developer key "${keyLabel}" has been reactivated.`);
       fetchDirectory();
     } catch (err) {
@@ -411,7 +424,10 @@ export default function TeamMembersTab({ token }) {
             </div>
           )}
           <button
-            onClick={fetchDirectory}
+            onClick={() => {
+              invalidateClientCache('/api/members/assignments');
+              fetchDirectory(true);
+            }}
             className="p-2 rounded-lg bg-secondary hover:bg-secondary/80 border border-border text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             title="Refresh Directory"
           >
@@ -749,7 +765,9 @@ export default function TeamMembersTab({ token }) {
                                           headers: { 'Authorization': `Bearer ${token}` }
                                         });
                                         if (!res.ok) throw new Error('Failed to remove member.');
-                                        invalidateClientCache();
+                                        invalidateClientCache('/api/members/assignments');
+                                        invalidateClientCache('/api/members/assignee-options');
+                                        invalidateClientCache('/api/teams/spend-summary');
                                         setSuccessMsg(`Removed ${m.name || m.email} from ${t.team_name}`);
                                         fetchDirectory();
                                       } catch (err) {

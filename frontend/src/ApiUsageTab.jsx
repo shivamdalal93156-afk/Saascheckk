@@ -10,27 +10,38 @@ import {
   CheckCircle2,
   RefreshCw
 } from 'lucide-react';
+import { getCachedData, setCachedData } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
 }
 
+const getLogsUrl = (provider) => {
+  let url = '/api/proxy/logs?limit=100';
+  if (provider !== 'all') {
+    url += `&provider=${encodeURIComponent(provider)}`;
+  }
+  return url;
+};
+
 export default function ApiUsageTab({ token }) {
-  const [loading, setLoading] = useState(true);
-  const [logs, setLogs] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [selectedProvider, setSelectedProvider] = useState('all');
+  const initialUrl = getLogsUrl('all');
+  const cachedLogs = getCachedData(initialUrl);
+
+  const [loading, setLoading] = useState(() => !cachedLogs);
+  const [logs, setLogs] = useState(() => cachedLogs?.logs || []);
+  const [totalCount, setTotalCount] = useState(() => cachedLogs?.total_count || 0);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedProvider, setSelectedProvider] = useState('all');
 
-  const fetchLogs = async () => {
-    setLoading(true);
+  const fetchLogs = async (isBackground = false) => {
+    if (!isBackground) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      let url = '/api/proxy/logs?limit=100';
-      if (selectedProvider !== 'all') {
-        url += `&provider=${encodeURIComponent(selectedProvider)}`;
-      }
+      const url = getLogsUrl(selectedProvider);
       const res = await fetch(url, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -38,17 +49,33 @@ export default function ApiUsageTab({ token }) {
         throw new Error(`HTTP error ${res.status}`);
       }
       const data = await res.json();
+      setCachedData(url, data);
       setLogs(data.logs || []);
       setTotalCount(data.total_count || 0);
     } catch (err) {
-      setError(err.message || 'Failed to load request logs');
+      if (!isBackground) {
+        setError(err.message || 'Failed to load request logs');
+      }
     } finally {
-      setLoading(false);
+      if (!isBackground) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (token) fetchLogs();
+    if (token) {
+      const url = getLogsUrl(selectedProvider);
+      const cached = getCachedData(url);
+      if (cached) {
+        setLogs(cached.logs || []);
+        setTotalCount(cached.total_count || 0);
+        setLoading(false);
+        fetchLogs(true); // background revalidate
+      } else {
+        fetchLogs(false); // foreground initial load
+      }
+    }
   }, [token, selectedProvider]);
 
   // Filter logs locally by search query
@@ -134,7 +161,7 @@ export default function ApiUsageTab({ token }) {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={fetchLogs}
+            onClick={() => fetchLogs(false)}
             className="h-9 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
             title="Refresh Logs"
           >

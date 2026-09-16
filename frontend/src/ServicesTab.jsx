@@ -14,15 +14,16 @@ import {
   HelpCircle,
   ChevronDown
 } from 'lucide-react';
-import { invalidateClientCache } from './utils/cache.js';
+import { getCachedData, setCachedData, invalidateClientCache } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
 }
 
 export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectModal, onRefreshDashboard }) {
-  const [loading, setLoading] = useState(true);
-  const [servicesData, setServicesData] = useState({ api_services: [], saas_subscriptions: [] });
+  const cachedServices = getCachedData('/api/services/summary');
+  const [loading, setLoading] = useState(() => !cachedServices);
+  const [servicesData, setServicesData] = useState(() => cachedServices || { api_services: [], saas_subscriptions: [] });
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedSections, setExpandedSections] = useState({ A: true, B: true, C: true });
@@ -31,8 +32,10 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const fetchServices = async () => {
-    setLoading(true);
+  const fetchServices = async (isBackground = false) => {
+    if (!isBackground) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await fetch('/api/services/summary', {
@@ -42,16 +45,24 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
         throw new Error(`HTTP error ${res.status}`);
       }
       const data = await res.json();
+      setCachedData('/api/services/summary', data);
       setServicesData(data);
     } catch (err) {
-      setError(err.message || 'Failed to load services data');
+      if (!isBackground) {
+        setError(err.message || 'Failed to load services data');
+      }
     } finally {
-      setLoading(false);
+      if (!isBackground) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (token) fetchServices();
+    if (token) {
+      const hasCache = !!getCachedData('/api/services/summary');
+      fetchServices(hasCache);
+    }
   }, [token]);
 
   const handleDeleteSubscription = async (id) => {
@@ -62,7 +73,9 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) throw new Error('Failed to delete subscription');
-      invalidateClientCache();
+      invalidateClientCache('/api/services/summary');
+      invalidateClientCache('/api/dashboard/rollup');
+      invalidateClientCache('/api/members/assignments');
       await fetchServices();
       if (onRefreshDashboard) onRefreshDashboard();
     } catch (err) {
@@ -78,7 +91,8 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (!res.ok) throw new Error('Failed to disconnect integration');
-      invalidateClientCache();
+      invalidateClientCache('/api/services/summary');
+      invalidateClientCache('/api/dashboard/rollup');
       await fetchServices();
       if (onRefreshDashboard) onRefreshDashboard();
     } catch (err) {

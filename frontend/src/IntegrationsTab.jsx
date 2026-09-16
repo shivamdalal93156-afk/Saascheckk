@@ -13,6 +13,7 @@ import {
   Lock
 } from 'lucide-react';
 import SetupInstructionsCard from './SetupInstructionsCard';
+import { cachedFetch, getCachedData, invalidateClientCache } from './utils/cache.js';
 
 const PROVIDER_OPTIONS = [
   {
@@ -144,7 +145,8 @@ export default function IntegrationsTab({ token }) {
   ]);
 
   // Options for assignees (Teams & Members)
-  const [assignmentOptions, setAssignmentOptions] = useState({ people: [], teams: [] });
+  const cachedOptions = getCachedData('/api/members/assignee-options');
+  const [assignmentOptions, setAssignmentOptions] = useState(() => cachedOptions || { people: [], teams: [] });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -157,11 +159,15 @@ export default function IntegrationsTab({ token }) {
   useEffect(() => {
     async function loadAssignments() {
       try {
-        const res = await fetch('/api/members/assignee-options', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
+        const data = await cachedFetch(
+          '/api/members/assignee-options',
+          token,
+          300000, // 5 minutes TTL
+          (freshData) => {
+            setAssignmentOptions(freshData || { people: [], teams: [] });
+          }
+        );
+        if (data) {
           setAssignmentOptions(data || { people: [], teams: [] });
         }
       } catch (err) {
@@ -272,6 +278,8 @@ export default function IntegrationsTab({ token }) {
       }
 
       setResultData(data);
+      invalidateClientCache('/api/members/assignments');
+      invalidateClientCache('/api/services/summary');
       resetForm(); // Reset form to blank state on success
     } catch (err) {
       setError(err.message);

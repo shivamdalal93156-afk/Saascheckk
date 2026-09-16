@@ -17,6 +17,7 @@ import {
   Users,
   User
 } from 'lucide-react';
+import { invalidateClientCache } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -181,6 +182,7 @@ export default function BudgetAlertsTab({ token }) {
       }
 
       setLoops(loops.filter(l => l.id !== id));
+      invalidateClientCache('/api/services/summary');
       if (expandedLoopId === id) setExpandedLoopId(null);
     } catch (err) {
       setError(err.message);

@@ -1512,7 +1512,7 @@ export default function App() {
                 {activeTab === 'overview' && 'SaaSCheck Cost Overview'}
                 {activeTab === 'services' && 'Services & Subscriptions Summary'}
                 {activeTab === 'api_usage' && 'Per-Request API Usage Logs'}
-                {activeTab === 'budget_alerts' && 'Budget Governance & Loop Alerts'}
+                {activeTab === 'budget_alerts' && 'Budget Governance & Alerts'}
                 {activeTab === 'pipelines' && 'Virtual Key Integrations'}
                 {activeTab === 'team' && 'Team & Members Directory'}
                 {activeTab === 'settings' && 'Workspace Settings'}
@@ -1521,8 +1521,8 @@ export default function App() {
               <p className="text-xs text-muted-foreground mt-0.5">
                 {activeTab === 'overview' && 'AI spend visibility + efficiency for small agency/startup teams.'}
                 {activeTab === 'services' && 'Section A (API Key Services) and Section B (SaaS Subscriptions) stacked breakdown.'}
-                {activeTab === 'api_usage' && 'Granular per-request prompt logs, token counts, cost rates, and loop flags.'}
-                {activeTab === 'budget_alerts' && 'Unified governance panel for loop detection alerts and organizational budget limits.'}
+                {activeTab === 'api_usage' && 'Granular per-request prompt logs, token counts, and cost rates.'}
+                {activeTab === 'budget_alerts' && 'Unified governance panel for alerts and organizational budget limits.'}
                 {activeTab === 'pipelines' && 'Provision N virtual developer proxy keys off 1 upstream provider key.'}
                 {activeTab === 'team' && 'Manage team directory, member roles, and assigned virtual developer keys.'}
                 {activeTab === 'settings' && 'Configure workspace parameters, API security and encryption keys.'}

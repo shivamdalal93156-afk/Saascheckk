@@ -914,6 +914,68 @@ router.post('/org-settings/budget-threshold', requireAuth, requireAdmin, async (
   }
 });
 
+// GET /api/dashboard/total-spend - Minimal endpoint computing org-wide total spend only (Admin Only)
+router.get('/dashboard/total-spend', requireAuth, requireAdmin, async (req, res) => {
+  const org_id = req.user?.orgId || req.user?.org_id;
+  const timeframe = req.query.timeframe || 'all';
+  const cacheKey = `${org_id}:dashboard:total-spend:${timeframe}`;
+  const cached = getCachedData(cacheKey);
+  if (cached) return res.json(cached);
+
+  try {
+    let infraTimeframeClause = '';
+    let manualTimeframeClause = '';
+    let proxyTimeframeClause = '';
+
+    if (timeframe === 'today' || timeframe === '1d') {
+      infraTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '1 day')::date";
+      manualTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '1 day')::date";
+      proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '1 day'";
+    } else if (timeframe === 'week' || timeframe === '7d') {
+      infraTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '7 days')::date";
+      manualTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '7 days')::date";
+      proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '7 days'";
+    } else if (timeframe === 'month' || timeframe === '30d') {
+      infraTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '30 days')::date";
+      manualTimeframeClause = " AND date_bucket >= (CURRENT_DATE - INTERVAL '30 days')::date";
+      proxyTimeframeClause = " AND created_at >= NOW() - INTERVAL '30 days'";
+    }
+
+    const spendRes = await query(
+      `WITH 
+         infra AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1 ${infraTimeframeClause}),
+         manual AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1 ${manualTimeframeClause}),
+         proxy AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1 ${proxyTimeframeClause})
+       SELECT 
+         infra.plane1_spend,
+         manual.manual_spend,
+         proxy.plane2_spend
+       FROM infra, manual, proxy`,
+      [org_id]
+    );
+
+    const row = spendRes.rows[0];
+    const saasSpend = Number(row.manual_spend || 0);
+    const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
+    const totalSpend = saasSpend + apiSpend;
+
+    const result = {
+      total_spend: Number(totalSpend.toFixed(6)),
+      saas_spend: Number(saasSpend.toFixed(6)),
+      api_spend: Number(apiSpend.toFixed(6)),
+      plane1_spend: Number(Number(row.plane1_spend || 0).toFixed(6)),
+      plane2_spend: Number(Number(row.plane2_spend || 0).toFixed(6)),
+      timeframe: timeframe
+    };
+
+    setCachedData(cacheKey, result);
+    return res.json(result);
+  } catch (err) {
+    console.error('Error fetching total spend:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 // GET /api/dashboard/rollup - Org-wide spend rollup (Admin Only)
 router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
   const org_id = req.user?.orgId || req.user?.org_id;

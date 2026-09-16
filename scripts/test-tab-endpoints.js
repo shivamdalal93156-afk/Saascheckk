@@ -56,6 +56,7 @@ async function main() {
   const epBudget = [
     `/api/loop-resolutions`,
     `/api/org-settings/budget-threshold`,
+    `/api/dashboard/total-spend`,
     `/api/dashboard/rollup`,
     `/api/members/budgets`
   ];

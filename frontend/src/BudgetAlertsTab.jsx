@@ -49,18 +49,18 @@ export default function BudgetAlertsTab({ token }) {
       setError('');
       const headers = { Authorization: `Bearer ${token}` };
 
-      const [budgetRes, rollupRes, membersRes] = await Promise.all([
+      const [budgetRes, spendRes, membersRes] = await Promise.all([
         fetch('/api/org-settings/budget-threshold', { headers }),
-        fetch('/api/dashboard/rollup', { headers }),
+        fetch('/api/dashboard/total-spend', { headers }),
         fetch('/api/members/budgets', { headers })
       ]);
 
-      if (!budgetRes.ok || !rollupRes.ok || !membersRes.ok) {
+      if (!budgetRes.ok || !spendRes.ok || !membersRes.ok) {
         throw new Error('Failed to load budget & alerts data.');
       }
 
       const budgetData = await budgetRes.json();
-      const rollupData = await rollupRes.json();
+      const spendData = await spendRes.json();
       const membersData = await membersRes.json();
 
       setMembers(membersData);
@@ -81,7 +81,7 @@ export default function BudgetAlertsTab({ token }) {
       setInputBudget(parsedThresh > 0 ? parsedThresh.toString() : '');
       setEnforcementMode(mode);
       setInputEnforcementMode(mode);
-      setCurrentSpend(rollupData.total_spend || 0);
+      setCurrentSpend(spendData.total_spend || 0);
     } catch (err) {
       setError(err.message);
     } finally {

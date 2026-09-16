@@ -49,23 +49,20 @@ export default function BudgetAlertsTab({ token }) {
       setError('');
       const headers = { Authorization: `Bearer ${token}` };
 
-      const [loopsRes, budgetRes, rollupRes, membersRes] = await Promise.all([
-        fetch('/api/loop-resolutions', { headers }),
+      const [budgetRes, rollupRes, membersRes] = await Promise.all([
         fetch('/api/org-settings/budget-threshold', { headers }),
         fetch('/api/dashboard/rollup', { headers }),
         fetch('/api/members/budgets', { headers })
       ]);
 
-      if (!loopsRes.ok || !budgetRes.ok || !rollupRes.ok || !membersRes.ok) {
+      if (!budgetRes.ok || !rollupRes.ok || !membersRes.ok) {
         throw new Error('Failed to load budget & alerts data.');
       }
 
-      const loopsData = await loopsRes.json();
       const budgetData = await budgetRes.json();
       const rollupData = await rollupRes.json();
       const membersData = await membersRes.json();
 
-      setLoops(loopsData);
       setMembers(membersData);
 
       const initialSaved = {};

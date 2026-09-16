@@ -284,7 +284,6 @@ export default function App() {
       if (userRole !== 'developer') {
         prefetchData('/api/dashboard/rollup', token);
         prefetchData('/api/teams/spend-summary', token);
-        prefetchData('/api/organization/waste-summary', token);
         prefetchData('/api/organization/weekly-insights', token);
       }
 

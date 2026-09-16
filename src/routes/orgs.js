@@ -39,6 +39,8 @@ router.get('/organization/weekly-insights', requireAuth, async (req, res) => {
 });
 
 // GET /api/organization/waste-summary - Fetch founder-facing 3-bucket waste summary
+// NOTE: Currently unused by any frontend route since total_saved was merged directly into /api/dashboard/rollup.
+// Retained in backend in case waste_detected_usd or structural_overhead_usd are re-enabled in future audits.
 router.get('/organization/waste-summary', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
   const timeframe = req.query.timeframe || 'all';

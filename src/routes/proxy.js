@@ -32,6 +32,7 @@ import {
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
 import { isBatchSupportedProvider, createBatchJobRecord, getBatchJobStatus, pollBatchJobsAndEnforceSla } from '../services/batchApiService.js';
+import { calculateTotalSaved } from '../services/wasteLedgerService.js';
 import {
   extractCanonicalReasoning,
   anthropicRequestToHub,
@@ -948,13 +949,14 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       `WITH 
          infra AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane1_spend FROM infra_usage WHERE org_id = $1 ${infraTimeframeClause}),
          manual AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as manual_spend FROM manual_spend WHERE org_id = $1 ${manualTimeframeClause}),
-         proxy AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend FROM prompt_logs WHERE org_id = $1 ${proxyTimeframeClause}),
+         proxy AS (SELECT COALESCE(SUM(cost_usd), 0)::numeric as plane2_spend, COUNT(*)::integer as request_count FROM prompt_logs WHERE org_id = $1 ${proxyTimeframeClause}),
          routes AS (SELECT COUNT(*)::integer as routes_count FROM proxy_routes WHERE org_id = $1),
          teams AS (SELECT COUNT(*)::integer as teams_count FROM teams WHERE org_id = $1)
        SELECT 
          infra.plane1_spend,
          manual.manual_spend,
          proxy.plane2_spend,
+         proxy.request_count,
          routes.routes_count,
          teams.teams_count
        FROM infra, manual, proxy, routes, teams`,
@@ -967,7 +969,15 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
     const apiSpend = Number(row.plane2_spend || 0) + Number(row.plane1_spend || 0);
     const totalSpend = saasSpend + apiSpend;
 
-    const routingSummary = await fetchModelRoutingSummary(org_id, null, days);
+    const routingSummaryPromise = fetchModelRoutingSummary(org_id, null, days);
+    const [routingSummary, totalSaved] = await Promise.all([
+      routingSummaryPromise,
+      calculateTotalSaved(org_id, timeframe, {
+        routingSummaryPromise,
+        plane2Spend: row.plane2_spend,
+        requestCount: row.request_count
+      })
+    ]);
 
     const result = {
       total_spend: Number(totalSpend.toFixed(6)),
@@ -978,7 +988,8 @@ router.get('/dashboard/rollup', requireAuth, requireAdmin, async (req, res) => {
       routes_count: Number(row.routes_count || 0),
       teams_count: Number(row.teams_count || 0),
       timeframe: timeframe,
-      model_routing_summary: routingSummary
+      model_routing_summary: routingSummary,
+      total_saved: totalSaved
     };
 
     setCachedData(cacheKey, result);

@@ -56,17 +56,15 @@ export default function Dashboard({ token, refreshKey }) {
       setLoading(true);
       setError(null);
       try {
-        const [rollupData, teamsData, wasteData, insightsData] = await Promise.all([
+        const [rollupData, teamsData, insightsData] = await Promise.all([
           cachedFetch(`/api/dashboard/rollup?timeframe=${timeframe}`, token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setRollup(data); }),
           cachedFetch('/api/teams/spend-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
-          cachedFetch(`/api/organization/waste-summary?timeframe=${timeframe}`, token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWasteSummary(data); }),
           cachedFetch('/api/organization/weekly-insights', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })
         ]);
 
         if (!cancelled) {
           setRollup(rollupData);
           setTeamsSpend(teamsData);
-          setWasteSummary(wasteData);
           setWeeklyInsights(insightsData);
         }
       } catch (e) {
@@ -567,12 +565,12 @@ export default function Dashboard({ token, refreshKey }) {
 
           <div>
             <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
-              {formatUsd(wasteSummary?.total_saved?.total_saved_usd || 0)}
+              {formatUsd(rollup?.total_saved?.total_saved_usd || 0)}
             </div>
             <p className={`text-[11px] mt-1 ${isCardActive('total_saved') ? 'text-primary-foreground/80' : 'text-muted-foreground font-medium'}`}>
-              {(!wasteSummary?.total_saved?.request_count && !(wasteSummary?.total_saved?.total_saved_usd > 0))
+              {(!rollup?.total_saved?.request_count && !(rollup?.total_saved?.total_saved_usd > 0))
                 ? '$0.00 · No traffic yet'
-                : `${wasteSummary?.total_saved?.total_saved_pct || 0}% of unoptimized spend (${formatUsd(wasteSummary?.total_saved?.baseline_spend_usd || 0)})`}
+                : `${rollup?.total_saved?.total_saved_pct || 0}% of unoptimized spend (${formatUsd(rollup?.total_saved?.baseline_spend_usd || 0)})`}
             </p>
           </div>
         </div>

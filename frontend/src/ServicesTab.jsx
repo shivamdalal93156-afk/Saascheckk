@@ -4,7 +4,6 @@ import {
   CreditCard,
   CheckCircle2,
   AlertTriangle,
-  Loader2,
   ExternalLink,
   Trash2,
   PlusCircle,
@@ -23,7 +22,7 @@ function formatUsd(n) {
 export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectModal, onRefreshDashboard }) {
   const cachedServices = getCachedData('/api/services/summary');
   const [loading, setLoading] = useState(() => !cachedServices);
-  const [servicesData, setServicesData] = useState(() => cachedServices || { api_services: [], saas_subscriptions: [] });
+  const [servicesData, setServicesData] = useState(() => cachedServices || { api_services: [], saas_subscriptions: [], connected_integrations: [] });
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedSections, setExpandedSections] = useState({ A: true, B: true, C: true });
@@ -100,35 +99,24 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
     }
   };
 
-  if (loading) {
-    return (
-      <div className="h-64 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        <span className="text-xs text-muted-foreground">Loading connected services & subscriptions...</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs">
-        {error}
-      </div>
-    );
-  }
-
-  const filteredApiServices = servicesData.api_services.filter(s =>
+  const filteredApiServices = (servicesData.api_services || []).filter(s =>
     (s.label || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
     (s.provider || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const filteredSaasSubs = servicesData.saas_subscriptions.filter(s =>
+  const filteredSaasSubs = (servicesData.saas_subscriptions || []).filter(s =>
     (s.provider || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
     (s.description || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
     <div className="space-y-8">
+
+      {error && (
+        <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+          {error}
+        </div>
+      )}
 
       {/* Header controls & filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
@@ -180,33 +168,77 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
               <p className="text-xs text-muted-foreground mt-0.5">Connected AI provider model routes & real-time proxy token spend</p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-extrabold group-hover:bg-emerald-500/20 transition-colors">
-            {filteredApiServices.length} Routes Connected
-          </span>
+          {loading ? (
+            <div className="h-6 w-28 bg-secondary/80 rounded-md animate-pulse" />
+          ) : (
+            <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-extrabold group-hover:bg-emerald-500/20 transition-colors">
+              {filteredApiServices.length} Routes Connected
+            </span>
+          )}
         </div>
 
         {expandedSections.A && (
           <div className="animate-fade-in">
-            {filteredApiServices.length === 0 ? (
-              <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
-                No API key routes configured. Click "Connect AI Route" to set up an AI gateway endpoint.
-              </div>
-            ) : (
-              <div className="overflow-x-auto mt-4">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                      <th className="py-3 px-4">Service</th>
-                      <th className="py-3 px-4 text-right">Tokens / Spent</th>
-                      <th className="py-3 px-4 text-right">$/1K Tokens</th>
-                      <th className="py-3 px-4">AI Insights</th>
-                      <th className="py-3 px-4 text-center">Anomalies</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+            <div className="overflow-x-auto mt-4">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                    <th className="py-3 px-4">Service</th>
+                    <th className="py-3 px-4 text-right">Tokens / Spent</th>
+                    <th className="py-3 px-4 text-right">$/1K Tokens</th>
+                    <th className="py-3 px-4">AI Insights</th>
+                    <th className="py-3 px-4 text-center">Anomalies</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    [1, 2, 3].map((k) => (
+                      <tr key={k} className="border-b border-border/50 animate-pulse">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-secondary/80 shrink-0" />
+                            <div className="space-y-1.5">
+                              <div className="h-3.5 w-24 bg-secondary/80 rounded" />
+                              <div className="h-2.5 w-16 bg-secondary/60 rounded" />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="space-y-1 inline-block text-right">
+                            <div className="h-3.5 w-16 bg-secondary/80 rounded ml-auto" />
+                            <div className="h-2.5 w-20 bg-secondary/60 rounded ml-auto" />
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="h-3.5 w-12 bg-secondary/80 rounded ml-auto" />
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <div className="w-3.5 h-3.5 bg-secondary/80 rounded shrink-0" />
+                            <div className="h-3 w-32 bg-secondary/60 rounded" />
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="h-5 w-16 bg-secondary/80 rounded mx-auto" />
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="h-5 w-14 bg-secondary/80 rounded mx-auto" />
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="h-3 w-16 bg-secondary/60 rounded ml-auto" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : filteredApiServices.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                        No API key routes configured. Click "Connect AI Route" to set up an AI gateway endpoint.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {filteredApiServices.map((row) => (
+                  ) : (
+                    filteredApiServices.map((row) => (
                       <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
@@ -253,11 +285,11 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
                           <span className="text-[11px] font-mono text-muted-foreground">Proxy Active</span>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
@@ -278,33 +310,77 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
               <p className="text-xs text-muted-foreground mt-0.5">Manually logged recurring SaaS software & cloud infrastructure subscriptions</p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold group-hover:bg-primary/20 transition-colors">
-            {filteredSaasSubs.length} Subscriptions Logged
-          </span>
+          {loading ? (
+            <div className="h-6 w-36 bg-secondary/80 rounded-md animate-pulse" />
+          ) : (
+            <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold group-hover:bg-primary/20 transition-colors">
+              {filteredSaasSubs.length} Subscriptions Logged
+            </span>
+          )}
         </div>
 
         {expandedSections.B && (
           <div className="animate-fade-in">
-            {filteredSaasSubs.length === 0 ? (
-              <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
-                No SaaS subscriptions logged yet. Click "Log SaaS Subscription" to record recurring tool costs.
-              </div>
-            ) : (
-              <div className="overflow-x-auto mt-4">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                      <th className="py-3 px-4">Service</th>
-                      <th className="py-3 px-4 text-right">Tokens / Spent</th>
-                      <th className="py-3 px-4 text-right">$/1K Tokens</th>
-                      <th className="py-3 px-4">AI Insights</th>
-                      <th className="py-3 px-4 text-center">Anomalies</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+            <div className="overflow-x-auto mt-4">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                    <th className="py-3 px-4">Service</th>
+                    <th className="py-3 px-4 text-right">Tokens / Spent</th>
+                    <th className="py-3 px-4 text-right">$/1K Tokens</th>
+                    <th className="py-3 px-4">AI Insights</th>
+                    <th className="py-3 px-4 text-center">Anomalies</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    [1, 2, 3].map((k) => (
+                      <tr key={k} className="border-b border-border/50 animate-pulse">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-lg bg-secondary/80 shrink-0" />
+                            <div className="space-y-1.5">
+                              <div className="h-3.5 w-20 bg-secondary/80 rounded" />
+                              <div className="h-2.5 w-24 bg-secondary/60 rounded" />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="space-y-1 inline-block text-right">
+                            <div className="h-3.5 w-16 bg-secondary/80 rounded ml-auto" />
+                            <div className="h-2.5 w-16 bg-secondary/60 rounded ml-auto" />
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="h-3.5 w-8 bg-secondary/60 rounded ml-auto" />
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <div className="w-3.5 h-3.5 bg-secondary/80 rounded shrink-0" />
+                            <div className="h-3 w-28 bg-secondary/60 rounded" />
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="h-5 w-12 bg-secondary/80 rounded mx-auto" />
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="h-5 w-14 bg-secondary/80 rounded mx-auto" />
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="w-6 h-6 bg-secondary/60 rounded ml-auto" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : filteredSaasSubs.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                        No SaaS subscriptions logged yet. Click "Log SaaS Subscription" to record recurring tool costs.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {filteredSaasSubs.map((row) => (
+                  ) : (
+                    filteredSaasSubs.map((row) => (
                       <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
@@ -350,11 +426,11 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
                           </button>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>
@@ -375,31 +451,60 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
               <p className="text-xs text-muted-foreground mt-0.5">Billing connectors (GitHub, OpenAI Billing, Vercel, Datadog) for automated spend ingestion</p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-extrabold group-hover:bg-sky-500/20 transition-colors">
-            {(servicesData.connected_integrations || []).length} Connectors Active
-          </span>
+          {loading ? (
+            <div className="h-6 w-32 bg-secondary/80 rounded-md animate-pulse" />
+          ) : (
+            <span className="px-2.5 py-1 rounded-md bg-sky-500/10 text-sky-400 border border-sky-500/20 text-xs font-extrabold group-hover:bg-sky-500/20 transition-colors">
+              {(servicesData.connected_integrations || []).length} Connectors Active
+            </span>
+          )}
         </div>
 
         {expandedSections.C && (
           <div className="animate-fade-in">
-            {(servicesData.connected_integrations || []).length === 0 ? (
-              <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
-                No billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
-              </div>
-            ) : (
-              <div className="overflow-x-auto mt-4">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                      <th className="py-3 px-4">Provider</th>
-                      <th className="py-3 px-4">Type</th>
-                      <th className="py-3 px-4">Connected Date</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+            <div className="overflow-x-auto mt-4">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                    <th className="py-3 px-4">Provider</th>
+                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4">Connected Date</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    [1, 2].map((k) => (
+                      <tr key={k} className="border-b border-border/50 animate-pulse">
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-secondary/80 shrink-0" />
+                            <div className="h-3.5 w-20 bg-secondary/80 rounded" />
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="h-3.5 w-36 bg-secondary/60 rounded" />
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="h-3.5 w-20 bg-secondary/60 rounded" />
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="h-5 w-20 bg-secondary/80 rounded mx-auto" />
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="w-6 h-6 bg-secondary/60 rounded ml-auto" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : (servicesData.connected_integrations || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                        No billing connectors connected yet. Click "Log SaaS Subscription" or connect a provider API key.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {(servicesData.connected_integrations || []).map((row) => (
+                  ) : (
+                    (servicesData.connected_integrations || []).map((row) => (
                       <tr key={row.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
                         <td className="py-3.5 px-4 font-bold text-foreground uppercase flex items-center gap-2">
                           <div className="w-7 h-7 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center font-bold text-sky-400 text-[10px]">
@@ -428,11 +533,11 @@ export default function ServicesTab({ token, onOpenLogSubModal, onOpenConnectMod
                           </button>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   TrendingUp,
   Sparkles,
-  Loader2,
   DollarSign,
   Cpu,
   CreditCard,
@@ -22,20 +21,28 @@ import {
   Download,
   Clock
 } from 'lucide-react';
-import { cachedFetch, invalidateClientCache } from './utils/cache.js';
+import { cachedFetch, getCachedData, invalidateClientCache } from './utils/cache.js';
 
 function formatUsd(n) {
   return `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
 }
 
 export default function Dashboard({ token, refreshKey }) {
-  const [loading, setLoading] = useState(true);
-  const [rollup, setRollup] = useState(null);
-  const [teamsSpend, setTeamsSpend] = useState([]);
-  const [wasteSummary, setWasteSummary] = useState(null);
-  const [weeklyInsights, setWeeklyInsights] = useState(null);
-  const [showBreakdown, setShowBreakdown] = useState(false);
   const [timeframe, setTimeframe] = useState('week'); // Default view: "This Week" (sweet spot)
+  const rollupUrl = `/api/dashboard/rollup?timeframe=${timeframe}`;
+  const teamsUrl = '/api/teams/spend-summary';
+  const insightsUrl = '/api/organization/weekly-insights';
+
+  const [rollup, setRollup] = useState(() => getCachedData(rollupUrl));
+  const [teamsSpend, setTeamsSpend] = useState(() => getCachedData(teamsUrl) || []);
+  const [weeklyInsights, setWeeklyInsights] = useState(() => getCachedData(insightsUrl));
+
+  const [loadingRollup, setLoadingRollup] = useState(() => !getCachedData(rollupUrl));
+  const [loadingTeams, setLoadingTeams] = useState(() => !getCachedData(teamsUrl));
+  const [loadingInsights, setLoadingInsights] = useState(() => !getCachedData(insightsUrl));
+
+  const [wasteSummary, setWasteSummary] = useState(null);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [error, setError] = useState(null);
   const [hoveredCard, setHoveredCard] = useState(null);
 
@@ -47,38 +54,75 @@ export default function Dashboard({ token, refreshKey }) {
     if (!token) return;
     let cancelled = false;
 
-    async function load() {
-      // Invalidate client cache on explicit refresh trigger to ensure fresh data
-      if (refreshKey) {
-        invalidateClientCache();
-      }
+    // Invalidate client cache on explicit refresh trigger to ensure fresh data
+    if (refreshKey) {
+      invalidateClientCache();
+    }
 
-      setLoading(true);
-      setError(null);
+    setError(null);
+
+    async function fetchRollup() {
+      const cached = getCachedData(rollupUrl);
+      if (!cached || refreshKey) setLoadingRollup(true);
       try {
-        const [rollupData, teamsData, insightsData] = await Promise.all([
-          cachedFetch(`/api/dashboard/rollup?timeframe=${timeframe}`, token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setRollup(data); }),
-          cachedFetch('/api/teams/spend-summary', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setTeamsSpend(data); }),
-          cachedFetch('/api/organization/weekly-insights', token, refreshKey ? 0 : 60000, (data) => { if (!cancelled) setWeeklyInsights(data); })
-        ]);
-
-        if (!cancelled) {
-          setRollup(rollupData);
-          setTeamsSpend(teamsData);
-          setWeeklyInsights(insightsData);
-        }
+        const data = await cachedFetch(
+          rollupUrl,
+          token,
+          refreshKey ? 0 : 60000,
+          (fresh) => { if (!cancelled) setRollup(fresh); }
+        );
+        if (!cancelled) setRollup(data);
       } catch (e) {
         if (!cancelled) setError('Could not pull live cost stats from backend.');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setLoadingRollup(false);
       }
     }
-    load();
+
+    async function fetchTeams() {
+      const cached = getCachedData(teamsUrl);
+      if (!cached || refreshKey) setLoadingTeams(true);
+      try {
+        const data = await cachedFetch(
+          teamsUrl,
+          token,
+          refreshKey ? 0 : 60000,
+          (fresh) => { if (!cancelled) setTeamsSpend(fresh || []); }
+        );
+        if (!cancelled) setTeamsSpend(data || []);
+      } catch (e) {
+        // non-blocking
+      } finally {
+        if (!cancelled) setLoadingTeams(false);
+      }
+    }
+
+    async function fetchInsights() {
+      const cached = getCachedData(insightsUrl);
+      if (!cached || refreshKey) setLoadingInsights(true);
+      try {
+        const data = await cachedFetch(
+          insightsUrl,
+          token,
+          refreshKey ? 0 : 60000,
+          (fresh) => { if (!cancelled) setWeeklyInsights(fresh); }
+        );
+        if (!cancelled) setWeeklyInsights(data);
+      } catch (e) {
+        // non-blocking
+      } finally {
+        if (!cancelled) setLoadingInsights(false);
+      }
+    }
+
+    fetchRollup();
+    fetchTeams();
+    fetchInsights();
 
     return () => {
       cancelled = true;
     };
-  }, [token, refreshKey, timeframe]);
+  }, [token, refreshKey, timeframe, rollupUrl]);
 
   // PDF Generation Handler: Daily Before/After Prompt-Comparison Report
   const handleDownloadPDF = async () => {
@@ -240,23 +284,6 @@ export default function Dashboard({ token, refreshKey }) {
     return Math.max(...teamsSpend.map(t => Number(t.total_spend || 0)), 1);
   }, [teamsSpend]);
 
-  if (loading) {
-    return (
-      <div className="h-64 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        <span className="text-xs text-muted-foreground">Loading workspace analytics...</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs">
-        {error}
-      </div>
-    );
-  }
-
   const totalSpend = rollup?.total_spend || 0;
   const saasSpend = rollup?.saas_spend || 0;
   const apiSpend = rollup?.api_spend || 0;
@@ -264,84 +291,103 @@ export default function Dashboard({ token, refreshKey }) {
   return (
     <div className="space-y-6">
 
-      {/* TOP ROW: 3 Primary Stat Boxes (Existing, Unchanged) */}
+      {error && (
+        <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+          {error}
+        </div>
+      )}
+
+      {/* TOP ROW: 3 Primary Stat Boxes */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-        {/* Stat Box 1: Total Spend (Primary Card) */}
-        <div
-          onMouseEnter={() => setHoveredCard('total')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('total')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
-              : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
-            }`}
-        >
-          <div className="flex justify-between items-start mb-3">
-            <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('total') ? 'opacity-90' : 'text-muted-foreground'}`}>Total Spend</span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-45 ${isCardActive('total') ? 'bg-primary-foreground/20' : 'bg-secondary'
-              }`}>
-              <DollarSign className={`w-4 h-4 ${isCardActive('total') ? 'text-primary-foreground' : 'text-primary'}`} />
+        {loadingRollup ? (
+          [1, 2, 3].map((k) => (
+            <div key={k} className="p-5 rounded-xl bg-card border border-border shadow-md space-y-3 animate-pulse">
+              <div className="flex justify-between items-start mb-3">
+                <div className="h-3.5 w-24 bg-secondary/80 rounded" />
+                <div className="w-8 h-8 rounded-lg bg-secondary/80" />
+              </div>
+              <div className="h-9 w-36 bg-secondary/80 rounded-lg" />
+              <div className="h-3.5 w-52 bg-secondary/60 rounded" />
             </div>
-          </div>
-          <div className="text-3xl font-extrabold tracking-tight mb-2">
-            {formatUsd(totalSpend)}
-          </div>
-          <div className={`flex items-center gap-1.5 text-xs ${isCardActive('total') ? 'opacity-85' : 'text-muted-foreground'}`}>
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>Combined SaaS subscriptions + AI API key spend</span>
-          </div>
-        </div>
-
-        {/* Stat Box 2: SaaS Spend */}
-        <div
-          onMouseEnter={() => setHoveredCard('saas')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('saas')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
-              : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
-            }`}
-        >
-          <div className="flex justify-between items-start mb-3">
-            <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('saas') ? 'opacity-90' : 'text-muted-foreground'}`}>SaaS Spend</span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${isCardActive('saas') ? 'bg-primary-foreground/20' : 'bg-secondary'
-              }`}>
-              <CreditCard className={`w-4 h-4 ${isCardActive('saas') ? 'text-primary-foreground' : 'text-primary'}`} />
+          ))
+        ) : (
+          <>
+            {/* Stat Box 1: Total Spend (Primary Card) */}
+            <div
+              onMouseEnter={() => setHoveredCard('total')}
+              onMouseLeave={() => setHoveredCard(null)}
+              className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('total')
+                  ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
+                  : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
+                }`}
+            >
+              <div className="flex justify-between items-start mb-3">
+                <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('total') ? 'opacity-90' : 'text-muted-foreground'}`}>Total Spend</span>
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-45 ${isCardActive('total') ? 'bg-primary-foreground/20' : 'bg-secondary'
+                  }`}>
+                  <DollarSign className={`w-4 h-4 ${isCardActive('total') ? 'text-primary-foreground' : 'text-primary'}`} />
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold tracking-tight mb-2">
+                {formatUsd(totalSpend)}
+              </div>
+              <div className={`flex items-center gap-1.5 text-xs ${isCardActive('total') ? 'opacity-85' : 'text-muted-foreground'}`}>
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Combined SaaS subscriptions + AI API key spend</span>
+              </div>
             </div>
-          </div>
-          <div className="text-3xl font-extrabold tracking-tight mb-2">
-            {formatUsd(saasSpend)}
-          </div>
-          <div className={`flex items-center gap-1.5 text-xs ${isCardActive('saas') ? 'opacity-85' : 'text-muted-foreground'}`}>
-            <span className={`font-semibold ${isCardActive('saas') ? 'text-primary-foreground' : 'text-primary'}`}>Manual Logs:</span>
-            <span>Subscription software costs</span>
-          </div>
-        </div>
 
-        {/* Stat Box 3: API Spend */}
-        <div
-          onMouseEnter={() => setHoveredCard('api')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('api')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
-              : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
-            }`}
-        >
-          <div className="flex justify-between items-start mb-3">
-            <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('api') ? 'opacity-90' : 'text-muted-foreground'}`}>API Spend</span>
-            <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${isCardActive('api') ? 'bg-primary-foreground/20' : 'bg-secondary'
-              }`}>
-              <Cpu className={`w-4 h-4 ${isCardActive('api') ? 'text-primary-foreground' : 'text-primary'}`} />
+            {/* Stat Box 2: SaaS Spend */}
+            <div
+              onMouseEnter={() => setHoveredCard('saas')}
+              onMouseLeave={() => setHoveredCard(null)}
+              className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('saas')
+                  ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
+                  : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
+                }`}
+            >
+              <div className="flex justify-between items-start mb-3">
+                <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('saas') ? 'opacity-90' : 'text-muted-foreground'}`}>SaaS Spend</span>
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${isCardActive('saas') ? 'bg-primary-foreground/20' : 'bg-secondary'
+                  }`}>
+                  <CreditCard className={`w-4 h-4 ${isCardActive('saas') ? 'text-primary-foreground' : 'text-primary'}`} />
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold tracking-tight mb-2">
+                {formatUsd(saasSpend)}
+              </div>
+              <div className={`flex items-center gap-1.5 text-xs ${isCardActive('saas') ? 'opacity-85' : 'text-muted-foreground'}`}>
+                <span className={`font-semibold ${isCardActive('saas') ? 'text-primary-foreground' : 'text-primary'}`}>Manual Logs:</span>
+                <span>Subscription software costs</span>
+              </div>
             </div>
-          </div>
-          <div className="text-3xl font-extrabold tracking-tight mb-2">
-            {formatUsd(apiSpend)}
-          </div>
-          <div className={`flex items-center gap-1.5 text-xs ${isCardActive('api') ? 'opacity-85' : 'text-muted-foreground'}`}>
-            <span className={`font-semibold ${isCardActive('api') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`}>Proxy Gateway:</span>
-            <span>AI model inference token usage</span>
-          </div>
-        </div>
 
+            {/* Stat Box 3: API Spend */}
+            <div
+              onMouseEnter={() => setHoveredCard('api')}
+              onMouseLeave={() => setHoveredCard(null)}
+              className={`p-5 rounded-xl transition-all duration-300 hover:scale-[1.01] cursor-pointer group ${isCardActive('api')
+                  ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30'
+                  : 'bg-card text-foreground border border-border shadow-md hover:shadow-xl'
+                }`}
+            >
+              <div className="flex justify-between items-start mb-3">
+                <span className={`text-xs font-bold tracking-wider uppercase ${isCardActive('api') ? 'opacity-90' : 'text-muted-foreground'}`}>API Spend</span>
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 ${isCardActive('api') ? 'bg-primary-foreground/20' : 'bg-secondary'
+                  }`}>
+                  <Cpu className={`w-4 h-4 ${isCardActive('api') ? 'text-primary-foreground' : 'text-primary'}`} />
+                </div>
+              </div>
+              <div className="text-3xl font-extrabold tracking-tight mb-2">
+                {formatUsd(apiSpend)}
+              </div>
+              <div className={`flex items-center gap-1.5 text-xs ${isCardActive('api') ? 'opacity-85' : 'text-muted-foreground'}`}>
+                <span className={`font-semibold ${isCardActive('api') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`}>Proxy Gateway:</span>
+                <span>AI model inference token usage</span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Timeframe Filter Toggle */}
@@ -373,233 +419,164 @@ export default function Dashboard({ token, refreshKey }) {
 
       {/* SECONDARY ROW: Primary Savings & Audit Stat Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-        {/* CARD 1: Model Auto-Routing Savings (Flagship Verified Savings Card) */}
-        <div
-          onMouseEnter={() => setHoveredCard('routing')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${isCardActive('routing')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-              : 'bg-card border border-emerald-500/40 dark:border-sky-500/40 shadow-sm'
-            }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className={`w-4 h-4 ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`} />
-              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
-                Auto-Routing Savings
-              </span>
-            </div>
-            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('routing')
-                ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground'
-                : 'bg-emerald-500/10 dark:bg-sky-500/10 border border-emerald-500/30 dark:border-sky-500/30 text-emerald-600 dark:text-sky-400'
-              }`}>
-              Verified Impact
-            </div>
-          </div>
-
-          <div>
-            {(rollup?.model_routing_summary?.total_evaluations || 0) > 0 ? (
-              <>
-                <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`}>
-                  {formatUsd(rollup?.model_routing_summary?.aggregate_routing_savings_usd || 0)}
+        {loadingRollup ? (
+          <>
+            {/* SKELETON: Model Auto-Routing Savings */}
+            <div className="p-5 rounded-xl bg-card border border-border shadow-sm space-y-4 animate-pulse">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-4 h-4 rounded bg-secondary/80" />
+                  <div className="h-3.5 w-36 bg-secondary/80 rounded" />
                 </div>
-                <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-                  Aggregate dollar savings achieved by routing simpler prompts to lightweight models.
+                <div className="h-5 w-24 rounded-full bg-secondary/80" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-9 w-36 bg-secondary/80 rounded-lg" />
+                <div className="h-3 w-64 bg-secondary/60 rounded" />
+              </div>
+              <div className="pt-2 border-t border-border/60 space-y-2">
+                <div className="flex justify-between items-center">
+                  <div className="h-3 w-32 bg-secondary/80 rounded" />
+                  <div className="h-3 w-12 bg-secondary/80 rounded" />
+                </div>
+                <div className="flex justify-between items-center">
+                  <div className="h-3 w-36 bg-secondary/80 rounded" />
+                  <div className="h-3 w-28 bg-secondary/80 rounded" />
+                </div>
+                <div className="flex justify-between items-center">
+                  <div className="h-3 w-32 bg-secondary/80 rounded" />
+                  <div className="h-3 w-20 bg-secondary/80 rounded" />
+                </div>
+              </div>
+            </div>
+
+            {/* SKELETON: Total Saved */}
+            <div className="p-5 rounded-xl bg-card border border-border shadow-sm space-y-4 animate-pulse">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-4 h-4 rounded bg-secondary/80" />
+                  <div className="h-3.5 w-28 bg-secondary/80 rounded" />
+                </div>
+                <div className="h-5 w-24 rounded-full bg-secondary/80" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-9 w-36 bg-secondary/80 rounded-lg" />
+                <div className="h-3 w-56 bg-secondary/60 rounded" />
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* CARD 1: Model Auto-Routing Savings (Flagship Verified Savings Card) */}
+            <div
+              onMouseEnter={() => setHoveredCard('routing')}
+              onMouseLeave={() => setHoveredCard(null)}
+              className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${isCardActive('routing')
+                  ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
+                  : 'bg-card border border-emerald-500/40 dark:border-sky-500/40 shadow-sm'
+                }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className={`w-4 h-4 ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`} />
+                  <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
+                    Auto-Routing Savings
+                  </span>
+                </div>
+                <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('routing')
+                    ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground'
+                    : 'bg-emerald-500/10 dark:bg-sky-500/10 border border-emerald-500/30 dark:border-sky-500/30 text-emerald-600 dark:text-sky-400'
+                  }`}>
+                  Verified Impact
+                </div>
+              </div>
+
+              <div>
+                {(rollup?.model_routing_summary?.total_evaluations || 0) > 0 ? (
+                  <>
+                    <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-500 dark:text-sky-400'}`}>
+                      {formatUsd(rollup?.model_routing_summary?.aggregate_routing_savings_usd || 0)}
+                    </div>
+                    <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                      Aggregate dollar savings achieved by routing simpler prompts to lightweight models.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className={`text-2xl font-bold tracking-tight ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
+                      Not Yet Used
+                    </div>
+                    <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                      No auto-routed requests this period. Proxy inference traffic will evaluate routing automatically.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {/* Telemetry Detail Grid */}
+              <div className={`pt-2 border-t space-y-1.5 ${isCardActive('routing') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
+                <div className="flex justify-between items-center text-xs">
+                  <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Evaluated Requests</span>
+                  <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
+                    {rollup?.model_routing_summary?.total_evaluations || 0}
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center text-xs">
+                  <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Routed vs Passthrough</span>
+                  <span className={`font-mono font-semibold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                    {rollup?.model_routing_summary?.total_auto_routed || 0} routed / {rollup?.model_routing_summary?.total_passthrough || 0} pass
+                  </span>
+                </div>
+
+                <div className="flex justify-between items-center text-xs">
+                  <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Cascade Escalations</span>
+                  <span className={`font-mono text-[11px] ${(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
+                      ? (isCardActive('routing') ? 'text-amber-200 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold')
+                      : (isCardActive('routing') ? 'text-primary-foreground/70' : 'text-muted-foreground')
+                    }`}>
+                    {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
+                      ? `${rollup.model_routing_summary.cascade_escalations.count} (${formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)})`
+                      : '0 escalations'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* CARD 3: Total Saved (Real Verified Multi-Optimizer Impact) */}
+            <div
+              onMouseEnter={() => setHoveredCard('total_saved')}
+              onMouseLeave={() => setHoveredCard(null)}
+              className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${isCardActive('total_saved')
+                  ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
+                  : 'bg-card border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm'
+                }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Zap className={`w-4 h-4 ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                  <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('total_saved') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Total Saved</span>
+                </div>
+                <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('total_saved') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  }`}>
+                  Verified Impact
+                </div>
+              </div>
+
+              <div>
+                <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                  {formatUsd(rollup?.total_saved?.total_saved_usd || 0)}
+                </div>
+                <p className={`text-[11px] mt-1 ${isCardActive('total_saved') ? 'text-primary-foreground/80' : 'text-muted-foreground font-medium'}`}>
+                  {(!rollup?.total_saved?.request_count && !(rollup?.total_saved?.total_saved_usd > 0))
+                    ? '$0.00 · No traffic yet'
+                    : `${rollup?.total_saved?.total_saved_pct || 0}% of unoptimized spend (${formatUsd(rollup?.total_saved?.baseline_spend_usd || 0)})`}
                 </p>
-              </>
-            ) : (
-              <>
-                <div className={`text-2xl font-bold tracking-tight ${isCardActive('routing') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>
-                  Not Yet Used
-                </div>
-                <p className={`text-[11px] mt-1 ${isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-                  No auto-routed requests this period. Proxy inference traffic will evaluate routing automatically.
-                </p>
-              </>
-            )}
-          </div>
-
-          {/* Telemetry Detail Grid */}
-          <div className={`pt-2 border-t space-y-1.5 ${isCardActive('routing') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
-            <div className="flex justify-between items-center text-xs">
-              <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Evaluated Requests</span>
-              <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
-                {rollup?.model_routing_summary?.total_evaluations || 0}
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center text-xs">
-              <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Routed vs Passthrough</span>
-              <span className={`font-mono font-semibold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                {rollup?.model_routing_summary?.total_auto_routed || 0} routed / {rollup?.model_routing_summary?.total_passthrough || 0} pass
-              </span>
-            </div>
-
-            <div className="flex justify-between items-center text-xs">
-              <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Cascade Escalations</span>
-              <span className={`font-mono text-[11px] ${(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
-                  ? (isCardActive('routing') ? 'text-amber-200 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold')
-                  : (isCardActive('routing') ? 'text-primary-foreground/70' : 'text-muted-foreground')
-                }`}>
-                {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
-                  ? `${rollup.model_routing_summary.cascade_escalations.count} (${formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)})`
-                  : '0 escalations'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* CARD 2: Waste Detected (Headline Audit Bucket - Disabled) */}
-        {false && (
-          <div
-            onMouseEnter={() => setHoveredCard('waste')}
-            onMouseLeave={() => setHoveredCard(null)}
-            className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md relative ${isCardActive('waste')
-                ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-                : 'bg-card border border-amber-200/80 shadow-sm'
-              }`}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className={`w-4 h-4 ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`} />
-                <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('waste') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Waste Detected</span>
-              </div>
-              <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('waste') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-amber-50 border border-amber-200 text-amber-700'
-                }`}>
-                Audit-Grade Fact
               </div>
             </div>
-
-            <div>
-              <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('waste') ? 'text-primary-foreground' : 'text-amber-600'}`}>
-                {formatUsd(wasteSummary?.waste_detected_usd || 0)}
-              </div>
-              <p className={`text-[11px] mt-1 ${isCardActive('waste') ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-                Direct dollar loss from loops, missed cache hits, and discarded prompt outputs.
-              </p>
-            </div>
-
-            {/* Interactive Sub-Breakdown Toggle */}
-            <div className={`pt-2 border-t ${isCardActive('waste') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
-              <button
-                onClick={() => setShowBreakdown(!showBreakdown)}
-                className={`w-full flex items-center justify-between text-xs font-semibold transition-colors py-1 ${isCardActive('waste') ? 'text-primary-foreground hover:text-primary-foreground/90' : 'text-amber-700 hover:text-amber-800'
-                  }`}
-              >
-                <span>Sub-Signal Breakdown ({formatUsd(wasteSummary?.waste_detected_usd || 0)})</span>
-                {showBreakdown ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-
-              {showBreakdown && (
-                <div className="mt-2 p-3 rounded-lg bg-amber-50/60 border border-amber-200/60 space-y-2 animate-fade-in">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground flex items-center gap-1.5">
-                      <Repeat className="w-3 h-3 text-amber-600" /> Loop Repeat Waste
-                    </span>
-                    <span className="font-mono font-bold text-foreground">
-                      {formatUsd(wasteSummary?.waste_breakdown?.loop_waste_usd || 0)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground flex items-center gap-1.5">
-                      <Sparkles className="w-3 h-3 text-amber-600" /> Missed Cache Savings
-                    </span>
-                    <span className="font-mono font-bold text-foreground">
-                      {formatUsd(wasteSummary?.waste_breakdown?.missed_cache_savings_usd || 0)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-muted-foreground flex items-center gap-1.5">
-                      <FileText className="w-3 h-3 text-amber-600" /> Discarded Prompt Output
-                    </span>
-                    <span className="font-mono font-bold text-foreground">
-                      {formatUsd(wasteSummary?.waste_breakdown?.discarded_output_usd || 0)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
-                    <span className="text-muted-foreground flex items-center gap-1.5">
-                      <Cpu className="w-3 h-3 text-indigo-600" /> Reasoning-Mode Overhead
-                    </span>
-                    <span className="font-mono font-bold text-foreground">
-                      {formatUsd(wasteSummary?.reasoning_mode_overhead_usd || 0)}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-muted-foreground italic px-1 pt-0.5">
-                    Cost delta on extended thinking mode on simple prompts. Flagged for review, not a verdict.
-                  </div>
-                  <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-200/40">
-                    <span className="text-muted-foreground flex items-center gap-1.5">
-                      <Info className="w-3 h-3 text-muted-foreground" /> Unused File Bloat
-                    </span>
-                    <span className="font-mono text-muted-foreground text-[11px]">
-                      $0.00 (Parked)
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          </>
         )}
-
-        {/* CARD 3: Total Saved (Real Verified Multi-Optimizer Impact) */}
-        <div
-          onMouseEnter={() => setHoveredCard('total_saved')}
-          onMouseLeave={() => setHoveredCard(null)}
-          className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${isCardActive('total_saved')
-              ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
-              : 'bg-card border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm'
-            }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Zap className={`w-4 h-4 ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`} />
-              <span className={`text-xs font-bold uppercase tracking-wider ${isCardActive('total_saved') ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}>Total Saved</span>
-            </div>
-            <div className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isCardActive('total_saved') ? 'bg-primary-foreground/20 border border-primary-foreground/30 text-primary-foreground' : 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-              }`}>
-              Verified Impact
-            </div>
-          </div>
-
-          <div>
-            <div className={`text-3xl font-black font-mono tracking-tight ${isCardActive('total_saved') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
-              {formatUsd(rollup?.total_saved?.total_saved_usd || 0)}
-            </div>
-            <p className={`text-[11px] mt-1 ${isCardActive('total_saved') ? 'text-primary-foreground/80' : 'text-muted-foreground font-medium'}`}>
-              {(!rollup?.total_saved?.request_count && !(rollup?.total_saved?.total_saved_usd > 0))
-                ? '$0.00 · No traffic yet'
-                : `${rollup?.total_saved?.total_saved_pct || 0}% of unoptimized spend (${formatUsd(rollup?.total_saved?.baseline_spend_usd || 0)})`}
-            </p>
-          </div>
-        </div>
-
       </div>
-
-      {/* SECONDARY INFORMATIONAL PANEL: Relocated Structural Overhead Detail (Disabled) */}
-      {false && (
-        <div className="bg-secondary/40 border border-border/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-              <Layers className="w-4 h-4 text-muted-foreground" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-foreground uppercase tracking-wider text-[11px]">Secondary Context: Structural Overhead</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-200/60 dark:bg-slate-800 text-muted-foreground font-semibold">
-                  Informational • Excluded from Waste
-                </span>
-              </div>
-              <p className="text-muted-foreground text-[11px] mt-0.5">
-                Unavoidable cost of resending conversation context below provider discount thresholds ({formatUsd(wasteSummary?.structural_overhead_usd || 0)} calculated).
-              </p>
-            </div>
-          </div>
-          <div className="font-mono font-bold text-foreground text-sm self-start sm:self-center px-3 py-1 bg-background rounded-md border border-border shrink-0">
-            {formatUsd(wasteSummary?.structural_overhead_usd || 0)}
-          </div>
-        </div>
-      )}
 
       {/* TEAM USAGE CHART */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
@@ -611,12 +588,32 @@ export default function Dashboard({ token, refreshKey }) {
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">Combined SaaS subscription + API usage costs aggregated per team</p>
           </div>
-          <span className="text-xs font-medium px-2.5 py-1 rounded-md bg-secondary text-muted-foreground border border-border">
-            {teamsSpend.length} Teams
-          </span>
+          {loadingTeams ? (
+            <div className="h-6 w-20 bg-secondary/80 rounded-md animate-pulse" />
+          ) : (
+            <span className="text-xs font-medium px-2.5 py-1 rounded-md bg-secondary text-muted-foreground border border-border">
+              {teamsSpend.length} Teams
+            </span>
+          )}
         </div>
 
-        {teamsSpend.length === 0 ? (
+        {loadingTeams ? (
+          <div className="space-y-4 pt-2">
+            {[1, 2, 3].map((k) => (
+              <div key={k} className="space-y-2.5 p-3 rounded-lg bg-secondary/30 border border-border/50 animate-pulse">
+                <div className="flex items-center justify-between">
+                  <div className="h-4 w-28 bg-secondary/80 rounded" />
+                  <div className="flex items-center gap-3">
+                    <div className="h-3.5 w-20 bg-secondary/80 rounded" />
+                    <div className="h-3.5 w-20 bg-secondary/80 rounded" />
+                    <div className="h-5 w-24 bg-secondary/80 rounded" />
+                  </div>
+                </div>
+                <div className="w-full h-3 bg-secondary rounded-full overflow-hidden" />
+              </div>
+            ))}
+          </div>
+        ) : teamsSpend.length === 0 ? (
           <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
             No team spend data available yet. Provision developer keys or log SaaS subscriptions assigned to teams.
           </div>
@@ -667,79 +664,108 @@ export default function Dashboard({ token, refreshKey }) {
         )}
       </div>
 
-      {/* WEEKLY INSIGHTS & AI DIGEST (SCHEMA-GROUNDED) */}
-      {false && (
-        <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-primary" />
-              <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-teal-200 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-emerald-600" /> Non-LLM Grounded
-              </span>
-              {weeklyInsights?.week_start_date && (
-                <span className="text-xs text-muted-foreground font-mono">
-                  Week of {weeklyInsights.week_start_date}
-                </span>
-              )}
-              <button
-                onClick={handleDownloadPDF}
-                type="button"
-                className="px-2.5 py-1 text-xs font-semibold rounded-md bg-secondary hover:bg-secondary/80 text-foreground border border-border flex items-center gap-1.5 transition ml-2 shadow-xs cursor-pointer"
-                title="Export Digest as PDF"
-              >
-                <Download className="w-3.5 h-3.5 text-primary" />
-                Download PDF
-              </button>
-            </div>
+      {/* WEEKLY INSIGHTS & AI DIGEST */}
+      <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-primary" />
+            <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
           </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> Non-LLM Grounded
+            </span>
+            {weeklyInsights?.week_start_date && (
+              <span className="text-xs text-muted-foreground font-mono">
+                Week of {weeklyInsights.week_start_date}
+              </span>
+            )}
+            <button
+              onClick={handleDownloadPDF}
+              type="button"
+              className="px-2.5 py-1 text-xs font-semibold rounded-md bg-secondary hover:bg-secondary/80 text-foreground border border-border flex items-center gap-1.5 transition ml-2 shadow-xs cursor-pointer"
+              title="Export Digest as PDF"
+            >
+              <Download className="w-3.5 h-3.5 text-primary" />
+              Download PDF
+            </button>
+          </div>
+        </div>
 
-          {/* Executive Summary Narrative Callout Block */}
-          {weeklyInsights?.narrative_summary && (
-            <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1.5 shadow-2xs">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-emerald-500" />
-                <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 font-mono">
-                  Executive Summary Narrative
-                </span>
-              </div>
-              <p className="text-xs text-foreground font-medium leading-relaxed">
-                {weeklyInsights.narrative_summary}
-              </p>
+        {loadingInsights ? (
+          <div className="space-y-4 pt-1">
+            {/* Skeleton Executive Summary */}
+            <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-2.5 animate-pulse">
+              <div className="h-3.5 w-44 bg-secondary/80 rounded" />
+              <div className="h-3 w-full bg-secondary/60 rounded" />
+              <div className="h-3 w-3/4 bg-secondary/60 rounded" />
             </div>
-          )}
-
-          {(!weeklyInsights?.grounded_claims_json || weeklyInsights.grounded_claims_json.length === 0) ? (
-            <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
-              <p className="font-semibold text-foreground mb-1">No AI waste patterns flagged this week.</p>
-              <p className="text-muted-foreground">All logged sessions met grounding safety & efficiency thresholds.</p>
-            </div>
-          ) : (
+            {/* Skeleton Claims */}
             <div className="space-y-3">
-              {weeklyInsights.grounded_claims_json.map((claim, idx) => (
-                <div key={idx} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-1.5 hover:bg-secondary/50 transition-colors">
+              {[1, 2].map((k) => (
+                <div key={k} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-2 animate-pulse">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                      {claim.category_enum}
-                    </span>
-                    <span className="text-[11px] font-semibold text-emerald-600 font-mono flex items-center gap-1">
-                      ✓ {Math.round((claim.grounding_ratio || 1) * 100)}% Verbatim Grounded
-                    </span>
+                    <div className="h-4 w-28 bg-secondary/80 rounded" />
+                    <div className="h-3.5 w-32 bg-secondary/80 rounded" />
                   </div>
-                  <p className="text-xs text-foreground font-medium leading-relaxed">
-                    {claim.claim}
-                  </p>
-                  <div className="text-[10px] text-muted-foreground font-mono">
-                    Cited Session(s): {Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : claim.evidence_row_ids}
-                  </div>
+                  <div className="h-3 w-full bg-secondary/60 rounded" />
+                  <div className="h-2.5 w-48 bg-secondary/50 rounded" />
                 </div>
               ))}
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        ) : !weeklyInsights ? (
+          <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
+            <p className="font-semibold text-foreground mb-1">No weekly digest generated yet.</p>
+            <p className="text-muted-foreground">Weekly digests and grounding audits will appear here once telemetry is processed.</p>
+          </div>
+        ) : (
+          <>
+            {/* Executive Summary Narrative Callout Block */}
+            {weeklyInsights?.narrative_summary && (
+              <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1.5 shadow-2xs">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-500" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 font-mono">
+                    Executive Summary Narrative
+                  </span>
+                </div>
+                <p className="text-xs text-foreground font-medium leading-relaxed">
+                  {weeklyInsights.narrative_summary}
+                </p>
+              </div>
+            )}
+
+            {(!weeklyInsights?.grounded_claims_json || weeklyInsights.grounded_claims_json.length === 0) ? (
+              <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
+                <p className="font-semibold text-foreground mb-1">No AI waste patterns flagged this week.</p>
+                <p className="text-muted-foreground">All logged sessions met grounding safety & efficiency thresholds.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {weeklyInsights.grounded_claims_json.map((claim, idx) => (
+                  <div key={idx} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-1.5 hover:bg-secondary/50 transition-colors">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                        {claim.category_enum}
+                      </span>
+                      <span className="text-[11px] font-semibold text-emerald-600 font-mono flex items-center gap-1">
+                        ✓ {Math.round((claim.grounding_ratio || 1) * 100)}% Verbatim Grounded
+                      </span>
+                    </div>
+                    <p className="text-xs text-foreground font-medium leading-relaxed">
+                      {claim.claim}
+                    </p>
+                    <div className="text-[10px] text-muted-foreground font-mono">
+                      Cited Session(s): {Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : claim.evidence_row_ids}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
     </div>
   );

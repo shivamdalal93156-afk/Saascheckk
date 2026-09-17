@@ -249,14 +249,7 @@ export default function TeamMembersTab({ token }) {
     m.role.toLowerCase().includes(searchFilter.toLowerCase())
   );
 
-  if (loading) {
-    return (
-      <div className="h-64 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        <span className="text-xs text-muted-foreground">Loading members directory & team assignments...</span>
-      </div>
-    );
-  }
+
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -383,7 +376,7 @@ export default function TeamMembersTab({ token }) {
             }`}
           >
             <User className="w-3.5 h-3.5" />
-            <span>Member Spend Directory ({members.length})</span>
+            <span>Member Spend Directory {loading && members.length === 0 ? '' : `(${members.length})`}</span>
           </button>
           <button
             onClick={() => setSubTab('teams')}
@@ -394,7 +387,7 @@ export default function TeamMembersTab({ token }) {
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span>Teams Structure ({teams.length})</span>
+            <span>Teams Structure {loading && teams.length === 0 ? '' : `(${teams.length})`}</span>
           </button>
           <button
             onClick={() => setSubTab('unassigned')}
@@ -405,7 +398,7 @@ export default function TeamMembersTab({ token }) {
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
-            <span>Unassigned Assets ({unassigned.assigned_keys.length + unassigned.assigned_subscriptions.length})</span>
+            <span>Unassigned Assets {loading && !cachedDir ? '' : `(${unassigned.assigned_keys.length + unassigned.assigned_subscriptions.length})`}</span>
           </button>
         </div>
 
@@ -449,26 +442,66 @@ export default function TeamMembersTab({ token }) {
             </div>
           </div>
 
-          {filteredMembers.length === 0 ? (
-            <div className="py-12 text-center text-xs text-muted-foreground italic">
-              No members found matching your search.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border bg-secondary/40 text-muted-foreground uppercase text-[10px] font-extrabold tracking-wider">
-                    <th className="py-3 px-4">Member</th>
-                    <th className="py-3 px-4">Role</th>
-                    <th className="py-3 px-4">Assigned Team</th>
-                    <th className="py-3 px-4 text-right">API Keys & Spend</th>
-                    <th className="py-3 px-4 text-right">SaaS Subs Cost</th>
-                    <th className="py-3 px-4 text-right">Total Direct Cost</th>
-                    <th className="py-3 px-4 text-center">Details</th>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border bg-secondary/40 text-muted-foreground uppercase text-[10px] font-extrabold tracking-wider">
+                  <th className="py-3 px-4">Member</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Assigned Team</th>
+                  <th className="py-3 px-4 text-right">API Keys & Spend</th>
+                  <th className="py-3 px-4 text-right">SaaS Subs Cost</th>
+                  <th className="py-3 px-4 text-right">Total Direct Cost</th>
+                  <th className="py-3 px-4 text-center">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {loading && members.length === 0 ? (
+                  [1, 2, 3, 4, 5].map((k) => (
+                    <tr key={k} className="animate-pulse">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-full bg-secondary/80 shrink-0" />
+                          <div className="space-y-1.5">
+                            <div className="h-3.5 w-32 bg-secondary/80 rounded" />
+                            <div className="h-2.5 w-20 bg-secondary/60 rounded" />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="h-5 w-16 bg-secondary/80 rounded" />
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="h-5 w-20 bg-secondary/80 rounded" />
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="space-y-1 inline-block text-right">
+                          <div className="h-3.5 w-14 bg-secondary/80 rounded ml-auto" />
+                          <div className="h-2.5 w-10 bg-secondary/60 rounded ml-auto" />
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="space-y-1 inline-block text-right">
+                          <div className="h-3.5 w-14 bg-secondary/80 rounded ml-auto" />
+                          <div className="h-2.5 w-10 bg-secondary/60 rounded ml-auto" />
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="h-4 w-16 bg-secondary/80 rounded ml-auto" />
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <div className="w-4 h-4 bg-secondary/60 rounded mx-auto" />
+                      </td>
+                    </tr>
+                  ))
+                ) : filteredMembers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-xs text-muted-foreground italic">
+                      {searchFilter ? 'No members found matching your search.' : 'No members registered yet.'}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {filteredMembers.map((m) => {
+                ) : (
+                  filteredMembers.map((m) => {
                     const keysCost = m.assigned_keys.reduce((sum, k) => sum + (parseFloat(k.total_cost) || 0), 0);
                     const subsCost = m.assigned_subscriptions.reduce((sum, s) => sum + (parseFloat(s.cost_usd) || 0), 0);
                     const totalMemberCost = keysCost + subsCost;
@@ -644,11 +677,11 @@ export default function TeamMembersTab({ token }) {
                         )}
                       </React.Fragment>
                     );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -665,7 +698,30 @@ export default function TeamMembersTab({ token }) {
             </div>
           </div>
 
-          {teams.length === 0 ? (
+          {loading && teams.length === 0 ? (
+            <div className="space-y-4">
+              {[1, 2, 3].map((k) => (
+                <div key={k} className="border border-border rounded-xl bg-secondary/15 overflow-hidden animate-pulse">
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-secondary/30">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-lg bg-secondary/80 shrink-0" />
+                      <div className="space-y-1.5">
+                        <div className="h-3.5 w-28 bg-secondary/80 rounded" />
+                        <div className="h-2.5 w-20 bg-secondary/60 rounded" />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <div className="space-y-1 text-right">
+                        <div className="h-3.5 w-20 bg-secondary/80 rounded ml-auto" />
+                        <div className="h-2.5 w-32 bg-secondary/60 rounded ml-auto" />
+                      </div>
+                      <div className="h-8 w-28 rounded-lg bg-secondary/80" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : teams.length === 0 ? (
             <div className="py-8 text-center text-xs text-muted-foreground italic">
               No teams created yet. Use the Create Team bar above.
             </div>
@@ -805,13 +861,58 @@ export default function TeamMembersTab({ token }) {
             <p className="text-[11px] text-muted-foreground mt-0.5">Developer keys and SaaS subscriptions that have not been assigned to a team or member.</p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Keys */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <Key className="w-3.5 h-3.5 text-amber-500" />
-                <span>Unassigned API Keys ({unassigned.assigned_keys.length})</span>
-              </h4>
+          {loading && !cachedDir ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Keys Skeleton */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <Key className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Unassigned API Keys</span>
+                </h4>
+                <div className="space-y-2">
+                  {[1, 2].map((k) => (
+                    <div key={k} className="p-3 rounded-lg bg-background border border-border flex flex-col gap-2 animate-pulse">
+                      <div className="flex items-center justify-between">
+                        <div className="h-3.5 w-24 bg-secondary/80 rounded" />
+                        <div className="h-3 w-16 bg-secondary/60 rounded" />
+                      </div>
+                      <div className="h-5 w-full bg-secondary/60 rounded" />
+                      <div className="flex items-center justify-between pt-1">
+                        <div className="h-3 w-28 bg-secondary/60 rounded" />
+                        <div className="h-6 w-24 bg-secondary/80 rounded" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Subscriptions Skeleton */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-primary" />
+                  <span>Unassigned Subscriptions</span>
+                </h4>
+                <div className="space-y-2">
+                  {[1, 2].map((k) => (
+                    <div key={k} className="p-3 rounded-lg bg-background border border-border flex items-center justify-between animate-pulse">
+                      <div className="space-y-1.5">
+                        <div className="h-3.5 w-24 bg-secondary/80 rounded" />
+                        <div className="h-2.5 w-32 bg-secondary/60 rounded" />
+                      </div>
+                      <div className="h-4 w-16 bg-secondary/80 rounded" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Keys */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <Key className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Unassigned API Keys ({unassigned.assigned_keys.length})</span>
+                </h4>
               {unassigned.assigned_keys.length === 0 ? (
                 <p className="text-[11px] text-muted-foreground italic py-3">No unassigned API keys.</p>
               ) : (
@@ -908,8 +1009,9 @@ export default function TeamMembersTab({ token }) {
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
+    )}
 
     </div>
   );

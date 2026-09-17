@@ -36,7 +36,9 @@ export default function BudgetAlertsTab({ token }) {
   const [currentSpend, setCurrentSpend] = useState(0);
   const [expandedLoopId, setExpandedLoopId] = useState(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loadingThreshold, setLoadingThreshold] = useState(true);
+  const [loadingSpend, setLoadingSpend] = useState(true);
+  const [loadingMembers, setLoadingMembers] = useState(true);
   const [savingBudget, setSavingBudget] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -45,26 +47,53 @@ export default function BudgetAlertsTab({ token }) {
   const [savedMembers, setSavedMembers] = useState({});
   const [savingMemberId, setSavingMemberId] = useState(null);
 
-  const fetchData = async () => {
+  const fetchBudgetThreshold = async (headers) => {
     try {
-      setError('');
-      const headers = { Authorization: `Bearer ${token}` };
-
-      const [budgetRes, spendRes, membersRes] = await Promise.all([
-        fetch('/api/org-settings/budget-threshold', { headers }),
-        fetch('/api/dashboard/total-spend', { headers }),
-        fetch('/api/members/budgets', { headers })
-      ]);
-
-      if (!budgetRes.ok || !spendRes.ok || !membersRes.ok) {
-        throw new Error('Failed to load budget & alerts data.');
+      setLoadingThreshold(true);
+      const res = await fetch('/api/org-settings/budget-threshold', { headers });
+      if (!res.ok) {
+        throw new Error('Failed to load budget threshold settings.');
       }
+      const budgetData = await res.json();
+      const threshold = budgetData.budget_threshold_usd || '0.00';
+      const mode = budgetData.enforcement_mode || 'alert_only';
+      setBudgetThreshold(threshold);
+      const parsedThresh = parseFloat(threshold);
+      setInputBudget(parsedThresh > 0 ? parsedThresh.toString() : '');
+      setEnforcementMode(mode);
+      setInputEnforcementMode(mode);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingThreshold(false);
+    }
+  };
 
-      const budgetData = await budgetRes.json();
-      const spendData = await spendRes.json();
-      const membersData = await membersRes.json();
+  const fetchTotalSpend = async (headers) => {
+    try {
+      setLoadingSpend(true);
+      const res = await fetch('/api/dashboard/total-spend', { headers });
+      if (!res.ok) {
+        throw new Error('Failed to load spend data.');
+      }
+      const spendData = await res.json();
+      setCurrentSpend(spendData.total_spend || 0);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingSpend(false);
+    }
+  };
 
-      setMembers(membersData);
+  const fetchMembersBudgets = async (headers) => {
+    try {
+      setLoadingMembers(true);
+      const res = await fetch('/api/members/budgets', { headers });
+      if (!res.ok) {
+        throw new Error('Failed to load employee budget limits.');
+      }
+      const membersData = await res.json();
+      setMembers(membersData || []);
 
       const initialSaved = {};
       (membersData || []).forEach(m => {
@@ -74,20 +103,21 @@ export default function BudgetAlertsTab({ token }) {
         };
       });
       setSavedMembers(initialSaved);
-
-      const threshold = budgetData.budget_threshold_usd || '0.00';
-      const mode = budgetData.enforcement_mode || 'alert_only';
-      setBudgetThreshold(threshold);
-      const parsedThresh = parseFloat(threshold);
-      setInputBudget(parsedThresh > 0 ? parsedThresh.toString() : '');
-      setEnforcementMode(mode);
-      setInputEnforcementMode(mode);
-      setCurrentSpend(spendData.total_spend || 0);
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      setLoadingMembers(false);
     }
+  };
+
+  const fetchData = async () => {
+    setError('');
+    const headers = { Authorization: `Bearer ${token}` };
+    await Promise.all([
+      fetchBudgetThreshold(headers),
+      fetchTotalSpend(headers),
+      fetchMembersBudgets(headers)
+    ]);
   };
 
   useEffect(() => {
@@ -258,17 +288,8 @@ export default function BudgetAlertsTab({ token }) {
   };
 
   const thresholdVal = parseFloat(budgetThreshold);
-  const isBudgetExceeded = thresholdVal > 0 && currentSpend > thresholdVal;
+  const isBudgetExceeded = !loadingThreshold && !loadingSpend && thresholdVal > 0 && currentSpend > thresholdVal;
   const spendPct = thresholdVal > 0 ? Math.min(100, Math.round((currentSpend / thresholdVal) * 100)) : 0;
-
-  if (loading) {
-    return (
-      <div className="h-64 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        <span className="text-xs text-muted-foreground">Loading budget thresholds & loop alerts...</span>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-8">
@@ -321,10 +342,11 @@ export default function BudgetAlertsTab({ token }) {
           </div>
           <button
             onClick={fetchData}
-            className="p-2 rounded-lg bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-all"
+            disabled={loadingThreshold || loadingSpend || loadingMembers}
+            className="p-2 rounded-lg bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-all disabled:opacity-50"
             title="Refresh Data"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${(loadingThreshold || loadingSpend || loadingMembers) ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
@@ -333,77 +355,106 @@ export default function BudgetAlertsTab({ token }) {
           {/* Current Spend Card */}
           <div className="p-5 rounded-xl bg-secondary/30 border border-border space-y-2">
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Current Organization Spend</span>
-            <div className="text-3xl font-black text-foreground font-mono">{formatUsd(currentSpend)}</div>
-            <div className="text-[11px] text-muted-foreground flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-primary" />
-              <span>Combined SaaS + AI API key spend</span>
-            </div>
+            {loadingSpend ? (
+              <div className="space-y-2 py-0.5">
+                <div className="h-9 w-36 bg-secondary/80 rounded-lg animate-pulse" />
+                <div className="h-3.5 w-48 bg-secondary/60 rounded animate-pulse" />
+              </div>
+            ) : (
+              <>
+                <div className="text-3xl font-black text-foreground font-mono">{formatUsd(currentSpend)}</div>
+                <div className="text-[11px] text-muted-foreground flex items-center gap-1">
+                  <TrendingUp className="w-3.5 h-3.5 text-primary" />
+                  <span>Combined SaaS + AI API key spend</span>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Spend Limit & Visual Progress */}
           <div className="p-5 rounded-xl bg-secondary/30 border border-border space-y-3 lg:col-span-2 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-foreground">
-                {thresholdVal > 0 
-                  ? `${formatUsd(currentSpend)} of ${formatUsd(thresholdVal)} used — ${spendPct}%`
-                  : `No budget threshold set — ${formatUsd(currentSpend)} total spend`
-                }
-              </span>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                enforcementMode === 'block' 
-                  ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
-                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-              }`}>
-                Mode: {enforcementMode === 'block' ? 'Block Traffic' : 'Alert Only'}
-              </span>
-            </div>
-
-            {/* Progress bar */}
-            <div className="w-full h-3 bg-secondary rounded-full overflow-hidden border border-border">
-              <div
-                className={`h-full transition-all duration-500 ${isBudgetExceeded ? 'bg-rose-500 shadow-lg shadow-rose-500/50' : spendPct > 80 ? 'bg-amber-500' : 'bg-primary'}`}
-                style={{ width: `${thresholdVal > 0 ? spendPct : 0}%` }}
-              />
-            </div>
-
-            {/* Threshold Edit Form */}
-            <form onSubmit={handleSaveBudget} className="flex flex-col md:flex-row items-center gap-3 pt-2">
-              <div className="relative flex-1 w-full">
-                <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder="Set Monthly Budget Threshold ($)"
-                  value={inputBudget}
-                  onChange={(e) => setInputBudget(e.target.value)}
-                  className="w-full h-9 pl-9 pr-4 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary font-mono"
-                />
+            {loadingThreshold ? (
+              <div className="space-y-4 py-1">
+                <div className="flex items-center justify-between">
+                  <div className="h-4 w-52 bg-secondary/80 rounded animate-pulse" />
+                  <div className="h-5 w-24 bg-secondary/80 rounded animate-pulse" />
+                </div>
+                <div className="w-full h-3 bg-secondary/60 rounded-full animate-pulse border border-border/50" />
+                <div className="flex flex-col md:flex-row items-center gap-3 pt-2">
+                  <div className="h-9 w-full md:flex-1 bg-secondary/80 rounded-lg animate-pulse" />
+                  <div className="h-9 w-full md:w-[150px] bg-secondary/80 rounded-lg animate-pulse" />
+                  <div className="h-9 w-full md:w-28 bg-secondary/80 rounded-lg animate-pulse" />
+                </div>
               </div>
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <select
-                  value={inputEnforcementMode}
-                  onChange={(e) => setInputEnforcementMode(e.target.value)}
-                  className="h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary w-full md:w-[150px]"
-                >
-                  <option value="alert_only">Alert Only</option>
-                  <option value="block">Block Traffic</option>
-                </select>
-              </div>
-              <button
-                type="submit"
-                disabled={savingBudget || !isOrgBudgetDirty}
-                title={isOrgBudgetDirty ? 'Save settings' : 'No changes to save'}
-                className={`h-9 px-4 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all w-full md:w-auto ${
-                  isOrgBudgetDirty
-                    ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/25 ring-1 ring-primary/50 cursor-pointer'
-                    : 'bg-secondary hover:bg-secondary/80 text-muted-foreground border border-border/50 cursor-not-allowed opacity-75'
-                }`}
-              >
-                {savingBudget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>{savingBudget ? 'Saving...' : 'Save Settings'}</span>
-              </button>
-            </form>
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-foreground">
+                    {loadingSpend ? (
+                      <span className="inline-block h-3.5 w-44 bg-secondary/80 rounded animate-pulse align-middle" />
+                    ) : thresholdVal > 0 ? (
+                      `${formatUsd(currentSpend)} of ${formatUsd(thresholdVal)} used — ${spendPct}%`
+                    ) : (
+                      `No budget threshold set — ${formatUsd(currentSpend)} total spend`
+                    )}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                    enforcementMode === 'block' 
+                      ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
+                      : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                  }`}>
+                    Mode: {enforcementMode === 'block' ? 'Block Traffic' : 'Alert Only'}
+                  </span>
+                </div>
+
+                {/* Progress bar */}
+                <div className="w-full h-3 bg-secondary rounded-full overflow-hidden border border-border">
+                  <div
+                    className={`h-full transition-all duration-500 ${isBudgetExceeded ? 'bg-rose-500 shadow-lg shadow-rose-500/50' : spendPct > 80 ? 'bg-amber-500' : 'bg-primary'}`}
+                    style={{ width: `${thresholdVal > 0 ? spendPct : 0}%` }}
+                  />
+                </div>
+
+                {/* Threshold Edit Form */}
+                <form onSubmit={handleSaveBudget} className="flex flex-col md:flex-row items-center gap-3 pt-2">
+                  <div className="relative flex-1 w-full">
+                    <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Set Monthly Budget Threshold ($)"
+                      value={inputBudget}
+                      onChange={(e) => setInputBudget(e.target.value)}
+                      className="w-full h-9 pl-9 pr-4 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 w-full md:w-auto">
+                    <select
+                      value={inputEnforcementMode}
+                      onChange={(e) => setInputEnforcementMode(e.target.value)}
+                      className="h-9 px-3 rounded-lg bg-background border border-border text-xs text-foreground font-semibold focus:outline-none focus:border-primary w-full md:w-[150px]"
+                    >
+                      <option value="alert_only">Alert Only</option>
+                      <option value="block">Block Traffic</option>
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingBudget || !isOrgBudgetDirty}
+                    title={isOrgBudgetDirty ? 'Save settings' : 'No changes to save'}
+                    className={`h-9 px-4 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all w-full md:w-auto ${
+                      isOrgBudgetDirty
+                        ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/25 ring-1 ring-primary/50 cursor-pointer'
+                        : 'bg-secondary hover:bg-secondary/80 text-muted-foreground border border-border/50 cursor-not-allowed opacity-75'
+                    }`}
+                  >
+                    {savingBudget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    <span>{savingBudget ? 'Saving...' : 'Save Settings'}</span>
+                  </button>
+                </form>
+              </>
+            )}
           </div>
 
         </div>
@@ -433,102 +484,132 @@ export default function BudgetAlertsTab({ token }) {
               </tr>
             </thead>
             <tbody>
-              {members.map((member) => {
-                const limitVal = parseFloat(member.budget_limit) || 0;
-                const spendVal = parseFloat(member.total_spend) || 0;
-                const pct = limitVal > 0 ? Math.min(100, Math.round((spendVal / limitVal) * 100)) : 0;
-                const isExceeded = limitVal > 0 && spendVal > limitVal;
-                const isDirty = isMemberDirty(member);
-
-                return (
-                  <tr key={member.user_id} className={`border-b border-border/50 hover:bg-secondary/20 transition-all ${isDirty ? 'bg-primary/[0.03]' : ''}`}>
+              {loadingMembers ? (
+                [1, 2, 3].map((rowKey) => (
+                  <tr key={rowKey} className="border-b border-border/50">
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
-                          <User className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="font-bold text-foreground">{member.name}</div>
-                          <div className="text-[10px] text-muted-foreground">{member.email}</div>
+                        <div className="w-8 h-8 rounded-full bg-secondary/80 animate-pulse flex-shrink-0" />
+                        <div className="space-y-1.5">
+                          <div className="h-3.5 w-24 bg-secondary/80 rounded animate-pulse" />
+                          <div className="h-2.5 w-36 bg-secondary/60 rounded animate-pulse" />
                         </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="space-y-1.5 w-full">
-                        <div className="flex items-center justify-between text-[11px] font-mono">
-                          <span className="text-foreground font-semibold">
-                            {limitVal > 0 
-                              ? `${formatUsd(spendVal)} of ${formatUsd(limitVal)} used — ${pct}%`
-                              : `${formatUsd(spendVal)} used — No limit set`
-                            }
-                          </span>
-                        </div>
-                        <div className="w-full h-2 bg-secondary rounded-full overflow-hidden border border-border">
-                          <div
-                            className={`h-full transition-all duration-500 ${
-                              isExceeded 
-                                ? 'bg-rose-500 shadow-sm shadow-rose-500/50' 
-                                : pct > 80 
-                                ? 'bg-amber-500' 
-                                : 'bg-sky-500'
-                            }`}
-                            style={{ width: `${limitVal > 0 ? pct : 0}%` }}
-                          />
-                        </div>
+                      <div className="space-y-2 w-full">
+                        <div className="h-3 w-32 bg-secondary/80 rounded animate-pulse" />
+                        <div className="w-full h-2 bg-secondary/60 rounded-full animate-pulse" />
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        placeholder="Unlimited"
-                        value={member.budget_limit === null ? '' : member.budget_limit}
-                        onChange={(e) => handleUpdateMemberLocal(member.user_id, 'budget_limit', e.target.value)}
-                        className="w-24 h-8 px-2 rounded-lg bg-background border border-border text-xs font-mono focus:outline-none focus:border-primary"
-                      />
+                      <div className="w-24 h-8 rounded-lg bg-secondary/80 animate-pulse" />
                     </td>
                     <td className="py-3.5 px-4">
-                      <select
-                        value={member.enforcement_mode || 'block'}
-                        onChange={(e) => handleUpdateMemberLocal(member.user_id, 'enforcement_mode', e.target.value)}
-                        className="h-8 px-2 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
-                      >
-                        <option value="alert_only">Alert Only</option>
-                        <option value="block">Block Traffic</option>
-                      </select>
+                      <div className="w-28 h-8 rounded-lg bg-secondary/80 animate-pulse" />
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={(e) => handleSaveMemberBudget(e, member)}
-                        disabled={savingMemberId === member.user_id}
-                        title={isDirty ? 'Unsaved changes' : undefined}
-                        className={`h-8 px-3 rounded-lg text-xs font-bold transition-all disabled:opacity-50 inline-flex items-center gap-1.5 ${
-                          isDirty
-                            ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/25 ring-1 ring-primary/50'
-                            : 'bg-secondary hover:bg-secondary/80 text-foreground'
-                        }`}
-                      >
-                        {savingMemberId === member.user_id ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Save className={`w-3.5 h-3.5 ${isDirty ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
-                        )}
-                        <span>Save</span>
-                        {isDirty && savingMemberId !== member.user_id && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                        )}
-                      </button>
+                      <div className="h-8 w-16 rounded-lg bg-secondary/80 animate-pulse inline-block" />
                     </td>
                   </tr>
-                );
-              })}
-              {members.length === 0 && (
+                ))
+              ) : members.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="py-8 text-center text-xs text-muted-foreground">
                     No employees found in this organization.
                   </td>
                 </tr>
+              ) : (
+                members.map((member) => {
+                  const limitVal = parseFloat(member.budget_limit) || 0;
+                  const spendVal = parseFloat(member.total_spend) || 0;
+                  const pct = limitVal > 0 ? Math.min(100, Math.round((spendVal / limitVal) * 100)) : 0;
+                  const isExceeded = limitVal > 0 && spendVal > limitVal;
+                  const isDirty = isMemberDirty(member);
+
+                  return (
+                    <tr key={member.user_id} className={`border-b border-border/50 hover:bg-secondary/20 transition-all ${isDirty ? 'bg-primary/[0.03]' : ''}`}>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+                            <User className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-bold text-foreground">{member.name}</div>
+                            <div className="text-[10px] text-muted-foreground">{member.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="space-y-1.5 w-full">
+                          <div className="flex items-center justify-between text-[11px] font-mono">
+                            <span className="text-foreground font-semibold">
+                              {limitVal > 0 
+                                ? `${formatUsd(spendVal)} of ${formatUsd(limitVal)} used — ${pct}%`
+                                : `${formatUsd(spendVal)} used — No limit set`
+                              }
+                            </span>
+                          </div>
+                          <div className="w-full h-2 bg-secondary rounded-full overflow-hidden border border-border">
+                            <div
+                              className={`h-full transition-all duration-500 ${
+                                isExceeded 
+                                  ? 'bg-rose-500 shadow-sm shadow-rose-500/50' 
+                                  : pct > 80 
+                                  ? 'bg-amber-500' 
+                                  : 'bg-sky-500'
+                              }`}
+                              style={{ width: `${limitVal > 0 ? pct : 0}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Unlimited"
+                          value={member.budget_limit === null ? '' : member.budget_limit}
+                          onChange={(e) => handleUpdateMemberLocal(member.user_id, 'budget_limit', e.target.value)}
+                          className="w-24 h-8 px-2 rounded-lg bg-background border border-border text-xs font-mono focus:outline-none focus:border-primary"
+                        />
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={member.enforcement_mode || 'block'}
+                          onChange={(e) => handleUpdateMemberLocal(member.user_id, 'enforcement_mode', e.target.value)}
+                          className="h-8 px-2 rounded-lg bg-background border border-border text-xs font-semibold focus:outline-none focus:border-primary"
+                        >
+                          <option value="alert_only">Alert Only</option>
+                          <option value="block">Block Traffic</option>
+                        </select>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <button
+                          onClick={(e) => handleSaveMemberBudget(e, member)}
+                          disabled={savingMemberId === member.user_id}
+                          title={isDirty ? 'Unsaved changes' : undefined}
+                          className={`h-8 px-3 rounded-lg text-xs font-bold transition-all disabled:opacity-50 inline-flex items-center gap-1.5 ${
+                            isDirty
+                              ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/25 ring-1 ring-primary/50'
+                              : 'bg-secondary hover:bg-secondary/80 text-foreground'
+                          }`}
+                        >
+                          {savingMemberId === member.user_id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Save className={`w-3.5 h-3.5 ${isDirty ? 'text-primary-foreground' : 'text-muted-foreground'}`} />
+                          )}
+                          <span>Save</span>
+                          {isDirty && savingMemberId !== member.user_id && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -3,6 +3,8 @@ import { jsPDF } from 'jspdf';
 import {
   ArrowUpRight,
   TrendingUp,
+  TrendingDown,
+  Minus,
   Sparkles,
   DollarSign,
   Cpu,
@@ -19,7 +21,8 @@ import {
   Info,
   BookOpen,
   Download,
-  Clock
+  Clock,
+  Server
 } from 'lucide-react';
 import { cachedFetch, getCachedData, invalidateClientCache } from './utils/cache.js';
 
@@ -692,9 +695,6 @@ export default function Dashboard({ token, refreshKey }) {
             <h3 className="text-sm font-bold text-foreground">Weekly Insights & AI Digest</h3>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> Non-LLM Grounded
-            </span>
             {weeklyInsights?.week_start_date && (
               <span className="text-xs text-muted-foreground font-mono">
                 Week of {weeklyInsights.week_start_date}
@@ -720,18 +720,10 @@ export default function Dashboard({ token, refreshKey }) {
               <div className="h-3 w-full bg-secondary/60 rounded" />
               <div className="h-3 w-3/4 bg-secondary/60 rounded" />
             </div>
-            {/* Skeleton Claims */}
-            <div className="space-y-3">
-              {[1, 2].map((k) => (
-                <div key={k} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-2 animate-pulse">
-                  <div className="flex items-center justify-between">
-                    <div className="h-4 w-28 bg-secondary/80 rounded" />
-                    <div className="h-3.5 w-32 bg-secondary/80 rounded" />
-                  </div>
-                  <div className="h-3 w-full bg-secondary/60 rounded" />
-                  <div className="h-2.5 w-48 bg-secondary/50 rounded" />
-                </div>
-              ))}
+            {/* Skeleton Spend Breakdown */}
+            <div className="p-4 rounded-lg bg-secondary/30 border border-border/60 space-y-3 animate-pulse">
+              <div className="h-4 w-40 bg-secondary/80 rounded" />
+              <div className="h-10 w-full bg-secondary/50 rounded" />
             </div>
           </div>
         ) : !weeklyInsights ? (
@@ -746,7 +738,7 @@ export default function Dashboard({ token, refreshKey }) {
               <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1.5 shadow-2xs">
                 <div className="flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-emerald-500" />
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 font-mono">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-mono">
                     Executive Summary Narrative
                   </span>
                 </div>
@@ -756,33 +748,120 @@ export default function Dashboard({ token, refreshKey }) {
               </div>
             )}
 
-            {(!weeklyInsights?.grounded_claims_json || weeklyInsights.grounded_claims_json.length === 0) ? (
-              <div className="py-8 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border p-4">
-                <p className="font-semibold text-foreground mb-1">No AI waste patterns flagged this week.</p>
-                <p className="text-muted-foreground">All logged sessions met grounding safety & efficiency thresholds.</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {weeklyInsights.grounded_claims_json.map((claim, idx) => (
-                  <div key={idx} className="p-3.5 rounded-lg bg-secondary/30 border border-border/60 space-y-1.5 hover:bg-secondary/50 transition-colors">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                        {claim.category_enum}
-                      </span>
-                      <span className="text-[11px] font-semibold text-emerald-600 font-mono flex items-center gap-1">
-                        ✓ {Math.round((claim.grounding_ratio || 1) * 100)}% Verbatim Grounded
-                      </span>
+            {/* WEEKLY SPEND BREAKDOWN REPORT */}
+            <div className="p-4 rounded-lg bg-secondary/20 border border-border/70 space-y-3.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <Server className="w-3.5 h-3.5 text-primary" />
+                    Weekly Spend Breakdown by Provider & Model
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Real API traffic aggregated from prompt logs with week-over-week comparison
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <div className="text-right">
+                    <div className="text-xs font-mono font-bold text-foreground">
+                      {formatUsd(weeklyInsights.spend_breakdown?.total_spend_usd || 0)}
                     </div>
-                    <p className="text-xs text-foreground font-medium leading-relaxed">
-                      {claim.claim}
-                    </p>
-                    <div className="text-[10px] text-muted-foreground font-mono">
-                      Cited Session(s): {Array.isArray(claim.evidence_row_ids) ? claim.evidence_row_ids.join(', ') : claim.evidence_row_ids}
+                    <div className="text-[10px] text-muted-foreground">
+                      {weeklyInsights.spend_breakdown?.total_requests || 0} total requests
                     </div>
                   </div>
-                ))}
+                  {weeklyInsights.spend_breakdown?.wow_trend === 'increase' && (
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 flex items-center gap-1">
+                      <TrendingUp className="w-3 h-3" />
+                      +{weeklyInsights.spend_breakdown.wow_change_pct}% WoW
+                    </span>
+                  )}
+                  {weeklyInsights.spend_breakdown?.wow_trend === 'decrease' && (
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                      <TrendingDown className="w-3 h-3" />
+                      {weeklyInsights.spend_breakdown.wow_change_pct}% WoW
+                    </span>
+                  )}
+                  {weeklyInsights.spend_breakdown?.wow_trend === 'steady' && (
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary text-muted-foreground border border-border flex items-center gap-1">
+                      <Minus className="w-3 h-3" />
+                      Steady ({weeklyInsights.spend_breakdown.wow_change_pct > 0 ? `+${weeklyInsights.spend_breakdown.wow_change_pct}` : weeklyInsights.spend_breakdown.wow_change_pct}% WoW)
+                    </span>
+                  )}
+                  {weeklyInsights.spend_breakdown?.wow_trend === 'new' && (
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-primary/10 text-primary border border-primary/20 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" />
+                      New Activity
+                    </span>
+                  )}
+                  {weeklyInsights.spend_breakdown?.wow_trend === 'zero' && (
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary text-muted-foreground border border-border">
+                      $0.00
+                    </span>
+                  )}
+                </div>
               </div>
-            )}
+
+              {(!weeklyInsights.spend_breakdown?.providers || weeklyInsights.spend_breakdown.providers.length === 0) ? (
+                <div className="py-6 text-center text-xs text-muted-foreground bg-background/50 rounded-lg border border-dashed border-border p-3">
+                  No API model spend logged for this week.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  {weeklyInsights.spend_breakdown.providers.map((pGroup, pIdx) => {
+                    const totalWeekSpend = weeklyInsights.spend_breakdown?.total_spend_usd || 1;
+                    const providerShare = Math.round((pGroup.total_spend_usd / (totalWeekSpend || 1)) * 100);
+
+                    return (
+                      <div key={pIdx} className="bg-background/60 border border-border/80 rounded-lg p-3 space-y-2.5 shadow-2xs">
+                        <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold uppercase tracking-wide text-foreground">
+                              {pGroup.provider}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground">
+                              ({pGroup.total_requests} reqs)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                              {providerShare}% share
+                            </span>
+                            <span className="text-xs font-mono font-bold text-foreground">
+                              {formatUsd(pGroup.total_spend_usd)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {pGroup.models.map((m, mIdx) => (
+                            <div key={mIdx} className="flex items-center justify-between text-xs py-1 px-1.5 rounded bg-secondary/30 hover:bg-secondary/60 transition-colors">
+                              <div className="flex items-center gap-2 truncate pr-2">
+                                <span className="font-mono text-[11px] font-bold text-foreground truncate">
+                                  {m.model}
+                                </span>
+                                {m.primary_project && (
+                                  <span className="text-[10px] text-muted-foreground truncate hidden sm:inline">
+                                    • {m.primary_project}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                                <span className="text-muted-foreground text-[10px]">
+                                  {m.requests} req{m.requests === 1 ? '' : 's'}
+                                </span>
+                                <span className="font-bold text-foreground">
+                                  {formatUsd(m.spend_usd)}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>

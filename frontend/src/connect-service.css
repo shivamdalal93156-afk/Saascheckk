@@ -1,14 +1,15 @@
-
 /* SaaSCheck — Connect Service modal styles. Reuses the same --bg, --surface,
    --border, --text, --accent-teal tokens defined in dashboard.css. Import
    dashboard.css before this file. */
 
 .csm-overlay {
-  --surface: var(--color-card, #ffffff);
-  --bg: var(--color-background, #f8f9fa);
-  --border: var(--color-border, #e9ecef);
-  --text: var(--color-foreground, #000000);
-  --text-secondary: var(--color-muted-foreground, #6c757d);
+  /* Light mode (Default): warm skin/ivory panel with crisp white tiles */
+  --surface: #efcd92;
+  --tile-bg: #FFFFFF;
+  --bg: #efcd92;
+  --border: #efcd92;
+  --text: #18181B;
+  --text-secondary: #71717A;
 
   position: fixed;
   inset: 0;
@@ -20,6 +21,22 @@
   padding: 20px;
   backdrop-filter: blur(4px);
 }
+
+/* Dark mode: exact original tokens from HEAD - completely untouched */
+.dark .csm-overlay {
+  --surface: var(--color-card, #121215);
+  --tile-bg: var(--color-card, #121215);
+  --bg: var(--color-background, #0A0A0A);
+  --border: var(--color-border, #262626);
+  --text: var(--color-foreground, #fafafa);
+  --text-secondary: var(--color-muted-foreground, #a1a1aa);
+}
+
+/* In dark mode, invert dark icons (Notion, Miro, etc.) so they are white/yellow on dark tiles */
+.dark .csm-invert-dark {
+  filter: invert(1);
+}
+
 
 .csm-panel {
   background: var(--surface);
@@ -68,6 +85,7 @@
   justify-content: center;
   cursor: pointer;
 }
+
 .csm-close:hover {
   background: var(--border);
 }
@@ -78,6 +96,7 @@
   font-weight: 600;
   margin: 0 0 6px;
 }
+
 .csm-title-center {
   text-align: center;
 }
@@ -104,15 +123,17 @@
   padding: 18px 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--tile-bg, var(--surface));
   cursor: pointer;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text);
 }
+
 .csm-tile:hover {
   border-color: var(--accent-teal);
 }
+
 .csm-tile img {
   height: 28px;
   width: 28px;
@@ -168,6 +189,7 @@
   color: var(--text);
   background: var(--surface);
 }
+
 .csm-field input:focus,
 .csm-field select:focus {
   outline: none;
@@ -185,6 +207,7 @@
   gap: 10px;
   margin-top: 4px;
 }
+
 .csm-form-actions .btn-primary,
 .csm-form-actions .btn-secondary {
   flex: 1;
@@ -197,13 +220,15 @@
   padding: 0;
   counter-reset: step;
 }
-.csm-steps > li {
+
+.csm-steps>li {
   counter-increment: step;
   position: relative;
   padding-left: 30px;
   margin-bottom: 22px;
 }
-.csm-steps > li::before {
+
+.csm-steps>li::before {
   content: counter(step);
   position: absolute;
   left: 0;
@@ -219,11 +244,13 @@
   align-items: center;
   justify-content: center;
 }
+
 .csm-steps strong {
   display: block;
   font-size: 13.5px;
   margin-bottom: 4px;
 }
+
 .csm-steps ul {
   margin: 0;
   padding-left: 16px;
@@ -231,6 +258,7 @@
   color: var(--text-secondary);
   line-height: 1.6;
 }
+
 .csm-steps a {
   color: var(--accent-teal);
   font-weight: 500;
@@ -250,10 +278,12 @@
   .csm-panel-split {
     grid-template-columns: 1fr;
   }
+
   .csm-panel-right {
     border-left: none;
     border-top: 1px solid var(--border);
   }
+
   .csm-grid {
     grid-template-columns: repeat(2, 1fr);
   }

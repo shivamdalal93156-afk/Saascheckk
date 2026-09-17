@@ -76,7 +76,7 @@ function ProviderLogo({ slug, size = 28 }) {
       height={size}
       fill={`#${icon.hex}`}
       style={{ display: "inline-block", verticalAlign: "middle" }}
-      className={needsInvertInDarkMode ? "dark:invert" : ""}
+      className={needsInvertInDarkMode ? "csm-invert-dark" : ""}
     >
       <title>{icon.title}</title>
       <path d={icon.path} />

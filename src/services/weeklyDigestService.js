@@ -57,9 +57,7 @@ export async function fetchModelRoutingSummary(orgId, developerKeyIds = null, da
          COUNT(*)::integer as total_evaluations,
          COUNT(*) FILTER (WHERE was_auto_routed = true)::integer as total_auto_routed,
          COUNT(*) FILTER (WHERE was_auto_routed = false)::integer as total_passthrough,
-         COALESCE(SUM(estimated_savings_usd) FILTER (WHERE was_auto_routed = true), 0)::numeric as aggregate_routing_savings_usd,
-         COUNT(*) FILTER (WHERE routing_miss = true OR escalated_to_original = true)::integer as cascade_escalation_count,
-         COALESCE(SUM(wasted_cheap_cost_usd) FILTER (WHERE routing_miss = true OR escalated_to_original = true), 0)::numeric as cascade_wasted_cost_usd
+         COALESCE(SUM(estimated_savings_usd) FILTER (WHERE was_auto_routed = true), 0)::numeric as aggregate_routing_savings_usd
        FROM public.routing_suggestions_log
        WHERE org_id = $1 ${devKeyClause} AND created_at >= NOW() - INTERVAL '${daysInt} days'`,
       params
@@ -74,11 +72,6 @@ export async function fetchModelRoutingSummary(orgId, developerKeyIds = null, da
       total_auto_routed: totalRouted,
       total_passthrough: parseInt(row.total_passthrough || 0, 10),
       aggregate_routing_savings_usd: Number(parseFloat(row.aggregate_routing_savings_usd || 0).toFixed(6)),
-      cascade_escalations: {
-        count: parseInt(row.cascade_escalation_count || 0, 10),
-        wasted_cost_usd: Number(parseFloat(row.cascade_wasted_cost_usd || 0).toFixed(6)),
-        wasted_tokens: 0
-      },
       complexity_metrics: {
         avg_score: 0,
         distribution: {
@@ -95,7 +88,6 @@ export async function fetchModelRoutingSummary(orgId, developerKeyIds = null, da
       total_auto_routed: 0,
       total_passthrough: 0,
       aggregate_routing_savings_usd: 0,
-      cascade_escalations: { count: 0, wasted_cost_usd: 0, wasted_tokens: 0 },
       complexity_metrics: { avg_score: 0, distribution: { simple_1_2: 0, moderate_3: 0, complex_4_5: 0 } }
     };
   }
@@ -335,10 +327,8 @@ export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, 
 
   let routingText = '';
   if (routingSummary && typeof routingSummary === 'object' && routingSummary.total_auto_routed > 0) {
-    const escCount = routingSummary.cascade_escalations?.count || 0;
-    const escText = escCount > 0 ? ` (${escCount} cascade escalation${escCount === 1 ? '' : 's'})` : '';
     const savingsVal = parseFloat(routingSummary.aggregate_routing_savings_usd || 0);
-    routingText = ` Additionally, SaaSCheck's model auto-router evaluated ${routingSummary.total_evaluations} requests and auto-routed ${routingSummary.total_auto_routed} tasks to cheaper models, saving an estimated $${savingsVal.toFixed(4)}${escText}.`;
+    routingText = ` Additionally, SaaSCheck's model auto-router evaluated ${routingSummary.total_evaluations} requests and auto-routed ${routingSummary.total_auto_routed} tasks to cheaper models, saving an estimated $${savingsVal.toFixed(4)}.`;
   }
 
   const spendText = spend?.narrative_insight || 'No API model spend recorded for this week.';

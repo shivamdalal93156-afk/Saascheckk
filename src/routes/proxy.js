@@ -20,7 +20,7 @@ import {
 } from '../utils/backendCache.js';
 import { generateManualStuckResolution } from '../services/suggestionGenerator.js';
 import { getCachedModelCatalog } from '../services/modelCatalogService.js';
-import { resolveModelRouting, logRoutingDecisionAsync, logShadowRoutingAsync, detectInitialRefusalOrFailure, validatePostStreamOutput, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
+import { resolveModelRouting, logRoutingDecisionAsync, logShadowRoutingAsync, getProviderForModel, modelSupportsReasoning } from '../services/modelRoutingService.js';
 import { 
   getOptimizedReasoningEffort, 
   applyOptimizedReasoningToPayload,
@@ -2177,9 +2177,6 @@ export async function logRequestAsync({
   usage,
   projectName,
   attachedFilesMeta = null,
-  wastedCheapInputTokens = 0,
-  wastedCheapOutputTokens = 0,
-  wastedCheapCostUsd = 0.0,
   contextCompacted = false,
   batchWarning = null,
   routingRes = null,
@@ -2248,9 +2245,9 @@ export async function logRequestAsync({
       console.warn(`[Unpriced Model Notice] Session ${sessionId || 'unknown'}: Model '${model}' has no published pricing entry in catalog. Applied defensive fallback rate ($${(modelRateCheck.inputRate * 1e6).toFixed(2)}/$${(modelRateCheck.outputRate * 1e6).toFixed(2)}/1M). Flagged in prompt_logs.`);
     }
 
-    const inputTokens = Number(rawInputTokens) + Number(wastedCheapInputTokens);
-    const outputTokens = Number(rawOutputTokens) + Number(wastedCheapOutputTokens);
-    const costUsd = Number(rawCostUsd) + Number(wastedCheapCostUsd);
+    const inputTokens = Number(rawInputTokens);
+    const outputTokens = Number(rawOutputTokens);
+    const costUsd = Number(rawCostUsd);
 
     // Compute developer_turn_number based on logical user message change
     let developerTurnNumber = 1;
@@ -3103,12 +3100,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     res.on('close', onClientClose);
 
     let upstreamResponse;
-    let wasEscalated = false;
-    let escalationMissReason = null;
-    let wastedCheapInputTokens = 0;
-    let wastedCheapOutputTokens = 0;
-    let wastedCheapCostUsd = 0.0;
-    let initialChunkValue = null;
 
     const timeoutId = setTimeout(() => controller.abort(), 30000);
     if (timeoutId && typeof timeoutId.unref === 'function') timeoutId.unref();
@@ -3128,112 +3119,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       throw fetchErr;
     } finally {
       clearTimeout(timeoutId);
-    }
-
-    let activeReader = null;
-
-    // PART A: Pre-stream quick check for auto-routed requests (catches initial refusals/failures before token delivery)
-    if (routingRes.shouldRoute && routingRes.targetModel && req.body.stream) {
-      const initialDecoder = new TextDecoder();
-      activeReader = upstreamResponse.body.getReader();
-      let firstChunkResult;
-      try {
-        firstChunkResult = await activeReader.read();
-      } catch (e) {
-        firstChunkResult = { done: true, value: null };
-      }
-
-      const initialChunkText = firstChunkResult.value ? initialDecoder.decode(firstChunkResult.value, { stream: true }) : '';
-      const refusalCheck = detectInitialRefusalOrFailure(initialChunkText, upstreamResponse.status);
-
-      if (refusalCheck.isRefusal) {
-        // PRE-STREAM REFUSAL/FAILURE DETECTED: CANCEL CHEAP MODEL & ESCALATE TO ORIGINAL MODEL!
-        try { await activeReader.cancel(); } catch (e) {}
-        activeReader = null;
-
-        wastedCheapInputTokens = Math.max(100, Math.ceil(promptText.length / 4));
-        wastedCheapOutputTokens = Math.max(10, Math.ceil(initialChunkText.length / 4));
-        wastedCheapCostUsd = calculateCost(routingRes.targetModel, wastedCheapInputTokens, wastedCheapOutputTokens, 0, 0, 'openai');
-
-        console.warn(`[Cascade Escalation] Session ${sessionId}: Cheap model '${routingRes.targetModel}' refused/failed (${refusalCheck.reason}). Re-issuing to original model '${originalModel}'.`);
-
-        req.body.model = originalModel;
-        model = originalModel;
-        wasEscalated = true;
-        escalationMissReason = refusalCheck.reason;
-        if (activeReader) {
-          try { await activeReader.cancel(); } catch (e) {}
-        }
-        initialChunkValue = null;
-        activeReader = null;
-
-        // Re-issue call to original model with fresh controller
-        const escalationController = new AbortController();
-        const onEscalationClose = () => escalationController.abort();
-        res.on('close', onEscalationClose);
-
-        try {
-          const reqBodyStr = JSON.stringify(req.body);
-          upstreamResponse = await fetch(upstreamUrl, {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              'content-length': String(Buffer.byteLength(reqBodyStr)),
-              'authorization': `Bearer ${realApiKey}`
-            },
-            body: reqBodyStr,
-            signal: escalationController.signal
-          });
-        } catch (escalationFetchErr) {
-          res.off('close', onEscalationClose);
-          console.error(`[Cascade Escalation Error] Session ${sessionId}: Re-issued call to original model failed:`, escalationFetchErr.message);
-
-          logRoutingDecisionAsync({
-            orgId,
-            developerKeyId,
-            sessionId,
-            category: routingRes.category,
-            originalModel,
-            finalModel: originalModel,
-            wasAutoRouted: true,
-            complexityScore: routingRes.complexityScore,
-            routingMiss: true,
-            escalatedToOriginal: true,
-            missReason: 'escalation_also_failed',
-            wastedCheapCostUsd,
-            wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
-          });
-
-          return res.status(502).json({ error: 'Proxy Cascade Escalation Error: Upstream service unavailable on original model fallback.' });
-        }
-
-        if (!upstreamResponse.ok) {
-          res.off('close', onClientClose);
-          const errorText = await upstreamResponse.text();
-          console.error(`[Cascade Escalation Error] Session ${sessionId}: Re-issued call to original model returned HTTP ${upstreamResponse.status}`);
-
-          logRoutingDecisionAsync({
-            orgId,
-            developerKeyId,
-            sessionId,
-            category: routingRes.category,
-            originalModel,
-            finalModel: originalModel,
-            wasAutoRouted: true,
-            complexityScore: routingRes.complexityScore,
-            routingMiss: true,
-            escalatedToOriginal: true,
-            missReason: 'escalation_also_failed',
-            wastedCheapCostUsd,
-            wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
-          });
-
-          return res.status(upstreamResponse.status).set('Content-Type', upstreamResponse.headers.get('content-type') || 'application/json').send(errorText);
-        }
-      } else {
-        // Initial chunk is valid! Save initial chunk to stream loop
-        initialChunkValue = firstChunkResult.value;
-      }
     }
 
     if (!upstreamResponse.ok) {
@@ -3257,9 +3142,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         const streamTransform = new GeminiToHubSseTransform();
         streamTransform.pipe(res);
 
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         const endPromise = new Promise(r => {
           streamTransform.once('end', r);
@@ -3267,16 +3151,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         });
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
             if (value) streamTransform.write(decoder.decode(value, { stream: true }));
           }
@@ -3292,9 +3167,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         const streamTransform = new AnthropicToHubSseTransform();
         streamTransform.pipe(res);
 
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         const endPromise = new Promise(r => {
           streamTransform.once('end', r);
@@ -3302,16 +3176,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         });
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
             if (value) streamTransform.write(decoder.decode(value, { stream: true }));
           }
@@ -3324,24 +3189,14 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         fullCompletionText = streamTransform.getFullText();
         aggregatedUsage = streamTransform.getAggregatedUsage();
       } else {
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
         let sseBuffer = '';
         streamChunkCount = 0;
 
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
 
             streamChunkCount++;
@@ -3431,7 +3286,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         res.end();
       }
 
-      console.log(`[DEBUG STREAM COMPLETE] Session ${sessionId}, shouldRoute: ${routingRes.shouldRoute}, wasEscalated: ${wasEscalated}`);
+      console.log(`[DEBUG STREAM COMPLETE] Session ${sessionId}, shouldRoute: ${routingRes.shouldRoute}`);
 
       logRequestAsync({
         orgId,
@@ -3444,9 +3299,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         usage: aggregatedUsage,
         projectName,
         attachedFilesMeta,
-        wastedCheapInputTokens,
-        wastedCheapOutputTokens,
-        wastedCheapCostUsd,
         contextCompacted: wasContextCompacted,
         chunkCount: streamChunkCount
       });
@@ -3475,13 +3327,9 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         });
       }
 
-      // PART B: Post-stream validation (async out-of-band telemetry only)
+      // Log routing decision (out-of-band telemetry)
       if (routingRes.shouldRoute) {
-        const postCheck = validatePostStreamOutput({ promptText, completionText: fullCompletionText, finishReason: streamFinishReason });
-        const finalMiss = wasEscalated || postCheck.isMiss;
-        const finalMissReason = wasEscalated ? escalationMissReason : postCheck.missReason;
-
-        await logRoutingDecisionAsync({
+        logRoutingDecisionAsync({
           orgId,
           developerKeyId,
           sessionId,
@@ -3489,12 +3337,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
           originalModel,
           finalModel: model,
           wasAutoRouted: true,
-          complexityScore: routingRes.complexityScore,
-          routingMiss: finalMiss,
-          escalatedToOriginal: wasEscalated,
-          missReason: finalMissReason,
-          wastedCheapCostUsd,
-          wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+          complexityScore: routingRes.complexityScore
         });
       }
 
@@ -3511,23 +3354,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       }
     } else {
       // Pure passthrough non-streaming response
-      let rawBody = '';
-      if (initialChunkValue) {
-        const decoder = new TextDecoder();
-        rawBody += decoder.decode(initialChunkValue, { stream: true });
-      }
-      if (activeReader) {
-        const decoder = new TextDecoder();
-        try {
-          while (true) {
-            const { done, value } = await activeReader.read();
-            if (done) break;
-            if (value) rawBody += decoder.decode(value, { stream: true });
-          }
-        } catch (e) {}
-      } else {
-        rawBody = await upstreamResponse.text();
-      }
+      const rawBody = await upstreamResponse.text();
 
       let responseData = {};
       try {
@@ -3574,9 +3401,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         usage: responseData.usage || null,
         projectName,
         attachedFilesMeta,
-        wastedCheapInputTokens,
-        wastedCheapOutputTokens,
-        wastedCheapCostUsd,
         contextCompacted: wasContextCompacted
       });
 
@@ -3605,10 +3429,6 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       }
 
       if (routingRes.shouldRoute) {
-        const postCheck = validatePostStreamOutput({ promptText, completionText, finishReason });
-        const finalMiss = wasEscalated || postCheck.isMiss;
-        const finalMissReason = wasEscalated ? escalationMissReason : postCheck.missReason;
-
         logRoutingDecisionAsync({
           orgId,
           developerKeyId,
@@ -3617,12 +3437,7 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
           originalModel,
           finalModel: model,
           wasAutoRouted: true,
-          complexityScore: routingRes.complexityScore,
-          routingMiss: finalMiss,
-          escalatedToOriginal: wasEscalated,
-          missReason: finalMissReason,
-          wastedCheapCostUsd,
-          wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+          complexityScore: routingRes.complexityScore
         });
       }
     }
@@ -3945,12 +3760,6 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
     res.on('close', onClientClose);
 
     let upstreamResponse;
-    let wasEscalated = false;
-    let escalationMissReason = null;
-    let wastedCheapInputTokens = 0;
-    let wastedCheapOutputTokens = 0;
-    let wastedCheapCostUsd = 0.0;
-    let initialChunkValue = null;
 
     const timeoutId = setTimeout(() => controller.abort(), 30000);
     if (timeoutId && typeof timeoutId.unref === 'function') timeoutId.unref();
@@ -3973,78 +3782,6 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
       clearTimeout(timeoutId);
     }
 
-    let activeReader = null;
-
-    // Pre-stream refusal check for auto-routed requests on anthropic-compatible endpoint
-    if (routingRes.shouldRoute && routingRes.targetModel && req.body.stream) {
-      const initialDecoder = new TextDecoder();
-      activeReader = upstreamResponse.body.getReader();
-      const firstChunkRes = await activeReader.read();
-
-      if (!firstChunkRes.done && firstChunkRes.value) {
-        initialChunkValue = firstChunkRes.value;
-        const initialChunkStr = initialDecoder.decode(firstChunkRes.value, { stream: true });
-        const refusalCheck = detectInitialRefusalOrFailure(initialChunkStr, upstreamResponse.status);
-
-        if (refusalCheck.isRefusalOrError) {
-          console.warn(`[Pre-Stream Refusal Intercepted] Session ${sessionId}: cheap model '${model}' refused/failed. Escalating to original model '${originalModel}'...`);
-          try {
-            await activeReader.cancel();
-          } catch (e) {}
-
-          wasEscalated = true;
-          escalationMissReason = refusalCheck.reason;
-          wastedCheapInputTokens = Math.max(10, Math.ceil(promptText.length / 4));
-          wastedCheapOutputTokens = Math.max(5, Math.ceil(initialChunkStr.length / 4));
-          wastedCheapCostUsd = calculateCost(routingRes.targetModel, wastedCheapInputTokens, wastedCheapOutputTokens, 0, 0, 'openai');
-
-          initialChunkValue = null;
-          activeReader = null;
-
-          model = originalModel;
-          req.body.model = originalModel;
-          targetProvider = getProviderForModel(originalModel);
-
-          // Reset upstream parameters for original model
-          if (targetProvider === 'anthropic') {
-            outgoingBody = req.body;
-            upstreamUrl = `${base}${cleanPath}${queryString}`;
-            headers = { ...req.headers };
-            delete headers.host;
-            delete headers['content-length'];
-            headers['x-api-key'] = realApiKey;
-            headers['anthropic-version'] = req.headers['anthropic-version'] || '2023-06-01';
-            delete headers['authorization'];
-          } else {
-            outgoingBody = anthropicRequestToHub(req.body);
-            upstreamUrl = `${cleanBase}/v1/chat/completions${queryString}`;
-            headers = {
-              'content-type': 'application/json',
-              'authorization': `Bearer ${realApiKey}`
-            };
-          }
-
-          controller = new AbortController();
-          const escalationTimeoutId = setTimeout(() => controller.abort(), 30000);
-          if (escalationTimeoutId && typeof escalationTimeoutId.unref === 'function') escalationTimeoutId.unref();
-
-          try {
-            upstreamResponse = await fetch(upstreamUrl, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify(outgoingBody),
-              signal: controller.signal
-            });
-          } catch (escErr) {
-            res.off('close', onClientClose);
-            throw escErr;
-          } finally {
-            clearTimeout(escalationTimeoutId);
-          }
-        }
-      }
-    }
-
     if (!upstreamResponse.ok) {
       res.off('close', onClientClose);
       const errorText = await upstreamResponse.text();
@@ -4059,14 +3796,14 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
       let fullCompletionText = '';
       let aggregatedUsage = null;
+      let streamChunkCountAnthropic = 0;
 
       if (targetProvider === 'openai' || targetProvider === 'deepseek' || targetProvider === 'moonshot' || targetProvider === 'modal') {
         const streamTransform = new HubToAnthropicSseTransform();
         streamTransform.pipe(res);
 
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         const endPromise = new Promise(r => {
           streamTransform.once('end', r);
@@ -4075,16 +3812,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
             if (value) streamTransform.write(decoder.decode(value, { stream: true }));
           }
@@ -4102,9 +3830,8 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         geminiTransform.pipe(hubToAnthropicTransform);
         hubToAnthropicTransform.pipe(res);
 
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         const endPromise = new Promise(r => {
           hubToAnthropicTransform.once('end', r);
@@ -4113,16 +3840,7 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
 
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
             if (value) geminiTransform.write(decoder.decode(value, { stream: true }));
           }
@@ -4136,24 +3854,14 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         aggregatedUsage = hubToAnthropicTransform.getAggregatedUsage();
       } else {
         // Native Anthropic SSE streaming
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
-        let streamChunkCountAnthropic = 0;
+        streamChunkCountAnthropic = 0;
 
         try {
           let currentEvent = '';
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
 
             streamChunkCountAnthropic++;
@@ -4214,9 +3922,6 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         usage: aggregatedUsage,
         projectName,
         attachedFilesMeta,
-        wastedCheapInputTokens,
-        wastedCheapOutputTokens,
-        wastedCheapCostUsd,
         contextCompacted: wasContextCompacted,
         chunkCount: streamChunkCountAnthropic,
         cacheTtl: selectedTtl
@@ -4296,9 +4001,6 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         usage: responseData.usage || null,
         projectName,
         attachedFilesMeta,
-        wastedCheapInputTokens,
-        wastedCheapOutputTokens,
-        wastedCheapCostUsd,
         contextCompacted: wasContextCompacted,
         cacheTtl: selectedTtl
       });
@@ -4341,23 +4043,6 @@ router.post(['/proxy/anthropic-compatible/*', '/proxy/anthropic/*'], async (req,
         });
       }
 
-      if (routingRes.shouldRoute) {
-        logRoutingDecisionAsync({
-          orgId,
-          developerKeyId,
-          sessionId,
-          category: routingRes.category,
-          originalModel,
-          finalModel: model,
-          wasAutoRouted: true,
-          complexityScore: routingRes.complexityScore,
-          routingMiss: wasEscalated,
-          escalatedToOriginal: wasEscalated,
-          missReason: escalationMissReason,
-          wastedCheapCostUsd,
-          wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
-        });
-      }
     }
 
   } catch (err) {
@@ -4604,12 +4289,6 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
     res.on('close', onClientClose);
 
     let upstreamResponse;
-    let wasEscalated = false;
-    let escalationMissReason = null;
-    let wastedCheapInputTokens = 0;
-    let wastedCheapOutputTokens = 0;
-    let wastedCheapCostUsd = 0.0;
-    let initialChunkValue = null;
 
     const timeoutId = setTimeout(() => controller.abort(), 30000);
     if (timeoutId && typeof timeoutId.unref === 'function') timeoutId.unref();
@@ -4630,59 +4309,6 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
       throw fetchErr;
     } finally {
       clearTimeout(timeoutId);
-    }
-
-    let activeReader = null;
-
-    // 8. Pre-Stream Refusal Interception & Cascade Escalation
-    if (routingRes.shouldRoute && routingRes.targetModel && isStream) {
-      const initialDecoder = new TextDecoder();
-      activeReader = upstreamResponse.body.getReader();
-      const firstChunkRes = await activeReader.read();
-
-      if (!firstChunkRes.done && firstChunkRes.value) {
-        initialChunkValue = firstChunkRes.value;
-        const initialChunkStr = initialDecoder.decode(firstChunkRes.value, { stream: true });
-        const refusalCheck = detectInitialRefusalOrFailure(initialChunkStr, upstreamResponse.status);
-
-        if (refusalCheck.isRefusal || refusalCheck.isRefusalOrError) {
-          console.warn(`[Pre-Stream Refusal Intercepted] Session ${sessionId}: cheap model '${model}' refused/failed. Escalating to original model '${originalModel}'...`);
-          try {
-            await activeReader.cancel();
-          } catch (e) {}
-
-          wasEscalated = true;
-          escalationMissReason = refusalCheck.reason;
-          wastedCheapInputTokens = Math.max(10, Math.ceil(promptText.length / 4));
-          wastedCheapOutputTokens = Math.max(5, Math.ceil(initialChunkStr.length / 4));
-          wastedCheapCostUsd = calculateCost(routingRes.targetModel, wastedCheapInputTokens, wastedCheapOutputTokens, 0, 0, targetProvider);
-
-          initialChunkValue = null;
-          activeReader = null;
-
-          model = originalModel;
-          targetProvider = getProviderForModel(originalModel);
-          buildUpstreamConfig(targetProvider, model, (upstream_base_url || 'https://generativelanguage.googleapis.com').replace(/\/+$/, ''), decrypt(encrypted_upstream_api_key));
-
-          controller = new AbortController();
-          const escalationTimeoutId = setTimeout(() => controller.abort(), 30000);
-          if (escalationTimeoutId && typeof escalationTimeoutId.unref === 'function') escalationTimeoutId.unref();
-
-          try {
-            upstreamResponse = await fetch(upstreamUrl, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify(outgoingBody),
-              signal: controller.signal
-            });
-          } catch (escErr) {
-            res.off('close', onClientClose);
-            throw escErr;
-          } finally {
-            clearTimeout(escalationTimeoutId);
-          }
-        }
-      }
     }
 
     if (!upstreamResponse.ok) {
@@ -4706,9 +4332,8 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
         const streamTransform = new HubToGeminiSseTransform();
         streamTransform.pipe(res);
 
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         const endPromise = new Promise(r => {
           streamTransform.once('end', r);
@@ -4717,16 +4342,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
 
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
             if (value) streamTransform.write(decoder.decode(value, { stream: true }));
           }
@@ -4745,9 +4361,8 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
         anthropicToHubTransform.pipe(hubToGeminiTransform);
         hubToGeminiTransform.pipe(res);
 
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         const endPromise = new Promise(r => {
           hubToGeminiTransform.once('end', r);
@@ -4756,16 +4371,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
 
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
             if (value) anthropicToHubTransform.write(decoder.decode(value, { stream: true }));
           }
@@ -4780,22 +4386,12 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
 
       } else {
         // Native Gemini SSE Passthrough
-        const reader = activeReader || upstreamResponse.body.getReader();
+        const reader = upstreamResponse.body.getReader();
         const decoder = new TextDecoder();
-        let isFirstChunk = true;
 
         try {
           while (true) {
-            let value, done;
-            if (isFirstChunk && initialChunkValue) {
-              value = initialChunkValue;
-              done = false;
-              isFirstChunk = false;
-            } else {
-              const resChunk = await reader.read();
-              value = resChunk.value;
-              done = resChunk.done;
-            }
+            const { value, done } = await reader.read();
             if (done) break;
 
             if (!res.writableEnded) {
@@ -4852,10 +4448,7 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
         completionText: fullCompletionText,
         usage: aggregatedUsage,
         projectName,
-        attachedFilesMeta,
-        wastedCheapInputTokens,
-        wastedCheapOutputTokens,
-        wastedCheapCostUsd
+        attachedFilesMeta
       });
 
     } else {
@@ -4899,29 +4492,21 @@ router.all('/proxy/gemini-compatible/*', async (req, res) => {
         completionText: textContent,
         usage,
         projectName,
-        attachedFilesMeta,
-        wastedCheapInputTokens,
-        wastedCheapOutputTokens,
-        wastedCheapCostUsd
+        attachedFilesMeta
       });
     }
 
-    // 10. Log Out-of-band Routing Decision if Auto-Routed or Escalated
-    if (routingRes.shouldRoute || wasEscalated) {
+    // 10. Log Out-of-band Routing Decision if Auto-Routed
+    if (routingRes.shouldRoute) {
       logRoutingDecisionAsync({
         orgId,
         developerKeyId,
         sessionId,
         category: routingRes.category || 'general',
         originalModel,
-        finalModel: wasEscalated ? originalModel : model,
-        wasAutoRouted: !wasEscalated,
-        complexityScore: routingRes.complexityScore || 1,
-        routingMiss: wasEscalated,
-        escalatedToOriginal: wasEscalated,
-        missReason: escalationMissReason,
-        wastedCheapCostUsd,
-        wastedCheapTokens: wastedCheapInputTokens + wastedCheapOutputTokens
+        finalModel: model,
+        wasAutoRouted: true,
+        complexityScore: routingRes.complexityScore || 1
       });
     }
 

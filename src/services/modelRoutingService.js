@@ -382,64 +382,6 @@ export function calculateSavings(actualModel, suggestedModel, inputTokens = 1000
   };
 }
 
-/**
- * Detects initial pre-stream refusal language or explicit upstream failure signals in initial chunk(s).
- */
-export function detectInitialRefusalOrFailure(initialChunkText, statusCode = 200) {
-  if (statusCode >= 400) {
-    return { isRefusal: true, reason: `http_error_${statusCode}` };
-  }
-
-  if (!initialChunkText || typeof initialChunkText !== 'string') {
-    return { isRefusal: true, reason: 'empty_initial_chunk' };
-  }
-
-  const clean = initialChunkText.trim().toLowerCase();
-
-  if (clean.length === 0) {
-    return { isRefusal: true, reason: 'empty_initial_chunk' };
-  }
-
-  const refusalRegex = /\b(cannot assist|unable to process|as an ai|i apologize, but i cannot|cannot fulfill|unsupported request|i cannot fulfill this|i am unable to help|sorry, but i cannot)\b/i;
-
-  if (refusalRegex.test(clean)) {
-    return { isRefusal: true, reason: 'pre_stream_refusal' };
-  }
-
-  return { isRefusal: false, reason: null };
-}
-
-/**
- * Post-hoc validation for routed completions after stream completion.
- * Checks for failures visible only at completion (malformed JSON, unexpected truncation).
- */
-export function validatePostStreamOutput({ promptText, completionText, finishReason }) {
-  if (!completionText || typeof completionText !== 'string') {
-    return { isMiss: true, missReason: 'empty_completion' };
-  }
-
-  // 1. Truncation check
-  if (finishReason === 'length') {
-    return { isMiss: true, missReason: 'token_limit_truncated' };
-  }
-
-  // 2. Structured output JSON check
-  const expectsJson = /\b(json|schema|format json|output json|return json)\b/i.test(promptText || '');
-  if (expectsJson) {
-    const firstBrace = completionText.indexOf('{');
-    const lastBrace = completionText.lastIndexOf('}');
-    if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-      return { isMiss: true, missReason: 'malformed_json' };
-    }
-    try {
-      JSON.parse(completionText.slice(firstBrace, lastBrace + 1));
-    } catch (e) {
-      return { isMiss: true, missReason: 'malformed_json' };
-    }
-  }
-
-  return { isMiss: false, missReason: null };
-}
 
 /**
  * Helper to identify model provider string from model name.
@@ -942,13 +884,7 @@ export async function logRoutingDecisionAsync({
   wasAutoRouted,
   complexityScore = 1,
   inputTokens = 1000,
-  outputTokens = 500,
-  routingMiss = false,
-  escalatedToOriginal = false,
-  missReason = null,
-  wastedCheapCostUsd = 0.0,
-  wastedCheapTokens = 0,
-  reasonCode = 'routed_successfully'
+  outputTokens = 500
 }) {
   try {
     const { savingsPct, savingsUsd } = calculateSavings(originalModel, finalModel, inputTokens, outputTokens);
@@ -957,9 +893,8 @@ export async function logRoutingDecisionAsync({
       `INSERT INTO public.routing_suggestions_log (
         org_id, developer_key_id, session_id, category, actual_model, suggested_model,
         estimated_savings_pct, estimated_savings_usd, user_accepted, complexity_score,
-        original_model, final_model, was_auto_routed, routing_miss, escalated_to_original,
-        miss_reason, wasted_cheap_cost_usd, wasted_cheap_tokens
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+        original_model, final_model, was_auto_routed
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         orgId,
         developerKeyId,
@@ -973,12 +908,7 @@ export async function logRoutingDecisionAsync({
         complexityScore,
         originalModel,
         finalModel,
-        wasAutoRouted,
-        routingMiss,
-        escalatedToOriginal,
-        missReason || reasonCode,
-        wastedCheapCostUsd,
-        wastedCheapTokens
+        wasAutoRouted
       ]
     );
   } catch (err) {

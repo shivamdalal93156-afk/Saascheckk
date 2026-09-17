@@ -204,11 +204,8 @@ export function validateClaim(claimObj, evidencePacket) {
 
   for (const session of citedSessions) {
     const s = session.waste_signals;
-    if (category === 'DEBUG_LOOP' && (s.loop_waste_usd > 0 || s.session_termination_flagged)) {
-      categorySignalFired = true;
-    } else if (category === 'CACHE_MISS' && s.missed_cache_savings_usd > 0) {
-      categorySignalFired = true;
-    } else if (category === 'DISCARDED_OUTPUT' && s.discarded_output_usd > 0) {
+    // DEBUG_LOOP and DISCARDED_OUTPUT claim types removed from weekly digest
+    if (category === 'CACHE_MISS' && s.missed_cache_savings_usd > 0) {
       categorySignalFired = true;
     } else if (category === 'OVER_PROMPTING' && s.potential_optimization_usd > 0) {
       categorySignalFired = true;
@@ -287,12 +284,9 @@ export function validateClaim(claimObj, evidencePacket) {
 
     for (const s of citedSessions) {
       maxAllowedWaste += s.waste_signals.total_waste_detected_usd;
-      if (category === 'DEBUG_LOOP') {
-        categoryAllowedWaste += s.waste_signals.loop_waste_usd;
-      } else if (category === 'CACHE_MISS') {
+      // DEBUG_LOOP and DISCARDED_OUTPUT claim types removed
+      if (category === 'CACHE_MISS') {
         categoryAllowedWaste += s.waste_signals.missed_cache_savings_usd;
-      } else if (category === 'DISCARDED_OUTPUT') {
-        categoryAllowedWaste += s.waste_signals.discarded_output_usd;
       } else if (category === 'OVER_PROMPTING') {
         categoryAllowedWaste += s.waste_signals.potential_optimization_usd;
       }
@@ -322,290 +316,56 @@ export function validateClaim(claimObj, evidencePacket) {
 
 /**
  * Deterministically composes a founder-friendly narrative summary paragraph strictly from
- * validated grounded claims and session evidence totals. Zero extra LLM calls, zero hallucination risk.
+ * spend breakdown and model auto-routing summary metrics. Zero LLM calls, zero hallucination risk.
  */
-export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, sessionCount = 0, modelRoutingSummary = null) {
-  const claims = Array.isArray(groundedClaims) ? groundedClaims : (groundedClaims?.claims || []);
-  const totalWaste = typeof totalWasteAnalyzed === 'number' ? totalWasteAnalyzed : parseFloat(totalWasteAnalyzed || 0);
+export function composeNarrativeSummary(groundedClaims, totalWasteAnalyzed = 0, sessionCount = 0, modelRoutingSummary = null, spendBreakdown = null) {
+  let routingSummary = modelRoutingSummary;
+  let spend = spendBreakdown;
+
+  // Support flexible argument positions: composeNarrativeSummary(routingSummary, spendBreakdown)
+  if (groundedClaims && typeof groundedClaims === 'object' && !Array.isArray(groundedClaims)) {
+    if ('total_spend_usd' in groundedClaims || 'narrative_insight' in groundedClaims) {
+      spend = groundedClaims;
+      routingSummary = totalWasteAnalyzed;
+    } else if ('total_evaluations' in groundedClaims) {
+      routingSummary = groundedClaims;
+      spend = totalWasteAnalyzed;
+    }
+  }
 
   let routingText = '';
-  if (modelRoutingSummary && typeof modelRoutingSummary === 'object' && modelRoutingSummary.total_auto_routed > 0) {
-    const escCount = modelRoutingSummary.cascade_escalations?.count || 0;
+  if (routingSummary && typeof routingSummary === 'object' && routingSummary.total_auto_routed > 0) {
+    const escCount = routingSummary.cascade_escalations?.count || 0;
     const escText = escCount > 0 ? ` (${escCount} cascade escalation${escCount === 1 ? '' : 's'})` : '';
-    const savingsVal = parseFloat(modelRoutingSummary.aggregate_routing_savings_usd || 0);
-    routingText = ` Additionally, SaaSCheck's model auto-router evaluated ${modelRoutingSummary.total_evaluations} requests and auto-routed ${modelRoutingSummary.total_auto_routed} tasks to cheaper models, saving an estimated $${savingsVal.toFixed(4)}${escText}.`;
+    const savingsVal = parseFloat(routingSummary.aggregate_routing_savings_usd || 0);
+    routingText = ` Additionally, SaaSCheck's model auto-router evaluated ${routingSummary.total_evaluations} requests and auto-routed ${routingSummary.total_auto_routed} tasks to cheaper models, saving an estimated $${savingsVal.toFixed(4)}${escText}.`;
   }
 
-  if (!claims || claims.length === 0) {
-    const sLabel = sessionCount === 1 ? '1 active development session' : `${sessionCount || 'all'} active development sessions`;
-    return `This week your organization logged $${totalWaste.toFixed(4)} across ${sLabel} with zero flagged AI waste patterns. All prompt interactions met efficiency standards.${routingText}`;
-  }
-
-  // Aggregate stats by category
-  const categories = {
-    DEBUG_LOOP: { count: 0, label: 'prompt retry loops' },
-    CACHE_MISS: { count: 0, label: 'missed prompt caching opportunities' },
-    DISCARDED_OUTPUT: { count: 0, label: 'discarded AI completion outputs' },
-    OVER_PROMPTING: { count: 0, label: 'over-prompting overhead' },
-    IRRELEVANT_FILE_INCLUSION: { count: 0, label: 'unused file bloat' }
-  };
-
-  const citedSessionIds = new Set();
-
-  for (const claim of claims) {
-    const cat = (claim.category_enum || '').toUpperCase();
-    if (categories[cat]) {
-      categories[cat].count++;
-    }
-    if (Array.isArray(claim.evidence_row_ids)) {
-      claim.evidence_row_ids.forEach(id => citedSessionIds.add(id));
-    }
-  }
-
-  const activeSessionsCount = sessionCount > 0 ? sessionCount : (citedSessionIds.size > 0 ? citedSessionIds.size : 1);
-  const sessionText = activeSessionsCount === 1 ? '1 session' : `${activeSessionsCount} sessions`;
-
-  // Build category sentences
-  const catSummaries = [];
-  if (categories.DEBUG_LOOP.count > 0) {
-    const verb = categories.DEBUG_LOOP.count === 1 ? 'was' : 'were';
-    const pLabel = categories.DEBUG_LOOP.count === 1 ? '1 prompt loop pattern' : `${categories.DEBUG_LOOP.count} prompt loop patterns`;
-    catSummaries.push(`${pLabel} ${verb} flagged`);
-  }
-  if (categories.CACHE_MISS.count > 0) {
-    const verb = categories.CACHE_MISS.count === 1 ? 'was' : 'were';
-    const pLabel = categories.CACHE_MISS.count === 1 ? '1 cache miss opportunity' : `${categories.CACHE_MISS.count} cache miss opportunities`;
-    catSummaries.push(`${pLabel} ${verb} identified`);
-  }
-  if (categories.DISCARDED_OUTPUT.count > 0) {
-    const verb = categories.DISCARDED_OUTPUT.count === 1 ? 'was' : 'were';
-    const pLabel = categories.DISCARDED_OUTPUT.count === 1 ? '1 discarded output turn' : `${categories.DISCARDED_OUTPUT.count} discarded output turns`;
-    catSummaries.push(`${pLabel} ${verb} recorded`);
-  }
-  if (categories.OVER_PROMPTING.count > 0) {
-    const verb = categories.OVER_PROMPTING.count === 1 ? 'was' : 'were';
-    const pLabel = categories.OVER_PROMPTING.count === 1 ? '1 over-prompting instance' : `${categories.OVER_PROMPTING.count} over-prompting instances`;
-    catSummaries.push(`${pLabel} ${verb} detected`);
-  }
-
-  let patternText = '';
-  if (catSummaries.length === 1) {
-    patternText = ` Specifically, ${catSummaries[0]}.`;
-  } else if (catSummaries.length > 1) {
-    patternText = ` Specifically, ${catSummaries.slice(0, -1).join(', ')}, and ${catSummaries[catSummaries.length - 1]}.`;
-  }
-
-  const claimCountText = claims.length === 1 ? '1 validated waste claim' : `${claims.length} validated waste claims`;
-
-  return `This week your team logged $${totalWaste.toFixed(4)} in analyzed AI spend across ${sessionText}, yielding ${claimCountText}.${patternText}${routingText}`;
-}
-
-async function callDigestLLMApi(apiKey, provider, systemPrompt, userPrompt) {
-  const p = (provider || 'deepseek').toLowerCase();
-  if (p === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey}`;
-    const res = await fetchWithRetry(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-      })
-    }, 2, 1000);
-    if (!res.ok) {
-      throw new Error(`Gemini API returned HTTP ${res.status}: ${await res.text()}`);
-    }
-    const data = await res.json();
-    return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  } else if (p === 'openrouter') {
-    const res = await fetchWithRetry('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model: 'google/gemini-flash-1.5',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.1,
-        response_format: { type: 'json_object' }
-      })
-    }, 2, 1000);
-    if (!res.ok) {
-      throw new Error(`OpenRouter API returned HTTP ${res.status}: ${await res.text()}`);
-    }
-    const data = await res.json();
-    return data.choices?.[0]?.message?.content || '';
-  } else {
-    const endpoint = p === 'openai' 
-      ? 'https://api.openai.com/v1/chat/completions' 
-      : 'https://api.deepseek.com/chat/completions';
-    const model = p === 'openai' ? 'gpt-4o-mini' : 'deepseek-v4-flash';
-
-    const res = await fetchWithRetry(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.1,
-        response_format: { type: 'json_object' }
-      })
-    }, 2, 1000);
-    if (!res.ok) {
-      throw new Error(`LLM API returned HTTP ${res.status}: ${await res.text()}`);
-    }
-    const data = await res.json();
-    return data.choices?.[0]?.message?.content || '';
-  }
+  const spendText = spend?.narrative_insight || 'No API model spend recorded for this week.';
+  return `${spendText}${routingText}`;
 }
 
 /**
- * Generates schema-grounded AI weekly digest for an organization.
+ * Generates weekly digest for an organization.
+ * Claims generation is deprecated and removed; stores spend breakdown and model routing summary.
  */
 export async function generateWeeklyDigestForOrg(orgId) {
-  const evidencePacket = await buildEvidencePacket(orgId, 5);
   const routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
-
-  if (!evidencePacket.sessions || evidencePacket.sessions.length === 0) {
-    console.log(`[Weekly Digest] No wasted sessions found for org ${orgId}. Skipping digest generation.`);
-    return null;
-  }
-
-  const totalWasteAnalyzed = evidencePacket.sessions.reduce(
-    (sum, s) => sum + s.waste_signals.total_waste_detected_usd, 0
-  );
-
-  // Coupled Platform Key & Provider Derivation (§4.1 / §6.3)
-  let apiKey = null;
-  let provider = null;
-
-  if (process.env.SAASCHECK_ANALYSIS_API_KEY && process.env.SAASCHECK_ANALYSIS_API_KEY !== 'sk-ds-mock-platform-key') {
-    apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
-    provider = (process.env.ANALYSIS_PROVIDER || 'deepseek').toLowerCase();
-  } else if (process.env.DEEPSEEK_API_KEY) {
-    apiKey = process.env.DEEPSEEK_API_KEY;
-    provider = 'deepseek';
-  } else if (process.env.OPENAI_API_KEY) {
-    apiKey = process.env.OPENAI_API_KEY;
-    provider = 'openai';
-    console.warn('[Weekly Digest AI] Warning: SAASCHECK_ANALYSIS_API_KEY (DeepSeek) not found. Falling back off-spec to OPENAI_API_KEY.');
-  }
-
-  let finalClaimsToSave = [];
-
-  if (apiKey) {
-    const maxAttempts = 3;
-    let attemptErrors = [];
-
-    const systemPrompt = `You are an AI Cost Digest generator. Output STRICT JSON with format: {"claims": [{"claim": "prose statement", "evidence_row_ids": ["session_id"], "category_enum": "DEBUG_LOOP|CACHE_MISS|DISCARDED_OUTPUT|OVER_PROMPTING", "confidence": 0.95}]}.
-Available categories: DEBUG_LOOP, CACHE_MISS, DISCARDED_OUTPUT, OVER_PROMPTING. Do NOT use IRRELEVANT_FILE_INCLUSION.
-Every claim MUST cite valid evidence_row_id session_ids and be strictly grounded in the prompt snippets provided.
-CRITICAL GROUNDING REQUIREMENT: Use exact words and phrases from the cited prompt_snippets in your claim text. Ensure at least 75% of the descriptive words in your claim are drawn directly from the prompt snippet text for that session. Include dollar waste amounts like $1.13 if applicable.`;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      if (attempt > 1) {
-        console.log(`[Weekly Digest AI] Grounding retry attempt ${attempt}/${maxAttempts}...`);
-      }
-
-      try {
-        const userPrompt = `Evidence Packet:\n${JSON.stringify(evidencePacket, null, 2)}\n\nGenerate grounded claims adhering strictly to output schema.`;
-        const resText = await callDigestLLMApi(apiKey, provider, systemPrompt, userPrompt);
-
-        let parsed = null;
-        try {
-          parsed = JSON.parse(resText);
-        } catch (e) {
-          const match = resText.match(/\{[\s\S]*\}/);
-          if (match) parsed = JSON.parse(match[0]);
-        }
-
-        if (parsed && (Array.isArray(parsed) || Array.isArray(parsed.claims))) {
-          const claims = Array.isArray(parsed) ? parsed : parsed.claims;
-          let allGrounded = true;
-          let failReason = '';
-
-          for (const c of claims) {
-            const vRes = validateClaim(c, evidencePacket);
-            if (!vRes.isValid) {
-              allGrounded = false;
-              failReason = vRes.reason;
-              break;
-            }
-            c.grounding_ratio = vRes.ratio !== undefined ? vRes.ratio : 1.0;
-          }
-
-          if (allGrounded) {
-            finalClaimsToSave = claims;
-            break;
-          } else {
-            console.log(`[Weekly Digest AI] Grounding validation failed: ${failReason}`);
-            attemptErrors.push(`Attempt ${attempt} grounding validation failed: ${failReason}`);
-          }
-        }
-      } catch (err) {
-        attemptErrors.push(`Attempt ${attempt} LLM call error: ${err.message}`);
-        if (provider === 'gemini' && process.env.OPENROUTER_KEY_4) {
-          apiKey = process.env.OPENROUTER_KEY_4;
-          provider = 'openrouter';
-        }
-      }
-    }
-  }
-
-  // Fallback: If no API key or all attempts failed, generate mechanical grounded claims from evidence packet
-  if (!finalClaimsToSave || finalClaimsToSave.length === 0) {
-    console.warn('[Weekly Digest AI] Using mechanical fallback claims generation.');
-    finalClaimsToSave = evidencePacket.sessions.map(s => {
-      let topCategory = 'DEBUG_LOOP';
-      let maxCatWaste = s.waste_signals.loop_waste_usd;
-
-      if (s.waste_signals.missed_cache_savings_usd > maxCatWaste) {
-        topCategory = 'CACHE_MISS';
-        maxCatWaste = s.waste_signals.missed_cache_savings_usd;
-      }
-      if (s.waste_signals.discarded_output_usd > maxCatWaste) {
-        topCategory = 'DISCARDED_OUTPUT';
-        maxCatWaste = s.waste_signals.discarded_output_usd;
-      }
-      if (s.waste_signals.potential_optimization_usd > maxCatWaste) {
-        topCategory = 'OVER_PROMPTING';
-        maxCatWaste = s.waste_signals.potential_optimization_usd;
-      }
-
-      const snippet = s.prompt_snippets?.[0]?.sanitized_snippet || 'development interaction';
-      return {
-        claim: `Session ${s.evidence_row_id.slice(0, 8)} in project '${s.project_name}' accumulated $${s.waste_signals.total_waste_detected_usd.toFixed(4)} in detected waste originating from ${topCategory.toLowerCase().replace('_', ' ')} around snippet: "${snippet}".`,
-        evidence_row_ids: [s.evidence_row_id],
-        category_enum: topCategory,
-        grounding_ratio: 1.0,
-        confidence: 0.95
-      };
-    });
-  }
+  const spendBreakdown = await fetchWeeklySpendBreakdown(orgId, 7);
 
   const now = new Date();
   const day = now.getDay();
   const diff = now.getDate() - day + (day === 0 ? -6 : 1);
   const monday = new Date(now.setDate(diff)).toISOString().split('T')[0];
 
-  // Compose narrative summary deterministically from validated claims and routing summary
-  const claimsList = Array.isArray(finalClaimsToSave) ? finalClaimsToSave : (finalClaimsToSave?.claims || []);
-  const narrativeSummary = composeNarrativeSummary(claimsList, totalWasteAnalyzed, evidencePacket.sessions.length, routingSummary);
+  const narrativeSummary = composeNarrativeSummary([], 0, 0, routingSummary, spendBreakdown);
 
-  const payloadToStore = Array.isArray(finalClaimsToSave)
-    ? { narrative_summary: narrativeSummary, claims: finalClaimsToSave, model_routing_summary: routingSummary }
-    : { narrative_summary: narrativeSummary, model_routing_summary: routingSummary, ...finalClaimsToSave };
+  const payloadToStore = {
+    narrative_summary: narrativeSummary,
+    model_routing_summary: routingSummary,
+    spend_breakdown: spendBreakdown,
+    claims: [] // Intentionally deprecated: claims section removed
+  };
 
   // Upsert into weekly_digests
   await query(
@@ -617,10 +377,197 @@ CRITICAL GROUNDING REQUIREMENT: Use exact words and phrases from the cited promp
        grounded_claims_json = EXCLUDED.grounded_claims_json,
        total_waste_analyzed_usd = EXCLUDED.total_waste_analyzed_usd,
        created_at = NOW()`,
-    [orgId, monday, JSON.stringify(payloadToStore), totalWasteAnalyzed]
+    [orgId, monday, JSON.stringify(payloadToStore), 0]
   );
 
   return getLatestWeeklyInsights(orgId);
+}
+
+/**
+ * Fetches real weekly spend breakdown grouped by provider and model with week-over-week (WoW) comparison.
+ * Zero-to-nonzero and zero-to-zero edge cases are explicitly guarded.
+ */
+export async function fetchWeeklySpendBreakdown(orgId, days = 7, referenceDate = null) {
+  const daysInt = parseInt(days, 10) || 7;
+  const doubleDays = daysInt * 2;
+
+  try {
+    let whereClause = `org_id = $1 AND created_at >= NOW() - INTERVAL '${doubleDays} days'`;
+    let currentFilter = `WHERE created_at >= NOW() - INTERVAL '${daysInt} days'`;
+    let prevFilter = `WHERE created_at >= NOW() - INTERVAL '${doubleDays} days' AND created_at < NOW() - INTERVAL '${daysInt} days'`;
+    const params = [orgId];
+
+    if (referenceDate) {
+      const ref = new Date(referenceDate);
+      if (!isNaN(ref.getTime())) {
+        params.push(ref.toISOString());
+        whereClause = `org_id = $1 AND created_at >= $2::timestamp with time zone - INTERVAL '${daysInt} days' AND created_at < $2::timestamp with time zone + INTERVAL '${daysInt} days'`;
+        currentFilter = `WHERE created_at >= $2::timestamp with time zone AND created_at < $2::timestamp with time zone + INTERVAL '${daysInt} days'`;
+        prevFilter = `WHERE created_at >= $2::timestamp with time zone - INTERVAL '${daysInt} days' AND created_at < $2::timestamp with time zone`;
+      }
+    }
+
+    const sql = `
+      SELECT 
+        COALESCE(provider, 'unknown') as provider,
+        COALESCE(model, 'unknown') as model,
+        COALESCE(SUM(cost_usd) FILTER (${currentFilter}), 0)::numeric as current_week_spend,
+        COUNT(*) FILTER (${currentFilter})::integer as current_week_requests,
+        COALESCE(SUM(cost_usd) FILTER (${prevFilter}), 0)::numeric as prev_week_spend,
+        COUNT(*) FILTER (${prevFilter})::integer as prev_week_requests,
+        (
+          SELECT project_name 
+          FROM public.prompt_logs p2 
+          WHERE p2.org_id = $1 
+            AND p2.provider = prompt_logs.provider 
+            AND p2.model = prompt_logs.model 
+            AND ${referenceDate ? `p2.created_at >= $2::timestamp with time zone AND p2.created_at < $2::timestamp with time zone + INTERVAL '${daysInt} days'` : `p2.created_at >= NOW() - INTERVAL '${daysInt} days'`}
+          GROUP BY project_name 
+          ORDER BY SUM(cost_usd) DESC 
+          LIMIT 1
+        ) as primary_project
+      FROM public.prompt_logs
+      WHERE ${whereClause}
+      GROUP BY provider, model
+      HAVING COUNT(*) > 0
+      ORDER BY current_week_spend DESC, prev_week_spend DESC
+    `;
+
+    const dbRes = await query(sql, params);
+    const rows = dbRes.rows || [];
+
+    let totalCurrentSpend = 0;
+    let totalPrevSpend = 0;
+    let totalCurrentRequests = 0;
+    let totalPrevRequests = 0;
+
+    // Group by provider
+    const providerMap = {};
+    let topSurgeModel = null;
+    let maxIncreaseUsd = 0;
+
+    for (const r of rows) {
+      const cSpend = parseFloat(r.current_week_spend || 0);
+      const pSpend = parseFloat(r.prev_week_spend || 0);
+      const cReq = parseInt(r.current_week_requests || 0, 10);
+      const pReq = parseInt(r.prev_week_requests || 0, 10);
+
+      totalCurrentSpend += cSpend;
+      totalPrevSpend += pSpend;
+      totalCurrentRequests += cReq;
+      totalPrevRequests += pReq;
+
+      const diffUsd = cSpend - pSpend;
+      if (diffUsd > maxIncreaseUsd) {
+        maxIncreaseUsd = diffUsd;
+        topSurgeModel = {
+          provider: r.provider,
+          model: r.model,
+          increase_usd: Number(diffUsd.toFixed(4)),
+          current_spend: Number(cSpend.toFixed(4)),
+          project_name: r.primary_project && r.primary_project !== 'default' ? r.primary_project : null
+        };
+      }
+
+      const pKey = (r.provider || 'unknown').toLowerCase();
+      if (!providerMap[pKey]) {
+        providerMap[pKey] = {
+          provider: r.provider,
+          total_spend_usd: 0,
+          total_requests: 0,
+          models: []
+        };
+      }
+
+      providerMap[pKey].total_spend_usd += cSpend;
+      providerMap[pKey].total_requests += cReq;
+      providerMap[pKey].models.push({
+        model: r.model,
+        spend_usd: Number(cSpend.toFixed(4)),
+        requests: cReq,
+        prev_spend_usd: Number(pSpend.toFixed(4)),
+        prev_requests: pReq,
+        primary_project: r.primary_project || null
+      });
+    }
+
+    const providers = Object.values(providerMap).map(p => ({
+      ...p,
+      total_spend_usd: Number(p.total_spend_usd.toFixed(4))
+    }));
+
+    totalCurrentSpend = Number(totalCurrentSpend.toFixed(4));
+    totalPrevSpend = Number(totalPrevSpend.toFixed(4));
+
+    // Calculate WoW percentage and trend with complete edge-case guards
+    let wowChangePct = 0;
+    let trend = 'steady'; // 'increase' | 'decrease' | 'steady' | 'new' | 'zero'
+    let narrativeInsight = '';
+
+    if (totalCurrentSpend === 0 && totalPrevSpend === 0) {
+      // EDGE CASE B: Zero-to-zero
+      trend = 'zero';
+      wowChangePct = 0;
+      narrativeInsight = 'No API model spend recorded for this week.';
+    } else if (totalPrevSpend === 0 && totalCurrentSpend > 0) {
+      // EDGE CASE A: Zero-to-nonzero (New activity)
+      trend = 'new';
+      wowChangePct = 100;
+      const driverPart = topSurgeModel
+        ? `, primarily driven by ${topSurgeModel.model}${topSurgeModel.project_name ? ` in '${topSurgeModel.project_name}'` : ''}`
+        : '';
+      narrativeInsight = `Spend totaled $${totalCurrentSpend.toFixed(2)} this week across ${totalCurrentRequests} request${totalCurrentRequests === 1 ? '' : 's'} (new activity this period${driverPart}).`;
+    } else if (totalCurrentSpend === 0 && totalPrevSpend > 0) {
+      // Nonzero to zero
+      trend = 'decrease';
+      wowChangePct = -100;
+      narrativeInsight = `Spend dropped 100% this week (down from $${totalPrevSpend.toFixed(2)} to $0.00).`;
+    } else {
+      // Normal comparison
+      const rawPct = ((totalCurrentSpend - totalPrevSpend) / totalPrevSpend) * 100;
+      wowChangePct = Number(rawPct.toFixed(1));
+
+      if (wowChangePct > 15) {
+        trend = 'increase';
+        const driverPart = topSurgeModel
+          ? `, primarily driven by increased ${topSurgeModel.model} usage${topSurgeModel.project_name ? ` in '${topSurgeModel.project_name}'` : ''}`
+          : '';
+        narrativeInsight = `Spend rose ${Math.round(wowChangePct)}% this week${driverPart}.`;
+      } else if (wowChangePct < -15) {
+        trend = 'decrease';
+        narrativeInsight = `Spend decreased ${Math.round(Math.abs(wowChangePct))}% this week compared to last week ($${totalCurrentSpend.toFixed(2)} vs $${totalPrevSpend.toFixed(2)}).`;
+      } else {
+        trend = 'steady';
+        const sign = wowChangePct > 0 ? '+' : '';
+        narrativeInsight = `Spend remained steady this week ($${totalCurrentSpend.toFixed(2)} vs $${totalPrevSpend.toFixed(2)} last week, a ${sign}${Math.round(wowChangePct)}% change).`;
+      }
+    }
+
+    return {
+      total_spend_usd: totalCurrentSpend,
+      prev_week_spend_usd: totalPrevSpend,
+      total_requests: totalCurrentRequests,
+      prev_requests: totalPrevRequests,
+      wow_change_pct: wowChangePct,
+      wow_trend: trend,
+      top_driver: topSurgeModel,
+      narrative_insight: narrativeInsight,
+      providers
+    };
+  } catch (err) {
+    console.error('[Weekly Digest] Error fetching weekly spend breakdown:', err.message);
+    return {
+      total_spend_usd: 0,
+      prev_week_spend_usd: 0,
+      total_requests: 0,
+      prev_requests: 0,
+      wow_change_pct: 0,
+      wow_trend: 'zero',
+      top_driver: null,
+      narrative_insight: 'No API model spend recorded for this week.',
+      providers: []
+    };
+  }
 }
 
 /**
@@ -635,33 +582,58 @@ export async function getLatestWeeklyInsights(orgId) {
      LIMIT 1`,
     [orgId]
   );
-  if (!dbRes.rows[0]) return null;
+  if (!dbRes.rows[0]) {
+    const spendBreakdown = await fetchWeeklySpendBreakdown(orgId, 7);
+    const routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
+    const narrative = composeNarrativeSummary([], 0, 0, routingSummary, spendBreakdown);
+    return {
+      id: null,
+      org_id: orgId,
+      week_start_date: new Date().toISOString().split('T')[0],
+      narrative_summary: narrative,
+      grounded_claims_json: [], // Intentionally deprecated: claims section removed
+      total_waste_analyzed_usd: 0,
+      model_routing_summary: routingSummary,
+      spend_breakdown: spendBreakdown,
+      created_at: new Date().toISOString()
+    };
+  }
 
   const row = dbRes.rows[0];
   let claimsData = row.grounded_claims_json;
-  let claimsList = [];
-  let narrative = '';
   let routingSummary = null;
+  let spendBreakdown = null;
 
-  if (Array.isArray(claimsData)) {
-    // Legacy array format
-    claimsList = claimsData;
-    routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
-    narrative = composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0), 0, routingSummary);
-  } else if (claimsData && typeof claimsData === 'object') {
-    claimsList = claimsData.claims || claimsData.grounded_claims || [];
+  if (claimsData && typeof claimsData === 'object' && !Array.isArray(claimsData)) {
     routingSummary = claimsData.model_routing_summary || await fetchModelRoutingSummary(orgId, null, 7);
-    narrative = claimsData.narrative_summary || composeNarrativeSummary(claimsList, parseFloat(row.total_waste_analyzed_usd || 0), 0, routingSummary);
+    spendBreakdown = claimsData.spend_breakdown || null;
+  } else {
+    routingSummary = await fetchModelRoutingSummary(orgId, null, 7);
   }
+
+  // If spend breakdown was not saved in historical DB row, compute it dynamically
+  if (!spendBreakdown) {
+    spendBreakdown = await fetchWeeklySpendBreakdown(orgId, 7);
+  }
+
+  // Always compose narrative summary from spend breakdown and routing telemetry
+  const narrative = composeNarrativeSummary(
+    [],
+    0,
+    0,
+    routingSummary,
+    spendBreakdown
+  );
 
   return {
     id: row.id,
     org_id: row.org_id,
     week_start_date: row.week_start_date,
     narrative_summary: narrative,
-    grounded_claims_json: claimsList,
+    grounded_claims_json: [], // Intentionally deprecated: claims section removed
     total_waste_analyzed_usd: parseFloat(row.total_waste_analyzed_usd || 0),
     model_routing_summary: routingSummary,
+    spend_breakdown: spendBreakdown,
     created_at: row.created_at
   };
 }

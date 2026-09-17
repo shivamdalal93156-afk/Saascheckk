@@ -305,7 +305,7 @@ export default function LogSubscriptionModal({ open, onClose, onSubmit }) {
   }
 
   return (
-    <div className="csm-overlay" onClick={onClose}>
+    <div className="csm-overlay csm-sub-modal" onClick={onClose}>
       <div className="csm-panel csm-panel-grid" onClick={(e) => e.stopPropagation()}>
         <button className="csm-close" onClick={onClose} aria-label="Close">
           <X size={16} />

@@ -171,14 +171,10 @@ export default function Dashboard({ token, refreshKey }) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(30, 58, 138);
-        doc.text(`Evaluated: ${rSummary.total_evaluations} | Auto-Routed: ${rSummary.total_auto_routed} | Est. Savings: $${Number(rSummary.aggregate_routing_savings_usd || 0).toFixed(4)}`, 18, yPos + 12);
-
-        const escCount = rSummary.cascade_escalations?.count || 0;
-        const escCost = Number(rSummary.cascade_escalations?.wasted_cost_usd || 0).toFixed(4);
         const avgScore = Number(rSummary.complexity_metrics?.avg_score || 0).toFixed(2);
-        doc.text(`Cascade Escalations: ${escCount} ($${escCost} wasted cheap) | Avg Complexity Score: ${avgScore}/5`, 18, yPos + 17);
+        doc.text(`Evaluated: ${rSummary.total_evaluations} | Auto-Routed: ${rSummary.total_auto_routed} | Est. Savings: $${Number(rSummary.aggregate_routing_savings_usd || 0).toFixed(4)} | Avg Complexity Score: ${avgScore}/5`, 18, yPos + 12);
 
-        yPos += 28;
+        yPos += 22;
       }
 
       if (incidents.length === 0) {
@@ -540,26 +536,6 @@ export default function Dashboard({ token, refreshKey }) {
                       <span className={`font-mono font-semibold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
                         {rollup?.model_routing_summary?.total_auto_routed || 0} sent / {rollup?.model_routing_summary?.total_passthrough || 0} kept
                       </span>
-                    </div>
-
-                    {/* Row 3: Fallback Corrections */}
-                    <div className="space-y-0.5">
-                      <div className="flex justify-between items-center">
-                        <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>
-                          Fallback Corrections
-                        </span>
-                        <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
-                          {rollup?.model_routing_summary?.cascade_escalations?.count || 0}
-                          {(rollup?.model_routing_summary?.cascade_escalations?.wasted_cost_usd || 0) > 0 && (
-                            <span className={`text-[11px] font-normal ml-1.5 ${isCardActive('routing') ? 'text-primary-foreground/75' : 'text-muted-foreground'}`}>
-                              (+{formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)} in fallback cost)
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <p className={`text-[10.5px] leading-relaxed ${isCardActive('routing') ? 'text-primary-foreground/75' : 'text-muted-foreground'}`}>
-                        {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) === 1 ? '1 time' : `${rollup?.model_routing_summary?.cascade_escalations?.count || 0} times`} this period the system caught a weak response and re-ran it on a stronger model to protect output quality.
-                      </p>
                     </div>
                   </div>
                 )}

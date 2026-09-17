@@ -42,7 +42,7 @@ export default function Dashboard({ token, refreshKey }) {
   const [loadingInsights, setLoadingInsights] = useState(() => !getCachedData(insightsUrl));
 
   const [wasteSummary, setWasteSummary] = useState(null);
-  const [showBreakdown, setShowBreakdown] = useState(false);
+  const [showRoutingDetails, setShowRoutingDetails] = useState(false);
   const [error, setError] = useState(null);
   const [hoveredCard, setHoveredCard] = useState(null);
 
@@ -434,24 +434,10 @@ export default function Dashboard({ token, refreshKey }) {
                 <div className="h-9 w-36 bg-secondary/80 rounded-lg" />
                 <div className="h-3 w-64 bg-secondary/60 rounded" />
               </div>
-              <div className="pt-2 border-t border-border/60 space-y-2">
-                <div className="flex justify-between items-center">
-                  <div className="h-3 w-32 bg-secondary/80 rounded" />
-                  <div className="h-3 w-12 bg-secondary/80 rounded" />
-                </div>
-                <div className="flex justify-between items-center">
-                  <div className="h-3 w-36 bg-secondary/80 rounded" />
-                  <div className="h-3 w-28 bg-secondary/80 rounded" />
-                </div>
-                <div className="flex justify-between items-center">
-                  <div className="h-3 w-32 bg-secondary/80 rounded" />
-                  <div className="h-3 w-20 bg-secondary/80 rounded" />
-                </div>
-              </div>
             </div>
 
             {/* SKELETON: Total Saved */}
-            <div className="p-5 rounded-xl bg-card border border-border shadow-sm space-y-4 animate-pulse">
+            <div className="px-5 py-3.5 rounded-xl bg-card border border-border shadow-sm space-y-2.5 self-start animate-pulse">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 rounded bg-secondary/80" />
@@ -459,9 +445,9 @@ export default function Dashboard({ token, refreshKey }) {
                 </div>
                 <div className="h-5 w-24 rounded-full bg-secondary/80" />
               </div>
-              <div className="space-y-2">
-                <div className="h-9 w-36 bg-secondary/80 rounded-lg" />
-                <div className="h-3 w-56 bg-secondary/60 rounded" />
+              <div className="space-y-1.5">
+                <div className="h-8 w-32 bg-secondary/80 rounded-lg" />
+                <div className="h-3 w-48 bg-secondary/60 rounded" />
               </div>
             </div>
           </>
@@ -513,33 +499,67 @@ export default function Dashboard({ token, refreshKey }) {
                 )}
               </div>
 
-              {/* Telemetry Detail Grid */}
-              <div className={`pt-2 border-t space-y-1.5 ${isCardActive('routing') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
-                <div className="flex justify-between items-center text-xs">
-                  <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Evaluated Requests</span>
-                  <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
-                    {rollup?.model_routing_summary?.total_evaluations || 0}
-                  </span>
-                </div>
+              {/* Expandable Drill-Down Toggle */}
+              <div className={`pt-2 border-t ${isCardActive('routing') ? 'border-primary-foreground/30' : 'border-border/60'}`}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowRoutingDetails(!showRoutingDetails);
+                  }}
+                  className={`flex items-center justify-between w-full text-xs font-semibold transition-colors cursor-pointer ${isCardActive('routing')
+                      ? 'text-primary-foreground/90 hover:text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                  <span>{showRoutingDetails ? 'Hide Details' : 'View Details'}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showRoutingDetails ? 'rotate-180' : ''}`} />
+                </button>
 
-                <div className="flex justify-between items-center text-xs">
-                  <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Routed vs Passthrough</span>
-                  <span className={`font-mono font-semibold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                    {rollup?.model_routing_summary?.total_auto_routed || 0} routed / {rollup?.model_routing_summary?.total_passthrough || 0} pass
-                  </span>
-                </div>
+                {/* Expanded Drill-Down Details */}
+                {showRoutingDetails && (
+                  <div className="pt-2.5 space-y-2 text-xs">
+                    {/* Row 1: Requests Checked for Savings */}
+                    <div className="flex justify-between items-center">
+                      <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>
+                        Requests Checked for Savings
+                      </span>
+                      <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
+                        {rollup?.model_routing_summary?.total_evaluations || 0}
+                      </span>
+                    </div>
 
-                <div className="flex justify-between items-center text-xs">
-                  <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>Cascade Escalations</span>
-                  <span className={`font-mono text-[11px] ${(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
-                      ? (isCardActive('routing') ? 'text-amber-200 font-bold' : 'text-amber-600 dark:text-amber-400 font-bold')
-                      : (isCardActive('routing') ? 'text-primary-foreground/70' : 'text-muted-foreground')
-                    }`}>
-                    {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) > 0
-                      ? `${rollup.model_routing_summary.cascade_escalations.count} (${formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)})`
-                      : '0 escalations'}
-                  </span>
-                </div>
+                    {/* Row 2: Sent to Cheaper Model / Kept on Original Model */}
+                    <div className="flex justify-between items-center">
+                      <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>
+                        Sent to Cheaper / Kept on Original
+                      </span>
+                      <span className={`font-mono font-semibold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                        {rollup?.model_routing_summary?.total_auto_routed || 0} sent / {rollup?.model_routing_summary?.total_passthrough || 0} kept
+                      </span>
+                    </div>
+
+                    {/* Row 3: Fallback Corrections */}
+                    <div className="space-y-0.5">
+                      <div className="flex justify-between items-center">
+                        <span className={isCardActive('routing') ? 'text-primary-foreground/80' : 'text-muted-foreground'}>
+                          Fallback Corrections
+                        </span>
+                        <span className={`font-mono font-bold ${isCardActive('routing') ? 'text-primary-foreground' : 'text-foreground'}`}>
+                          {rollup?.model_routing_summary?.cascade_escalations?.count || 0}
+                          {(rollup?.model_routing_summary?.cascade_escalations?.wasted_cost_usd || 0) > 0 && (
+                            <span className={`text-[11px] font-normal ml-1.5 ${isCardActive('routing') ? 'text-primary-foreground/75' : 'text-muted-foreground'}`}>
+                              (+{formatUsd(rollup.model_routing_summary.cascade_escalations.wasted_cost_usd)} in fallback cost)
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <p className={`text-[10.5px] leading-relaxed ${isCardActive('routing') ? 'text-primary-foreground/75' : 'text-muted-foreground'}`}>
+                        {(rollup?.model_routing_summary?.cascade_escalations?.count || 0) === 1 ? '1 time' : `${rollup?.model_routing_summary?.cascade_escalations?.count || 0} times`} this period the system caught a weak response and re-ran it on a stronger model to protect output quality.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -547,7 +567,7 @@ export default function Dashboard({ token, refreshKey }) {
             <div
               onMouseEnter={() => setHoveredCard('total_saved')}
               onMouseLeave={() => setHoveredCard(null)}
-              className={`p-5 rounded-xl flex flex-col justify-between space-y-3 transition-all duration-200 hover:shadow-md ${isCardActive('total_saved')
+              className={`px-5 py-3.5 rounded-xl flex flex-col space-y-2.5 self-start transition-all duration-200 hover:shadow-md ${isCardActive('total_saved')
                   ? 'bg-primary text-primary-foreground shadow-lg hover:shadow-primary/30 border border-primary'
                   : 'bg-card border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm'
                 }`}

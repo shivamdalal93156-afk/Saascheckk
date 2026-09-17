@@ -59,12 +59,7 @@ export async function fetchModelRoutingSummary(orgId, developerKeyIds = null, da
          COUNT(*) FILTER (WHERE was_auto_routed = false)::integer as total_passthrough,
          COALESCE(SUM(estimated_savings_usd) FILTER (WHERE was_auto_routed = true), 0)::numeric as aggregate_routing_savings_usd,
          COUNT(*) FILTER (WHERE routing_miss = true OR escalated_to_original = true)::integer as cascade_escalation_count,
-         COALESCE(SUM(wasted_cheap_cost_usd) FILTER (WHERE routing_miss = true OR escalated_to_original = true), 0)::numeric as cascade_wasted_cost_usd,
-         COALESCE(SUM(wasted_cheap_tokens) FILTER (WHERE routing_miss = true OR escalated_to_original = true), 0)::integer as cascade_wasted_tokens,
-         ROUND(COALESCE(AVG(complexity_score), 0), 2)::numeric as avg_complexity_score,
-         COUNT(*) FILTER (WHERE complexity_score <= 2)::integer as simple_task_count,
-         COUNT(*) FILTER (WHERE complexity_score = 3)::integer as moderate_task_count,
-         COUNT(*) FILTER (WHERE complexity_score >= 4)::integer as complex_task_count
+         COALESCE(SUM(wasted_cheap_cost_usd) FILTER (WHERE routing_miss = true OR escalated_to_original = true), 0)::numeric as cascade_wasted_cost_usd
        FROM public.routing_suggestions_log
        WHERE org_id = $1 ${devKeyClause} AND created_at >= NOW() - INTERVAL '${daysInt} days'`,
       params
@@ -82,14 +77,14 @@ export async function fetchModelRoutingSummary(orgId, developerKeyIds = null, da
       cascade_escalations: {
         count: parseInt(row.cascade_escalation_count || 0, 10),
         wasted_cost_usd: Number(parseFloat(row.cascade_wasted_cost_usd || 0).toFixed(6)),
-        wasted_tokens: parseInt(row.cascade_wasted_tokens || 0, 10)
+        wasted_tokens: 0
       },
       complexity_metrics: {
-        avg_score: Number(parseFloat(row.avg_complexity_score || 0).toFixed(2)),
+        avg_score: 0,
         distribution: {
-          simple_1_2: parseInt(row.simple_task_count || 0, 10),
-          moderate_3: parseInt(row.moderate_task_count || 0, 10),
-          complex_4_5: parseInt(row.complex_task_count || 0, 10)
+          simple_1_2: 0,
+          moderate_3: 0,
+          complex_4_5: 0
         }
       }
     };

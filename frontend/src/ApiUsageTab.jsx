@@ -4,7 +4,6 @@ import {
   Search,
   Download,
   AlertTriangle,
-  Loader2,
   Calendar,
   Filter,
   CheckCircle2,
@@ -73,6 +72,8 @@ export default function ApiUsageTab({ token }) {
         setLoading(false);
         fetchLogs(true); // background revalidate
       } else {
+        setLogs([]);
+        setTotalCount(0);
         fetchLogs(false); // foreground initial load
       }
     }
@@ -112,25 +113,14 @@ export default function ApiUsageTab({ token }) {
     document.body.removeChild(link);
   };
 
-  if (loading) {
-    return (
-      <div className="h-64 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-        <span className="text-xs text-muted-foreground">Loading granular API request logs...</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs">
-        {error}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
+
+      {error && (
+        <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+          {error}
+        </div>
+      )}
 
       {/* Controls Header & Search Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-4 rounded-xl shadow-sm">
@@ -189,32 +179,73 @@ export default function ApiUsageTab({ token }) {
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">Real-time model request ledger captured via SaaSCheck proxy</p>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold">
-            {filteredLogs.length} / {totalCount} Requests Logged
-          </span>
+          {loading && logs.length === 0 ? (
+            <div className="h-6 w-36 bg-secondary/80 rounded-md animate-pulse" />
+          ) : (
+            <span className="px-2.5 py-1 rounded-md bg-primary/10 text-primary border border-primary/20 text-xs font-extrabold">
+              {filteredLogs.length} / {totalCount} Requests Logged
+            </span>
+          )}
         </div>
 
-        {filteredLogs.length === 0 ? (
-          <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
-            No request logs found for the selected filter. Send AI requests through the SaaSCheck proxy gateway to view raw metrics.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
-                  <th className="py-3 px-4">Date & Time</th>
-                  <th className="py-3 px-4">Service / Model</th>
-                  <th className="py-3 px-4 text-right">Metrics (In/Out)</th>
-                  <th className="py-3 px-4 text-right">Cost</th>
-                  <th className="py-3 px-4 text-right">$/1K</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4 text-center">Anomaly</th>
-                  <th className="py-3 px-4">Developer</th>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-border text-muted-foreground uppercase tracking-wider font-bold text-[10px]">
+                <th className="py-3 px-4">Date & Time</th>
+                <th className="py-3 px-4">Service / Model</th>
+                <th className="py-3 px-4 text-right">Metrics (In/Out)</th>
+                <th className="py-3 px-4 text-right">Cost</th>
+                <th className="py-3 px-4 text-right">$/1K</th>
+                <th className="py-3 px-4">Type</th>
+                <th className="py-3 px-4 text-center">Anomaly</th>
+                <th className="py-3 px-4">Developer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && logs.length === 0 ? (
+                [1, 2, 3, 4, 5, 6].map((k) => (
+                  <tr key={k} className="border-b border-border/50 animate-pulse">
+                    <td className="py-3.5 px-4 font-mono">
+                      <div className="h-3.5 w-28 bg-secondary/60 rounded" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="space-y-1.5">
+                        <div className="h-3.5 w-24 bg-secondary/80 rounded" />
+                        <div className="h-2.5 w-16 bg-secondary/60 rounded" />
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <div className="space-y-1 inline-block text-right">
+                        <div className="h-3.5 w-16 bg-secondary/80 rounded ml-auto" />
+                        <div className="h-2.5 w-20 bg-secondary/60 rounded ml-auto" />
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <div className="h-3.5 w-14 bg-secondary/80 rounded ml-auto" />
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <div className="h-3.5 w-10 bg-secondary/60 rounded ml-auto" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-5 w-14 bg-secondary/80 rounded" />
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <div className="h-5 w-14 bg-secondary/80 rounded mx-auto" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-3.5 w-32 bg-secondary/60 rounded" />
+                    </td>
+                  </tr>
+                ))
+              ) : filteredLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border mt-4">
+                    No request logs found for the selected filter. Send AI requests through the SaaSCheck proxy gateway to view raw metrics.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filteredLogs.map((log) => (
+              ) : (
+                filteredLogs.map((log) => (
                   <tr key={log.id} className="border-b border-border/50 hover:bg-secondary/40 transition-all">
                     <td className="py-3.5 px-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
                       {new Date(log.timestamp).toLocaleString()}
@@ -254,11 +285,11 @@ export default function ApiUsageTab({ token }) {
                       {log.developer_email || 'System Proxy'}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
     </div>

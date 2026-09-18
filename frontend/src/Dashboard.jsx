@@ -128,28 +128,40 @@ export default function Dashboard({ token, refreshKey }) {
     };
   }, [token, refreshKey, timeframe, rollupUrl]);
 
-  // PDF Generation Handler: Daily Before/After Prompt-Comparison Report
+  // PDF Generation Handler: Weekly Spend Summary Report
   const handleDownloadPDF = async () => {
     try {
       const res = await fetch('/api/organization/daily-digest', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const report = await res.json();
-      const incidents = report.incidents || [];
+      const spend = report.spend_breakdown || {};
+      const providers = spend.providers || [];
+      const rSummary = report.model_routing_summary;
 
       const doc = new jsPDF();
-      const dateStr = report.date || new Date().toISOString().split('T')[0];
+      const weekDate = report.week_start_date || new Date().toISOString().split('T')[0];
 
       // Document Header
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(18);
       doc.setTextColor(20, 184, 166); // Emerald / Teal
-      doc.text('SaaSCheck — Daily Prompt-Comparison Report', 14, 20);
+      doc.text('SaaSCheck — Weekly Spend Summary', 14, 20);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
       doc.setTextColor(100, 100, 100);
-      doc.text(`Date: ${dateStr} | Total Daily Waste: $${Number(report.total_daily_waste_usd || 0).toFixed(4)} | Scope: ${report.recipient_scope || 'founder_aggregate'}`, 14, 27);
+
+      const totalSpendStr = formatUsd(spend.total_spend_usd || 0);
+      const totalReqsStr = (spend.total_requests || 0).toLocaleString();
+      let trendStr = '0% WoW';
+      if (spend.wow_trend === 'increase') trendStr = `+${spend.wow_change_pct}% WoW (Increased)`;
+      else if (spend.wow_trend === 'decrease') trendStr = `${spend.wow_change_pct}% WoW (Decreased)`;
+      else if (spend.wow_trend === 'new') trendStr = 'New Activity';
+      else if (spend.wow_trend === 'steady') trendStr = `Steady (${spend.wow_change_pct > 0 ? '+' : ''}${spend.wow_change_pct}% WoW)`;
+      else if (spend.wow_trend === 'zero') trendStr = '$0.00 (Zero Traffic)';
+
+      doc.text(`Week of: ${weekDate}  |  Total Spend: ${totalSpendStr}  |  Total Requests: ${totalReqsStr}  |  Trend: ${trendStr}`, 14, 27);
 
       doc.setLineWidth(0.5);
       doc.setDrawColor(220, 220, 220);
@@ -157,12 +169,11 @@ export default function Dashboard({ token, refreshKey }) {
 
       let yPos = 38;
 
-      // Model Auto-Routing & Cost Savings Summary Block
-      const rSummary = report.model_routing_summary;
+      // Model Auto-Routing & Cost Savings Summary Block (if active)
       if (rSummary && rSummary.total_evaluations > 0) {
         doc.setFillColor(240, 249, 255);
         doc.setDrawColor(186, 230, 253);
-        doc.roundedRect(14, yPos, 182, 22, 2, 2, 'FD');
+        doc.roundedRect(14, yPos, 182, 20, 2, 2, 'FD');
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
@@ -172,96 +183,109 @@ export default function Dashboard({ token, refreshKey }) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(30, 58, 138);
-        const avgScore = Number(rSummary.complexity_metrics?.avg_score || 0).toFixed(2);
-        doc.text(`Evaluated: ${rSummary.total_evaluations} | Auto-Routed: ${rSummary.total_auto_routed} | Est. Savings: $${Number(rSummary.aggregate_routing_savings_usd || 0).toFixed(4)} | Avg Complexity Score: ${avgScore}/5`, 18, yPos + 12);
+        const savingsStr = formatUsd(rSummary.aggregate_routing_savings_usd || 0);
+        doc.text(`Evaluated: ${rSummary.total_evaluations} reqs  |  Auto-Routed: ${rSummary.total_auto_routed}  |  Est. Savings: ${savingsStr}  |  Passthrough: ${rSummary.total_passthrough || 0}`, 18, yPos + 13);
 
-        yPos += 22;
+        yPos += 26;
       }
 
-      if (incidents.length === 0) {
+      // Executive Summary Narrative Box
+      if (report.narrative_summary) {
+        doc.setFillColor(240, 253, 244); // Soft emerald/green
+        doc.setDrawColor(187, 247, 208);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(21, 128, 61);
+
+        const narrativeLines = doc.splitTextToSize(report.narrative_summary, 172);
+        const boxHeight = Math.max(18, narrativeLines.length * 4.5 + 10);
+
+        doc.roundedRect(14, yPos, 182, boxHeight, 2, 2, 'FD');
+        doc.text('EXECUTIVE SUMMARY NARRATIVE', 18, yPos + 6);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(51, 65, 85);
+        doc.text(narrativeLines, 18, yPos + 12);
+
+        yPos += boxHeight + 8;
+      }
+
+      // Spend Breakdown Section Header
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(15, 23, 42); // Slate 900
+      doc.text('Weekly Spend Breakdown by Provider & Model', 14, yPos);
+      yPos += 6;
+
+      if (providers.length === 0) {
         doc.setFont('helvetica', 'italic');
-        doc.setFontSize(10);
-        doc.setTextColor(100, 100, 100);
-        doc.text('No prompt waste incidents flagged for today. All developer prompt sessions operating efficiently!', 14, yPos);
+        doc.setFontSize(9);
+        doc.setTextColor(100, 116, 139);
+        doc.text('No API model spend recorded for this week.', 14, yPos + 4);
       } else {
-        incidents.forEach((inc, idx) => {
-          if (yPos > 230) {
+        const totalWeekSpend = spend.total_spend_usd || 1;
+
+        providers.forEach((pGroup) => {
+          if (yPos > 240) {
             doc.addPage();
             yPos = 20;
           }
 
-          let cardHeight = 45;
-          if (inc.coaching_note) {
-            cardHeight = 56;
-          }
+          const providerShare = Math.round(((pGroup.total_spend_usd || 0) / (totalWeekSpend || 1)) * 100);
+          const models = pGroup.models || [];
+          const groupHeight = 14 + (models.length * 8) + 4;
 
-          // Incident Header Box
+          // Provider Group Box
           doc.setFillColor(248, 250, 252);
           doc.setDrawColor(226, 232, 240);
-          doc.roundedRect(14, yPos, 182, cardHeight, 2, 2, 'FD');
+          doc.roundedRect(14, yPos, 182, groupHeight, 2, 2, 'FD');
 
+          // Provider Header Row
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(9);
-          doc.setTextColor(225, 29, 72); // Rose/Red
-          doc.text(`INCIDENT #${idx + 1}: ${inc.waste_type.toUpperCase()} ($${inc.waste_cost_usd})`, 18, yPos + 7);
+          doc.setTextColor(15, 23, 42);
+          doc.text(pGroup.provider.toUpperCase(), 18, yPos + 7);
 
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(8);
           doc.setTextColor(100, 116, 139);
-          doc.text(`Developer: ${inc.developer_name} | Project: ${inc.project_name} | Session: ${inc.session_id.slice(0, 12)}...`, 18, yPos + 12);
+          doc.text(`(${pGroup.total_requests || 0} reqs)`, 55, yPos + 7);
 
-          // 2-Column Comparison Layout
-          // Column 1: What you did (Left)
-          doc.setFillColor(254, 242, 242); // Soft red
-          doc.setDrawColor(254, 202, 202);
-          doc.roundedRect(18, yPos + 16, 86, 24, 1, 1, 'FD');
-
+          const providerSpendText = `${formatUsd(pGroup.total_spend_usd || 0)}  (${providerShare}% share)`;
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          doc.setTextColor(185, 28, 28);
-          doc.text('WHAT YOU DID (Wasted Sequence)', 22, yPos + 21);
+          doc.text(providerSpendText, 190 - doc.getTextWidth(providerSpendText), yPos + 7);
 
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7.5);
-          doc.setTextColor(51, 65, 85);
-          const whatDidText = doc.splitTextToSize(inc.what_you_did, 78);
-          doc.text(whatDidText.slice(0, 3), 22, yPos + 26);
+          // Divider inside group box
+          doc.setLineWidth(0.2);
+          doc.setDrawColor(226, 232, 240);
+          doc.line(18, yPos + 10, 192, yPos + 10);
 
-          // Column 2: What you should have done instead (Right)
-          doc.setFillColor(240, 253, 244); // Soft green
-          doc.setDrawColor(187, 247, 208);
-          doc.roundedRect(106, yPos + 16, 86, 24, 1, 1, 'FD');
-
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8);
-          doc.setTextColor(21, 128, 61);
-          doc.text('SHOULD HAVE DONE INSTEAD (Optimized)', 110, yPos + 21);
-
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7.5);
-          doc.setTextColor(51, 65, 85);
-          const shouldDoneText = doc.splitTextToSize(inc.what_you_should_have_done, 78);
-          doc.text(shouldDoneText.slice(0, 3), 110, yPos + 26);
-
-          // Optional Coaching Note
-          if (inc.coaching_note) {
-            doc.setFillColor(240, 249, 255); // Soft blue
-            doc.setDrawColor(186, 230, 253);
-            doc.roundedRect(18, yPos + 42, 174, 11, 1, 1, 'FD');
-
+          // Models rows
+          let modelY = yPos + 16;
+          models.forEach((m) => {
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7.5);
-            doc.setTextColor(3, 105, 161);
-            doc.text('Skill Coaching Note:', 22, yPos + 48);
+            doc.setFontSize(8);
+            doc.setTextColor(30, 41, 59);
+            doc.text(m.model, 20, modelY);
 
+            if (m.primary_project) {
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(7.5);
+              doc.setTextColor(148, 163, 184);
+              doc.text(`• ${m.primary_project}`, 22 + doc.getTextWidth(m.model) + 3, modelY);
+            }
+
+            const modelDetailText = `${m.requests} req${m.requests === 1 ? '' : 's'}   |   ${formatUsd(m.spend_usd)}`;
             doc.setFont('helvetica', 'normal');
-            doc.setFontSize(7);
-            doc.setTextColor(30, 58, 138);
-            const coachingText = doc.splitTextToSize(inc.coaching_note, 135);
-            doc.text(coachingText[0], 55, yPos + 48);
-          }
+            doc.setFontSize(8);
+            doc.setTextColor(30, 41, 59);
+            doc.text(modelDetailText, 190 - doc.getTextWidth(modelDetailText), modelY);
 
-          yPos += cardHeight + 6;
+            modelY += 8;
+          });
+
+          yPos += groupHeight + 6;
         });
       }
 
@@ -269,9 +293,9 @@ export default function Dashboard({ token, refreshKey }) {
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(8);
       doc.setTextColor(148, 163, 184);
-      doc.text('Generated by SaaSCheck Daily Prompt Comparison Engine — Confidential', 14, 285);
+      doc.text('Generated by SaaSCheck Weekly Spend Summary Engine — Confidential', 14, 285);
 
-      doc.save(`SaaSCheck_Daily_Prompt_Comparison_${dateStr}.pdf`);
+      doc.save(`SaaSCheck_Weekly_Spend_Summary_${weekDate}.pdf`);
     } catch (err) {
       console.error('Failed to generate PDF:', err);
       alert('Failed to generate PDF digest. Please try again.');

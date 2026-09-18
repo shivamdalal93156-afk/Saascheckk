@@ -358,7 +358,7 @@ router.get('/proxy-routes', requireAuth, requireAdmin, async (req, res) => {
       `SELECT pr.id, pr.label, pr.compatibility_mode, pr.upstream_base_url, pr.created_at,
               COUNT(dk.id)::integer as developer_keys_count
        FROM proxy_routes pr
-       LEFT JOIN developer_keys dk ON pr.id = dk.proxy_route_id
+       LEFT JOIN developer_keys dk ON pr.id = dk.proxy_route_id AND dk.hidden_at IS NULL
        WHERE pr.org_id = $1
        GROUP BY pr.id
        ORDER BY pr.created_at DESC`,
@@ -457,7 +457,7 @@ router.get('/developer-keys', requireAuth, requireAdmin, async (req, res) => {
        FROM developer_keys dk
        JOIN auth.users u ON dk.user_id = u.id
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.org_id = $1
+       WHERE dk.org_id = $1 AND dk.hidden_at IS NULL
        ORDER BY dk.created_at DESC`,
       [org_id]
     );
@@ -489,7 +489,7 @@ router.patch('/developer-keys/:id/reassign', requireAuth, requireAdmin, async (r
   }
 
   try {
-    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2 AND hidden_at IS NULL', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
@@ -561,7 +561,7 @@ router.post('/developer-keys/:id/rotate', requireAuth, requireAdmin, async (req,
   const org_id = req.user.orgId;
 
   try {
-    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query('SELECT id FROM developer_keys WHERE id = $1 AND org_id = $2 AND hidden_at IS NULL', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
@@ -590,7 +590,7 @@ router.post('/developer-keys/:id/revoke', requireAuth, requireAdmin, async (req,
   const adminUserId = req.user.userId;
 
   try {
-    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2 AND hidden_at IS NULL', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
@@ -631,7 +631,7 @@ router.post('/developer-keys/:id/reactivate', requireAuth, requireAdmin, async (
   const org_id = req.user.orgId;
 
   try {
-    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2 AND hidden_at IS NULL', [id, org_id]);
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
@@ -666,30 +666,42 @@ router.post('/developer-keys/:id/reactivate', requireAuth, requireAdmin, async (
   }
 });
 
-// DELETE /api/developer-keys/:id - Soft-revoke developer key (Admin Only)
+// DELETE /api/developer-keys/:id - Soft-delete (hide from UI) developer key (Admin Only)
 router.delete('/developer-keys/:id', requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const org_id = req.user.orgId;
-  const adminUserId = req.user.userId;
 
   try {
-    const keyCheck = await query('SELECT id, api_key, status FROM developer_keys WHERE id = $1 AND org_id = $2', [id, org_id]);
+    const keyCheck = await query(
+      'SELECT id, api_key, status, hidden_at FROM developer_keys WHERE id = $1 AND org_id = $2',
+      [id, org_id]
+    );
     if (keyCheck.rows.length === 0) {
       return res.status(404).json({ error: 'Developer key not found.' });
     }
 
     const devKey = keyCheck.rows[0];
+
+    if (devKey.hidden_at) {
+      return res.status(400).json({ error: 'Developer key is already deleted.' });
+    }
+
+    if (devKey.status !== 'revoked') {
+      return res.status(400).json({ error: 'Developer key must be revoked before deleting.' });
+    }
+
     await query(
       `UPDATE developer_keys
-       SET status = 'revoked', revoked_at = NOW(), revoked_by = $1
-       WHERE id = $2 AND org_id = $3`,
-      [adminUserId, id, org_id]
+       SET hidden_at = NOW()
+       WHERE id = $1 AND org_id = $2`,
+      [id, org_id]
     );
+
     invalidateDevKeyCache(devKey.api_key);
     invalidateOrgCache(org_id);
-    return res.json({ message: 'Developer key revoked successfully.' });
+    return res.json({ message: 'Developer key deleted successfully.' });
   } catch (err) {
-    console.error('Error revoking developer key:', err.message);
+    console.error('Error deleting developer key:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });
@@ -727,7 +739,7 @@ router.get('/teams', requireAuth, requireAdmin, async (req, res) => {
       `SELECT t.id as team_id, t.name as team_name, t.created_at,
               COUNT(DISTINCT dk.id)::integer as member_count
        FROM teams t
-       LEFT JOIN developer_keys dk ON t.id = dk.team_id
+       LEFT JOIN developer_keys dk ON t.id = dk.team_id AND dk.hidden_at IS NULL
        WHERE t.org_id = $1
        GROUP BY t.id, t.name, t.created_at
        ORDER BY t.name ASC`,
@@ -753,7 +765,7 @@ router.get('/teams/:id/members', requireAuth, requireAdmin, async (req, res) => 
        FROM developer_keys dk
        JOIN auth.users u ON dk.user_id = u.id
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.team_id = $1 AND dk.org_id = $2`,
+       WHERE dk.team_id = $1 AND dk.org_id = $2 AND dk.hidden_at IS NULL`,
       [id, org_id]
     );
 
@@ -819,7 +831,7 @@ router.get('/team-usage-summary', requireAuth, requireAdmin, async (req, res) =>
        FROM developer_keys dk
        JOIN auth.users u ON dk.user_id = u.id
        LEFT JOIN prompt_logs pl ON dk.id = pl.developer_key_id
-       WHERE dk.org_id = $1
+       WHERE dk.org_id = $1 AND dk.hidden_at IS NULL
        GROUP BY dk.id, u.email`,
       [org_id]
     );
@@ -1479,7 +1491,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
       `SELECT dk.id, dk.user_id, dk.key_label, dk.api_key, dk.status, dk.revoked_at, dk.revoked_by, pr.label as proxy_route_label, dk.created_at
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.org_id = $1 AND dk.user_id IS NOT NULL AND dk.team_id IS NULL
+       WHERE dk.org_id = $1 AND dk.user_id IS NOT NULL AND dk.team_id IS NULL AND dk.hidden_at IS NULL
        ORDER BY dk.created_at DESC`,
       [org_id]
     );
@@ -1574,6 +1586,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
        WHERE dk.org_id = $1 AND (dk.team_id IS NOT NULL OR dk.user_id IN (SELECT user_id FROM team_members WHERE org_id = $1 AND team_id IS NOT NULL))
+         AND dk.hidden_at IS NULL
        ORDER BY dk.created_at DESC`,
       [org_id]
     );
@@ -1635,7 +1648,7 @@ router.get('/members/assignments', requireAuth, requireAdmin, async (req, res) =
       `SELECT dk.id, dk.key_label, dk.api_key, dk.status, dk.revoked_at, dk.revoked_by, pr.label as proxy_route_label, dk.created_at
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
-       WHERE dk.org_id = $1 AND dk.user_id IS NULL AND dk.team_id IS NULL
+       WHERE dk.org_id = $1 AND dk.user_id IS NULL AND dk.team_id IS NULL AND dk.hidden_at IS NULL
        ORDER BY dk.created_at DESC`,
       [org_id]
     );
@@ -1717,7 +1730,7 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
        WHERE dk.org_id = $2 AND (
          dk.user_id = $1 OR 
          dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $1 AND tm.team_id IS NOT NULL)
-       )
+       ) AND dk.hidden_at IS NULL
        ORDER BY dk.created_at DESC`,
       [userId, orgId]
     );
@@ -1781,7 +1794,7 @@ router.post('/developer/rotate-key', requireAuth, async (req, res) => {
   try {
     let devKeyId = developer_key_id;
     if (!devKeyId) {
-      const keyCheck = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 LIMIT 1', [userId, orgId]);
+      const keyCheck = await query('SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL LIMIT 1', [userId, orgId]);
       if (keyCheck.rows.length === 0) {
         return res.status(404).json({ error: 'No developer key found to rotate.' });
       }
@@ -1817,7 +1830,7 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
          WHERE id = $1 AND org_id = $3 AND (
            user_id = $2 OR 
            team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $2 AND tm.team_id IS NOT NULL)
-         )`,
+         ) AND hidden_at IS NULL`,
         [developer_key_id.trim(), userId, orgId]
       );
       if (verifyRes.rows.length === 0) {
@@ -1830,7 +1843,7 @@ router.get('/developer/usage', requireAuth, async (req, res) => {
          WHERE dk.org_id = $2 AND (
            dk.user_id = $1 OR 
            dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $1 AND tm.team_id IS NOT NULL)
-         )`,
+         ) AND dk.hidden_at IS NULL`,
         [userId, orgId]
       );
       keyIds = keysRes.rows.map(r => r.id);
@@ -1878,7 +1891,7 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
          WHERE id = $1 AND org_id = $3 AND (
            user_id = $2 OR 
            team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $2 AND tm.team_id IS NOT NULL)
-         )`,
+         ) AND hidden_at IS NULL`,
         [developer_key_id.trim(), userId, orgId]
       );
       if (verifyRes.rows.length === 0) {
@@ -1891,7 +1904,7 @@ router.get('/developer/suggestions', requireAuth, async (req, res) => {
          WHERE dk.org_id = $2 AND (
            dk.user_id = $1 OR 
            dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $1 AND tm.team_id IS NOT NULL)
-         )`,
+         ) AND dk.hidden_at IS NULL`,
         [userId, orgId]
       );
       keyIds = keysRes.rows.map(r => r.id);
@@ -1974,7 +1987,7 @@ router.get('/developer/stuck-status', requireAuth, async (req, res) => {
 
   try {
     const keyCheck = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 LIMIT 1`,
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL LIMIT 1`,
       [userId, orgId]
     );
     if (keyCheck.rows.length === 0) {
@@ -2044,7 +2057,7 @@ router.get('/routing/preferences', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
   try {
     const devKeyRes = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL ORDER BY created_at DESC LIMIT 1`,
       [userId, orgId]
     );
     const developerKeyId = devKeyRes.rows[0]?.id;
@@ -2072,7 +2085,7 @@ router.post('/routing/preferences', requireAuth, async (req, res) => {
   const { enabled } = req.body;
   try {
     const devKeyRes = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL ORDER BY created_at DESC LIMIT 1`,
       [userId, orgId]
     );
     const developerKeyId = devKeyRes.rows[0]?.id;
@@ -2104,7 +2117,7 @@ router.post('/routing/accept', requireAuth, async (req, res) => {
   }
   try {
     const devKeyRes = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL ORDER BY created_at DESC LIMIT 1`,
       [userId, orgId]
     );
     const developerKeyId = devKeyRes.rows[0]?.id;
@@ -2147,7 +2160,7 @@ router.get('/routing/latest-suggestion', requireAuth, async (req, res) => {
   const orgId = req.user.orgId;
   try {
     const devKeyRes = await query(
-      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 ORDER BY created_at DESC LIMIT 1`,
+      `SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL ORDER BY created_at DESC LIMIT 1`,
       [userId, orgId]
     );
     const developerKeyId = devKeyRes.rows[0]?.id;
@@ -2590,7 +2603,7 @@ export async function resolveDevKeyAuth(virtualKey) {
     `SELECT dk.id as developer_key_id, dk.org_id, dk.status, dk.user_id, r.encrypted_upstream_api_key, r.upstream_base_url, r.compatibility_mode
      FROM developer_keys dk 
      JOIN proxy_routes r ON dk.proxy_route_id = r.id 
-     WHERE dk.api_key = $1`,
+     WHERE dk.api_key = $1 AND dk.hidden_at IS NULL`,
     [virtualKey]
   );
 
@@ -4579,7 +4592,7 @@ router.post('/proxy/bedrock-compatible/*', async (req, res) => {
        FROM developer_keys dk 
        JOIN proxy_routes r ON dk.proxy_route_id = r.id 
        LEFT JOIN bedrock_credentials bc ON r.id = bc.proxy_route_id
-       WHERE dk.api_key = $1`,
+       WHERE dk.api_key = $1 AND dk.hidden_at IS NULL`,
       [virtualKey]
     );
 

@@ -241,6 +241,28 @@ export default function TeamMembersTab({ token }) {
     }
   };
 
+  const handleDeleteKey = async (keyId, keyLabel) => {
+    if (!window.confirm(`Delete key "${keyLabel}"? This will hide the key from active views while preserving all historical logs and spend attribution.`)) {
+      return;
+    }
+    try {
+      setError('');
+      setSuccessMsg('');
+      const res = await fetch(`/api/developer-keys/${keyId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete key.');
+      invalidateClientCache('/api/members/assignments');
+      invalidateClientCache('/api/services/summary');
+      setSuccessMsg(`Developer key "${keyLabel}" has been deleted.`);
+      fetchDirectory();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   // Filter members by search query
   const filteredMembers = members.filter(m => 
     !searchFilter || 
@@ -611,12 +633,21 @@ export default function TeamMembersTab({ token }) {
                                                  <span>{expandedKeyInstructionsId === k.id ? 'Hide Instructions' : 'Setup Instructions'}</span>
                                                </button>
                                                {k.status === 'revoked' ? (
-                                                 <button
-                                                   onClick={() => handleReactivateKey(k.id, k.key_label)}
-                                                   className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
-                                                 >
-                                                   Reactivate
-                                                 </button>
+                                                 <div className="flex items-center gap-1.5">
+                                                   <button
+                                                     onClick={() => handleReactivateKey(k.id, k.key_label)}
+                                                     className="px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                                   >
+                                                     Reactivate
+                                                   </button>
+                                                   <button
+                                                     onClick={() => handleDeleteKey(k.id, k.key_label)}
+                                                     className="px-2 py-0.5 rounded bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                                     title="Delete (hide from active lists)"
+                                                   >
+                                                     Delete
+                                                   </button>
+                                                 </div>
                                                ) : (
                                                  <button
                                                    onClick={() => handleRevokeKey(k.id, k.key_label)}
@@ -949,12 +980,21 @@ export default function TeamMembersTab({ token }) {
                             <span>{expandedKeyInstructionsId === k.id ? 'Hide Instructions' : 'Setup Instructions'}</span>
                           </button>
                           {k.status === 'revoked' ? (
-                            <button
-                              onClick={() => handleReactivateKey(k.id, k.key_label)}
-                              className="px-2.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
-                            >
-                              Reactivate Key
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => handleReactivateKey(k.id, k.key_label)}
+                                className="px-2.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 text-[10px] font-bold transition-colors cursor-pointer"
+                              >
+                                Reactivate Key
+                              </button>
+                              <button
+                                onClick={() => handleDeleteKey(k.id, k.key_label)}
+                                className="px-2.5 py-0.5 rounded bg-destructive/10 text-destructive border border-destructive/20 hover:bg-destructive/20 text-[10px] font-bold transition-colors cursor-pointer"
+                                title="Delete (hide from active lists)"
+                              >
+                                Delete Key
+                              </button>
+                            </div>
                           ) : (
                             <button
                               onClick={() => handleRevokeKey(k.id, k.key_label)}

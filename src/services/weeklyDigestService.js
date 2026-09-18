@@ -649,7 +649,7 @@ export async function generateDailyComparisonReport(orgId, userId = null) {
   const params = [orgId];
 
   if (userId) {
-    const keyRes = await query(`SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2`, [userId, orgId]);
+    const keyRes = await query(`SELECT id FROM developer_keys WHERE user_id = $1 AND org_id = $2 AND hidden_at IS NULL`, [userId, orgId]);
     devKeyIds = keyRes.rows.map(r => r.id);
     if (devKeyIds.length === 0) {
       const routingSummaryEmpty = await fetchModelRoutingSummary(orgId, [], 1);

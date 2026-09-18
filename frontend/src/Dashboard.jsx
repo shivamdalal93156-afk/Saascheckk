@@ -579,7 +579,7 @@ export default function Dashboard({ token, refreshKey }) {
       </div>
 
       {/* TEAM USAGE CHART */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4 transition-all duration-200">
+      <div className="bg-card border border-border rounded-xl p-6 shadow-md transition-all duration-300">
         <div
           role="button"
           tabIndex={0}
@@ -598,7 +598,7 @@ export default function Dashboard({ token, refreshKey }) {
               <Users className="w-4 h-4 text-primary" />
               <span>Team Usage & Spend Breakdown</span>
               <ChevronDown
-                className={`w-4 h-4 text-muted-foreground transition-transform duration-200 group-hover:text-foreground ${
+                className={`w-4 h-4 text-muted-foreground transition-transform duration-300 group-hover:text-foreground ${
                   isTeamUsageExpanded ? 'rotate-0' : '-rotate-90'
                 }`}
               />
@@ -614,73 +614,83 @@ export default function Dashboard({ token, refreshKey }) {
           )}
         </div>
 
-        {isTeamUsageExpanded && (
-          loadingTeams ? (
-            <div className="space-y-4 pt-2">
-              {[1, 2, 3].map((k) => (
-                <div key={k} className="space-y-2.5 p-3 rounded-lg bg-secondary/30 border border-border/50 animate-pulse">
-                  <div className="flex items-center justify-between">
-                    <div className="h-4 w-28 bg-secondary/80 rounded" />
-                    <div className="flex items-center gap-3">
-                      <div className="h-3.5 w-20 bg-secondary/80 rounded" />
-                      <div className="h-3.5 w-20 bg-secondary/80 rounded" />
-                      <div className="h-5 w-24 bg-secondary/80 rounded" />
-                    </div>
-                  </div>
-                  <div className="w-full h-3 bg-secondary rounded-full overflow-hidden" />
-                </div>
-              ))}
-            </div>
-          ) : teamsSpend.length === 0 ? (
-            <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
-              No team spend data available yet. Provision developer keys or log SaaS subscriptions assigned to teams.
-            </div>
-          ) : (
-            <div className="space-y-4 pt-2">
-              {teamsSpend.map((team) => {
-                const apiPct = maxTeamSpend > 0 ? (team.api_spend / maxTeamSpend) * 100 : 0;
-                const saasPct = maxTeamSpend > 0 ? (team.saas_spend / maxTeamSpend) * 100 : 0;
-                const totalPct = Math.min(100, Math.max(8, ((team.total_spend / maxTeamSpend) * 100)));
-
-                return (
-                  <div key={team.team_id} className="space-y-1.5 p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-all border border-border/50">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-foreground">{team.team_name}</span>
-                      <div className="flex items-center gap-3 font-mono">
-                        <span className="text-emerald-400 font-semibold">API: {formatUsd(team.api_spend)}</span>
-                        <span className="text-primary font-semibold">SaaS: {formatUsd(team.saas_spend)}</span>
-                        <span className="font-extrabold text-foreground bg-background px-2 py-0.5 rounded border border-border">
-                          Total: {formatUsd(team.total_spend)}
-                        </span>
+        <div
+          className={`grid transition-[grid-template-rows,opacity,filter] duration-300 ease-in-out ${
+            isTeamUsageExpanded
+              ? 'grid-rows-[1fr] opacity-100 blur-none'
+              : 'grid-rows-[0fr] opacity-0 blur-sm pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="pt-4 space-y-4">
+              {loadingTeams ? (
+                <div className="space-y-4">
+                  {[1, 2, 3].map((k) => (
+                    <div key={k} className="space-y-2.5 p-3 rounded-lg bg-secondary/30 border border-border/50 animate-pulse">
+                      <div className="flex items-center justify-between">
+                        <div className="h-4 w-28 bg-secondary/80 rounded" />
+                        <div className="flex items-center gap-3">
+                          <div className="h-3.5 w-20 bg-secondary/80 rounded" />
+                          <div className="h-3.5 w-20 bg-secondary/80 rounded" />
+                          <div className="h-5 w-24 bg-secondary/80 rounded" />
+                        </div>
                       </div>
+                      <div className="w-full h-3 bg-secondary rounded-full overflow-hidden" />
                     </div>
+                  ))}
+                </div>
+              ) : teamsSpend.length === 0 ? (
+                <div className="py-12 text-center text-xs text-muted-foreground bg-secondary/20 rounded-lg border border-dashed border-border">
+                  No team spend data available yet. Provision developer keys or log SaaS subscriptions assigned to teams.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {teamsSpend.map((team) => {
+                    const apiPct = maxTeamSpend > 0 ? (team.api_spend / maxTeamSpend) * 100 : 0;
+                    const saasPct = maxTeamSpend > 0 ? (team.saas_spend / maxTeamSpend) * 100 : 0;
+                    const totalPct = Math.min(100, Math.max(8, ((team.total_spend / maxTeamSpend) * 100)));
 
-                    {/* Visual Progress Bar */}
-                    <div className="w-full h-3 bg-secondary rounded-full overflow-hidden flex">
-                      {team.api_spend > 0 && (
-                        <div
-                          className="h-full bg-emerald-500 transition-all duration-500"
-                          style={{ width: `${Math.max(4, (team.api_spend / (team.total_spend || 1)) * totalPct)}%` }}
-                          title={`API Spend: ${formatUsd(team.api_spend)}`}
-                        />
-                      )}
-                      {team.saas_spend > 0 && (
-                        <div
-                          className="h-full bg-primary transition-all duration-500"
-                          style={{ width: `${Math.max(4, (team.saas_spend / (team.total_spend || 1)) * totalPct)}%` }}
-                          title={`SaaS Spend: ${formatUsd(team.saas_spend)}`}
-                        />
-                      )}
-                      {team.total_spend === 0 && (
-                        <div className="h-full bg-muted-foreground/20 w-full" />
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                    return (
+                      <div key={team.team_id} className="space-y-1.5 p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-all border border-border/50">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-foreground">{team.team_name}</span>
+                          <div className="flex items-center gap-3 font-mono">
+                            <span className="text-emerald-400 font-semibold">API: {formatUsd(team.api_spend)}</span>
+                            <span className="text-primary font-semibold">SaaS: {formatUsd(team.saas_spend)}</span>
+                            <span className="font-extrabold text-foreground bg-background px-2 py-0.5 rounded border border-border">
+                              Total: {formatUsd(team.total_spend)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Visual Progress Bar */}
+                        <div className="w-full h-3 bg-secondary rounded-full overflow-hidden flex">
+                          {team.api_spend > 0 && (
+                            <div
+                              className="h-full bg-emerald-500 transition-all duration-500"
+                              style={{ width: `${Math.max(4, (team.api_spend / (team.total_spend || 1)) * totalPct)}%` }}
+                              title={`API Spend: ${formatUsd(team.api_spend)}`}
+                            />
+                          )}
+                          {team.saas_spend > 0 && (
+                            <div
+                              className="h-full bg-primary transition-all duration-500"
+                              style={{ width: `${Math.max(4, (team.saas_spend / (team.total_spend || 1)) * totalPct)}%` }}
+                              title={`SaaS Spend: ${formatUsd(team.saas_spend)}`}
+                            />
+                          )}
+                          {team.total_spend === 0 && (
+                            <div className="h-full bg-muted-foreground/20 w-full" />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )
-        )}
+          </div>
+        </div>
       </div>
 
       {/* WEEKLY INSIGHTS & AI DIGEST */}

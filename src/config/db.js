@@ -21,7 +21,7 @@ if (!connectionString) {
   throw new Error('DATABASE_URL environment variable is missing.');
 }
 
-const isLocalHost = connectionString.includes('127.0.0.1') || connectionString.includes('localhost');
+const isLocalHost = connectionString.includes('127.0.0.1') || connectionString.includes('localhost') || connectionString.includes(':5433') || connectionString.includes('172.');
 
 // Serverless-safe pool configuration
 const maxConnections = parseInt(process.env.DB_POOL_MAX || '20', 10);

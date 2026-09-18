@@ -1,11 +1,10 @@
-# SaaSCheck one-line installer for Claude Code, OpenCode, and Codex CLI (Windows)
-# Usage (interactive prompt):
+# SaaSCheck installer for Claude Code, OpenCode, and Codex CLI (Windows)
+# Usage (Inspect & Run):
+#   irm https://www.saascheck.software/install.ps1 -OutFile install.ps1; Get-Content install.ps1; .\install.ps1
+# Usage (Quick Pipe):
 #   irm https://www.saascheck.software/install.ps1 | iex
-#
-# Usage (pass dev key directly):
-#   & ([scriptblock]::Create((irm https://www.saascheck.software/install.ps1))) sk-sc-dev-xxxxxxxx
-#   -- or --
-#   irm https://www.saascheck.software/install.ps1 | & { process { [scriptblock]::Create($_).Invoke($args[0]) } } sk-sc-dev-xxxxxxxx
+# Usage (Environment Variable):
+#   $env:SAASCHECK_KEY="sk-sc-dev-..."; irm https://www.saascheck.software/install.ps1 | iex
 
 param(
     [Parameter(Position = 0, Mandatory = $false, HelpMessage = "SaaSCheck developer API key (sk-sc-dev-...)")]
@@ -18,14 +17,24 @@ Write-Host ""
 Write-Host "==> SaaSCheck setup" -ForegroundColor Cyan
 Write-Host ""
 
-# If not provided as a named/positional param, check $args
+# Check environment variable first
+if ([string]::IsNullOrWhiteSpace($DevKey) -and -not [string]::IsNullOrWhiteSpace($env:SAASCHECK_KEY)) {
+    $DevKey = $env:SAASCHECK_KEY
+}
+
+# If not provided as env var or named param, check positional $args
 if ([string]::IsNullOrWhiteSpace($DevKey) -and $args.Count -gt 0) {
     $DevKey = $args[0]
 }
 
-# If still not provided, prompt interactively
+# If still not provided, prompt interactively with masked input
 if ([string]::IsNullOrWhiteSpace($DevKey)) {
-    $DevKey = Read-Host "Paste your SaaSCheck dev key (sk-sc-dev-...)"
+    $secKey = Read-Host "Paste your SaaSCheck dev key (input masked)" -AsSecureString
+    if ($secKey) {
+        $BSTR = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secKey)
+        $DevKey = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($BSTR)
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($BSTR)
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($DevKey)) {

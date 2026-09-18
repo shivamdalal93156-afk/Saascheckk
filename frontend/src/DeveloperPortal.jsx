@@ -672,9 +672,19 @@ export default function DeveloperPortal({ token, onLogout }) {
                   </div>
 
                   {(() => {
+                    const isLocalDev = typeof window !== 'undefined' && (
+                      window.location.hostname === 'localhost' ||
+                      window.location.hostname === '127.0.0.1' ||
+                      window.location.hostname.endsWith('.local')
+                    );
                     const rawUrl = activeKeyObject.custom_domain || activeKeyObject.proxy_base_url || '';
                     const mode = activeKeyObject.compatibility_mode || 'openai-compatible';
                     let displayUrl = rawUrl;
+                    if (!isLocalDev && (displayUrl.includes('localhost') || displayUrl.includes('127.0.0.1') || !displayUrl)) {
+                      displayUrl = `https://api.saascheck.software/api/proxy/${mode}`;
+                    } else if (isLocalDev && (!displayUrl || (!displayUrl.includes('localhost') && !displayUrl.includes('127.0.0.1')))) {
+                      displayUrl = `http://localhost:5000/api/proxy/${mode}`;
+                    }
                     if (displayUrl.startsWith('http://') && (displayUrl.includes('saascheck.software') || displayUrl.includes('vercel.app'))) {
                       displayUrl = displayUrl.replace('http://', 'https://');
                     }

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# SaaSCheck one-line installer for Claude Code and OpenCode
-# Usage: curl -s https://saascheck.software/install.sh | bash
-#    or: curl -s https://saascheck.software/install.sh | bash -s sk-sc-dev-xxxxxxxx
+# SaaSCheck installer for Claude Code, OpenCode, and Codex CLI
+# Usage (Inspect & Run):
+#   curl -fsSL -O https://www.saascheck.software/install.sh && cat install.sh && bash install.sh
+# Usage (Quick Pipe):
+#   curl -fsSL https://www.saascheck.software/install.sh | bash
+# Usage (Environment Variable):
+#   export SAASCHECK_KEY="sk-sc-dev-..." && curl -fsSL https://www.saascheck.software/install.sh | bash
 
 set -e
 
@@ -11,11 +15,15 @@ echo ""
 echo "==> SaaSCheck setup"
 echo ""
 
-# Get dev key (arg if passed, otherwise prompt)
-if [ -n "$1" ]; then
+# Get dev key: check env var first, then argument, otherwise prompt interactively with masked input
+if [ -n "$SAASCHECK_KEY" ]; then
+  DEV_KEY="$SAASCHECK_KEY"
+elif [ -n "$1" ]; then
   DEV_KEY="$1"
 else
-  read -rp "Paste your SaaSCheck dev key (sk-sc-dev-...): " DEV_KEY < /dev/tty
+  printf "Paste your SaaSCheck dev key (input hidden): "
+  read -rs DEV_KEY < /dev/tty
+  echo ""
 fi
 
 if [ -z "$DEV_KEY" ]; then

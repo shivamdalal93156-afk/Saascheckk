@@ -1729,9 +1729,13 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
     const keys = keyRes.rows.map(row => {
       const mode = row.compatibility_mode || 'openai-compatible';
       const host = req.get('host') || 'api.saascheck.software';
-      const proto = host.includes('localhost') ? req.protocol : 'https';
-      const proxyHost = host.includes('localhost') ? `${proto}://${host}` : 'https://api.saascheck.software';
-      let proxyBaseUrl = row.custom_domain || `${proxyHost}/api/proxy/${mode}`;
+      const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
+      const proto = isLocal ? req.protocol : 'https';
+      const proxyHost = isLocal ? `${proto}://${host}` : 'https://api.saascheck.software';
+      let proxyBaseUrl = row.custom_domain;
+      if (!proxyBaseUrl || (!isLocal && (proxyBaseUrl.includes('localhost') || proxyBaseUrl.includes('127.0.0.1')))) {
+        proxyBaseUrl = `${proxyHost}/api/proxy/${mode}`;
+      }
       if (proxyBaseUrl.startsWith('http://') && (proxyBaseUrl.includes('saascheck.software') || proxyBaseUrl.includes('vercel.app'))) {
         proxyBaseUrl = proxyBaseUrl.replace('http://', 'https://');
       }

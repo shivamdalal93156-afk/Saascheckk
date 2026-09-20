@@ -345,7 +345,7 @@ curl https://api.saascheck.software/proxy/anthropic-compatible/v1/messages \\
 
               <div className="p-4 rounded-xl bg-black/40 border border-white/10">
                 <Sparkles className="text-indigo-400 mb-2" size={20} />
-                <h4 className="text-sm font-semibold text-white">20-25% Verifiable Savings</h4>
+                <h4 className="text-sm font-semibold text-white">Up to 20-25% Lower Spend</h4>
                 <p className="text-xs text-gray-400 mt-1">Automatic prompt cache alignment and diff compaction slash token volume before reaching the LLM.</p>
               </div>
 
@@ -666,10 +666,10 @@ curl https://api.saascheck.software/proxy/anthropic-compatible/v1/messages \\
               <div className="space-y-3 pt-2">
                 <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1">
                   <div className="flex items-center justify-between text-xs font-semibold text-white">
-                    <span>1. Exact & Semantic Response Cache</span>
+                    <span>1. Instant Response Reuse</span>
                     <span className="text-[10px] font-mono text-emerald-400">100% Token Discount</span>
                   </div>
-                  <p className="text-xs text-gray-400">Instant cache return for identical queries or semantically matched assistant responses, completely bypassing upstream latency.</p>
+                  <p className="text-xs text-gray-400">Recognizes when a request doesn't need a fresh call to the model and returns the answer instantly, at zero token cost.</p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1">
@@ -677,23 +677,15 @@ curl https://api.saascheck.software/proxy/anthropic-compatible/v1/messages \\
                     <span>2. Cache-Breakpoint Alignment</span>
                     <span className="text-[10px] font-mono text-emerald-400">90% Input Discount</span>
                   </div>
-                  <p className="text-xs text-gray-400">Injects provider-native prompt caching headers (Anthropic 4-block cache points, Gemini context caching).</p>
+                  <p className="text-xs text-gray-400">Structures your requests so repeated context is cached upstream instead of re-billed every time.</p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1">
                   <div className="flex items-center justify-between text-xs font-semibold text-white">
-                    <span>3. Diff-Based Context Compaction</span>
+                    <span>3. Smart Context Compaction</span>
                     <span className="text-[10px] font-mono text-emerald-400">20-40% Token Cut</span>
                   </div>
-                  <p className="text-xs text-gray-400">Automatically dedupes unchanged file buffers across multi-turn agent conversations.</p>
-                </div>
-
-                <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1">
-                  <div className="flex items-center justify-between text-xs font-semibold text-white">
-                    <span>4. Runaway Loop Detection</span>
-                    <span className="text-[10px] font-mono text-emerald-400">Budget Guard</span>
-                  </div>
-                  <p className="text-xs text-gray-400">Detects and halts recursive tool-call death spirals in real time before burning monthly budget.</p>
+                  <p className="text-xs text-gray-400">Trims redundant context from long multi-turn sessions so you're not re-paying for the same tokens turn after turn.</p>
                 </div>
               </div>
             </div>

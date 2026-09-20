@@ -361,9 +361,9 @@ export default function Landing({ onEnterDashboard, onOpenDocs, onOpenPrivacy, o
         <h2 className="font-headline-lg text-headline-lg text-white mb-8 text-center">Frequently Asked Questions</h2>
         <div className="grid gap-6">
           <div className="bg-[#121212] border border-[#262626] p-6 rounded-xl hover:border-[#404040] transition-colors">
-            <h4 className="font-headline-md text-xl text-white mb-2">What is the guaranteed uptime?</h4>
+            <h4 className="font-headline-md text-xl text-white mb-2">Do you offer an SLA?</h4>
             <p className="font-body-md text-gray-400 leading-relaxed">
-              We maintain a 99.99% SLA uptime, backed by globally distributed edge nodes to ensure your AI requests never fail.
+              We're in free public preview, running on infrastructure with continuous uptime monitoring. Formal SLA guarantees are coming with Team and Enterprise plans — reach out if uptime commitments are a requirement for your team today.
             </p>
           </div>
           <div className="bg-[#121212] border border-[#262626] p-6 rounded-xl hover:border-[#404040] transition-colors">

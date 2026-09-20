@@ -8,7 +8,6 @@ import {
   Wand2, 
   Route, 
   CheckCircle, 
-  Search, 
   X, 
   Sparkles, 
   Shield, 
@@ -148,14 +147,6 @@ export default function Landing({ onEnterDashboard, onOpenDocs, onOpenPrivacy, o
           </div>
           
           <div className="flex items-center gap-4">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-md bg-white/5 border border-white/10 text-sm text-gray-400 focus-within:border-white/30 transition-colors">
-              <Search size={14} className="text-gray-400" />
-              <input 
-                type="text" 
-                placeholder="Search..." 
-                className="bg-transparent border-none outline-none text-xs text-white placeholder-gray-400 w-24 focus:w-36 transition-all"
-              />
-            </div>
             <button 
               onClick={onEnterDashboard}
               className="bg-white text-black font-semibold text-xs tracking-wider uppercase px-5 py-2.5 rounded hover:bg-gray-100 transition-colors duration-200 cursor-pointer shadow-sm"
@@ -171,7 +162,7 @@ export default function Landing({ onEnterDashboard, onOpenDocs, onOpenPrivacy, o
             The Intelligent AI Proxy<br className="hidden sm:inline" /> for Developers.
           </h1>
           <p className="font-body-lg text-lg md:text-xl text-gray-300 mb-10 max-w-3xl leading-relaxed">
-            BYOK. Zero Markup. 20-25% Verifiable Savings. Integrate in seconds by swapping your SDK base_url.
+            BYOK. Zero Markup. Up to 20-25% Lower Spend. Integrate in seconds by swapping your SDK base_url.
           </p>
           <div className="flex flex-col sm:flex-row gap-5 justify-center items-center">
             <button 

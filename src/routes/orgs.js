@@ -478,6 +478,10 @@ router.get('/org-settings/budget-summary', requireAuth, requireAdmin, async (req
     });
   } catch (err) {
     console.error('Error fetching budget summary:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
 // GET /api/org-settings/task-spend-cap - Fetch current effective task cap and manual override
 router.get('/org-settings/task-spend-cap', requireAuth, async (req, res) => {
   const orgId = req.user.orgId || req.user.org_id;

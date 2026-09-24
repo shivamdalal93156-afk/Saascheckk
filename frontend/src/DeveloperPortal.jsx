@@ -16,7 +16,10 @@ import {
   X,
   Loader2,
   Cpu,
-  DollarSign
+  DollarSign,
+  Save,
+  RotateCcw,
+  CheckCircle2
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 import SetupInstructionsCard from './SetupInstructionsCard';
@@ -114,6 +117,14 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [routingPreferences, setRoutingPreferences] = useState({});
   const [latestRoutingSuggestion, setLatestRoutingSuggestion] = useState(null);
   const [routingToast, setRoutingToast] = useState('');
+
+  //- Spend Guard Task Cap Override (Per-Key)
+  const [taskCapData, setTaskCapData] = useState(null);
+  const [inputTaskCap, setInputTaskCap] = useState('');
+  const [loadingTaskCap, setLoadingTaskCap] = useState(false);
+  const [savingTaskCap, setSavingTaskCap] = useState(false);
+  const [taskCapToast, setTaskCapToast] = useState('');
+  const [taskCapError, setTaskCapError] = useState('');
 
 
 
@@ -219,13 +230,98 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   }, [token]);
 
-  // Fetch Usage & Suggestions when selectedKeyId changes
+  // Fetch Usage, Suggestions & Task Cap when selectedKeyId changes
   useEffect(() => {
     if (token) {
       fetchUsage(selectedKeyId);
       fetchSuggestions(selectedKeyId);
+      fetchTaskCap(selectedKeyId);
     }
   }, [token, selectedKeyId]);
+
+  const fetchTaskCap = async (keyId) => {
+    if (!keyId) return;
+    setLoadingTaskCap(true);
+    setTaskCapError('');
+    try {
+      const res = await fetch(`/api/developer/task-spend-cap?developer_key_id=${keyId}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setTaskCapData(data);
+        if (data.manual_task_cap_usd !== null && data.manual_task_cap_usd !== undefined) {
+          setInputTaskCap(data.manual_task_cap_usd.toString());
+        } else {
+          setInputTaskCap('');
+        }
+      } else {
+        const err = await res.json();
+        setTaskCapError(err.error || 'Failed to load task spend cap.');
+      }
+    } catch (err) {
+      console.error('Error fetching key task cap:', err);
+      setTaskCapError(err.message);
+    } finally {
+      setLoadingTaskCap(false);
+    }
+  };
+
+  const handleSaveTaskCap = async (e, clear = false) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!selectedKeyId) return;
+
+    let valToSave = null;
+    if (!clear) {
+      if (!inputTaskCap || inputTaskCap.trim() === '') {
+        setTaskCapError('Please enter a valid dollar amount or click reset.');
+        return;
+      }
+      const parsed = parseFloat(inputTaskCap);
+      if (isNaN(parsed) || parsed <= 0) {
+        setTaskCapError('Please enter a valid positive dollar amount.');
+        return;
+      }
+      valToSave = parsed;
+    }
+
+    try {
+      setSavingTaskCap(true);
+      setTaskCapError('');
+      setTaskCapToast('');
+      const res = await fetch('/api/developer/task-spend-cap', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          developer_key_id: selectedKeyId,
+          manual_task_cap_usd: valToSave
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.error || 'Failed to update task spend cap.');
+      }
+
+      const updated = await res.json();
+      setTaskCapData(updated);
+      if (updated.manual_task_cap_usd !== null && updated.manual_task_cap_usd !== undefined) {
+        setInputTaskCap(updated.manual_task_cap_usd.toString());
+        setTaskCapToast(`Task cap saved: $${Number(updated.manual_task_cap_usd).toFixed(2)} for this key.`);
+      } else {
+        setInputTaskCap('');
+        setTaskCapToast(`Task cap reset to default for this key.`);
+      }
+      setTimeout(() => setTaskCapToast(''), 4000);
+    } catch (err) {
+      setTaskCapError(err.message);
+    } finally {
+      setSavingTaskCap(false);
+    }
+  };
 
   const fetchKeyDetails = async () => {
     setKeyLoading(true);
@@ -747,6 +843,116 @@ export default function DeveloperPortal({ token, onLogout }) {
                       )}
                     </div>
                   )}
+                </div>
+
+                {/* Runaway Spend Guard Task Cap Card */}
+                <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <ShieldAlert className="w-5 h-5 text-indigo-400" />
+                        <h2 className="text-base font-bold text-foreground">Runaway Task Spend Guard</h2>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Set an alert ceiling for autonomous multi-turn agent tasks running on this key. Alert-only (non-blocking).
+                      </p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
+                      taskCapData?.cap_source === 'dev_key_override'
+                        ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30'
+                        : taskCapData?.cap_source === 'org_override'
+                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                        : 'bg-secondary text-muted-foreground border-border'
+                    }`}>
+                      {taskCapData?.cap_source === 'dev_key_override'
+                        ? 'Key Override'
+                        : taskCapData?.cap_source === 'org_override'
+                        ? 'Organization Default'
+                        : 'System Default'}
+                    </span>
+                  </div>
+
+                  {taskCapError && (
+                    <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+                      {taskCapError}
+                    </div>
+                  )}
+
+                  {taskCapToast && (
+                    <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center gap-2 font-bold">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{taskCapToast}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+                    <div className="p-4 rounded-xl bg-secondary/30 border border-border space-y-1">
+                      <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Applicable Task Cap</span>
+                      {loadingTaskCap ? (
+                        <div className="h-8 w-32 bg-secondary/80 rounded animate-pulse" />
+                      ) : (
+                        <div>
+                          <div className="text-2xl font-black text-foreground font-mono">
+                            ${Number(taskCapData?.applicable_cap_usd || 25).toFixed(2)}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-0.5 font-medium">
+                            {taskCapData?.cap_source === 'dev_key_override'
+                              ? `Currently: $${Number(taskCapData?.manual_task_cap_usd).toFixed(2)} (your key setting)`
+                              : taskCapData?.cap_source === 'org_override'
+                              ? `Currently: $${Number(taskCapData?.org_cap_usd).toFixed(2)} (organization default)`
+                              : `Currently: $${Number(taskCapData?.computed_default_cap_usd || 25).toFixed(2)} (system default)`}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="md:col-span-2 p-4 rounded-xl bg-secondary/20 border border-border space-y-3">
+                      <div className="flex flex-col sm:flex-row items-center gap-3">
+                        <div className="relative flex-1 w-full">
+                          <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            placeholder="Set Custom Cap in USD (e.g. 50.00)"
+                            value={inputTaskCap}
+                            onChange={(e) => setInputTaskCap(e.target.value)}
+                            disabled={loadingTaskCap || savingTaskCap}
+                            className="w-full h-9 pl-9 pr-4 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-indigo-500 font-mono"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-2 w-full sm:w-auto">
+                          <button
+                            type="button"
+                            onClick={(e) => handleSaveTaskCap(e, false)}
+                            disabled={loadingTaskCap || savingTaskCap || !inputTaskCap}
+                            className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer w-full sm:w-auto"
+                          >
+                            {savingTaskCap ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                            <span>Save Cap</span>
+                          </button>
+
+                          {taskCapData?.manual_task_cap_usd !== null && taskCapData?.manual_task_cap_usd !== undefined && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleSaveTaskCap(e, true)}
+                              disabled={loadingTaskCap || savingTaskCap}
+                              className="h-9 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground border border-border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer w-full sm:w-auto"
+                              title="Reset to org or system default"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Reset</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-muted-foreground">
+                        Customizes the alert ceiling specifically for this developer key. When a multi-turn task exceeds this spend, an email notification is dispatched. Upstream API requests are never blocked or throttled.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Setup Instructions Card */}

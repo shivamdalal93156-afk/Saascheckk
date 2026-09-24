@@ -34,7 +34,10 @@ import {
   reserveTaskSpendAsync,
   settleTaskSpendAsync,
   releaseAbandonedReservationAsync,
-  calculateCostReservation
+  calculateCostReservation,
+  getApplicableTaskCap,
+  invalidateOrgCapCache,
+  getComputedDefaultCap
 } from '../services/spendGuard.js';
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
@@ -1731,6 +1734,7 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
     // Fetch keys strictly assigned to this user or their organization's teams
     const keyRes = await query(
       `SELECT dk.id, dk.key_label, dk.api_key, dk.custom_domain, dk.created_at, 
+              dk.manual_task_cap_usd::numeric as manual_task_cap_usd,
               pr.label as proxy_route_label, pr.compatibility_mode
        FROM developer_keys dk
        LEFT JOIN proxy_routes pr ON dk.proxy_route_id = pr.id
@@ -1770,6 +1774,7 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
         compatibility_mode: row.compatibility_mode,
         custom_domain: proxyBaseUrl,
         proxy_base_url: proxyBaseUrl,
+        manual_task_cap_usd: row.manual_task_cap_usd !== null && row.manual_task_cap_usd !== undefined ? parseFloat(row.manual_task_cap_usd) : null,
         created_at: row.created_at
       };
     });
@@ -1784,10 +1789,146 @@ router.get('/developer/key-details', requireAuth, async (req, res) => {
       compatibility_mode: keys[0].compatibility_mode,
       proxy_base_url: keys[0].proxy_base_url,
       custom_domain: keys[0].custom_domain,
+      manual_task_cap_usd: keys[0].manual_task_cap_usd,
       created_at: keys[0].created_at
     });
   } catch (err) {
     console.error('Error fetching developer key details:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// GET /api/developer/task-spend-cap - Fetch effective task cap and key-level override for a developer key
+router.get('/developer/task-spend-cap', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  const userRole = req.user.role || 'developer';
+  const { developer_key_id } = req.query;
+
+  if (!developer_key_id || !developer_key_id.trim()) {
+    return res.status(400).json({ error: 'developer_key_id query parameter is required.' });
+  }
+
+  const keyId = developer_key_id.trim();
+
+  try {
+    // Exact authorization check: key must belong to org, and user must own it, be on its team, or be an admin
+    const keyAuthRes = await query(
+      `SELECT dk.id, dk.key_label, dk.manual_task_cap_usd::numeric as manual_task_cap_usd
+       FROM developer_keys dk
+       WHERE dk.id = $1 AND dk.org_id = $2 AND (
+         $3 = 'admin' OR
+         dk.user_id = $4 OR
+         dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $4 AND tm.team_id IS NOT NULL)
+       ) AND dk.hidden_at IS NULL`,
+      [keyId, orgId, userRole, userId]
+    );
+
+    if (keyAuthRes.rows.length === 0) {
+      return res.status(403).json({ error: 'Access denied: You do not have permission to access this developer key.' });
+    }
+
+    const keyRow = keyAuthRes.rows[0];
+    const keyCapRaw = keyRow.manual_task_cap_usd;
+    const manualKeyCap = keyCapRaw !== null && keyCapRaw !== undefined ? parseFloat(keyCapRaw) : null;
+
+    // Fetch org fallback cap
+    const orgRes = await query('SELECT manual_task_cap_usd::numeric as manual_task_cap_usd FROM organizations WHERE id = $1', [orgId]);
+    const orgCapRaw = orgRes.rows[0]?.manual_task_cap_usd;
+    const orgCap = orgCapRaw !== null && orgCapRaw !== undefined ? parseFloat(orgCapRaw) : null;
+
+    const capInfo = await getApplicableTaskCap(orgId, keyId);
+    const computedDef = await getComputedDefaultCap(orgId);
+
+    return res.json({
+      developer_key_id: keyId,
+      key_label: keyRow.key_label || 'Developer Key',
+      manual_task_cap_usd: manualKeyCap,
+      applicable_cap_usd: capInfo.proposedCapUsd,
+      cap_source: capInfo.strategy,
+      is_manual_override: Boolean(capInfo.isManualOverride),
+      scope: capInfo.scope || 'system_fallback',
+      org_cap_usd: orgCap,
+      computed_default_cap_usd: computedDef.proposedCapUsd,
+      justification: capInfo.justification || ''
+    });
+  } catch (err) {
+    console.error('Error fetching developer task spend cap:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// PUT /api/developer/task-spend-cap - Set or clear task spend cap override for a developer key
+router.put('/developer/task-spend-cap', requireAuth, async (req, res) => {
+  const userId = req.user.userId;
+  const orgId = req.user.orgId;
+  const userRole = req.user.role || 'developer';
+  const { developer_key_id, manual_task_cap_usd } = req.body;
+
+  if (!developer_key_id || !developer_key_id.trim()) {
+    return res.status(400).json({ error: 'developer_key_id is required.' });
+  }
+
+  const keyId = developer_key_id.trim();
+
+  let parsedCap = null;
+  if (manual_task_cap_usd !== null && manual_task_cap_usd !== undefined && manual_task_cap_usd !== '') {
+    const val = parseFloat(manual_task_cap_usd);
+    if (isNaN(val) || val <= 0) {
+      return res.status(400).json({ error: 'manual_task_cap_usd must be a positive number or null to clear.' });
+    }
+    parsedCap = Math.round(val * 100) / 100;
+  }
+
+  try {
+    // Exact authorization check: key must belong to org, and user must own it, be on its team, or be an admin
+    const keyAuthRes = await query(
+      `SELECT dk.id, dk.key_label
+       FROM developer_keys dk
+       WHERE dk.id = $1 AND dk.org_id = $2 AND (
+         $3 = 'admin' OR
+         dk.user_id = $4 OR
+         dk.team_id IN (SELECT tm.team_id FROM team_members tm WHERE tm.user_id = $4 AND tm.team_id IS NOT NULL)
+       ) AND dk.hidden_at IS NULL`,
+      [keyId, orgId, userRole, userId]
+    );
+
+    if (keyAuthRes.rows.length === 0) {
+      return res.status(403).json({ error: 'Access denied: You do not have permission to modify this developer key.' });
+    }
+
+    // Update developer key manual cap
+    const updateRes = await query(
+      `UPDATE developer_keys
+       SET manual_task_cap_usd = $1
+       WHERE id = $2 AND org_id = $3
+       RETURNING id, manual_task_cap_usd::numeric as manual_task_cap_usd`,
+      [parsedCap, keyId, orgId]
+    );
+
+    // Invalidate cache specifically for this key
+    invalidateOrgCapCache(orgId, keyId);
+
+    const capInfo = await getApplicableTaskCap(orgId, keyId);
+    const computedDef = await getComputedDefaultCap(orgId);
+
+    const orgRes = await query('SELECT manual_task_cap_usd::numeric as manual_task_cap_usd FROM organizations WHERE id = $1', [orgId]);
+    const orgCap = orgRes.rows[0]?.manual_task_cap_usd ? parseFloat(orgRes.rows[0].manual_task_cap_usd) : null;
+
+    return res.json({
+      success: true,
+      developer_key_id: keyId,
+      manual_task_cap_usd: updateRes.rows[0].manual_task_cap_usd !== null ? parseFloat(updateRes.rows[0].manual_task_cap_usd) : null,
+      applicable_cap_usd: capInfo.proposedCapUsd,
+      cap_source: capInfo.strategy,
+      is_manual_override: Boolean(capInfo.isManualOverride),
+      scope: capInfo.scope || 'system_fallback',
+      org_cap_usd: orgCap,
+      computed_default_cap_usd: computedDef.proposedCapUsd,
+      justification: capInfo.justification || ''
+    });
+  } catch (err) {
+    console.error('Error updating developer task spend cap:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

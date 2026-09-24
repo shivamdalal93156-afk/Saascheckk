@@ -786,31 +786,44 @@ export function isMessagePrefixMatch(lastMessagesHash, lastMsgCount, incomingPro
 }
 
 /**
- * Invalidates the cached applicable task cap for an organization.
+ * Invalidates the cached applicable task cap for an organization and/or developer key.
  * Used when a manual override is set or cleared.
  *
  * @param {string} [orgId]
+ * @param {string} [developerKeyId]
  */
-export function invalidateOrgCapCache(orgId) {
-  if (orgId) {
-    ORG_CAP_CACHE.delete(orgId);
-  } else {
+export function invalidateOrgCapCache(orgId, developerKeyId = null) {
+  if (!orgId) {
     ORG_CAP_CACHE.clear();
+    return;
+  }
+  if (developerKeyId) {
+    ORG_CAP_CACHE.delete(`${orgId}:key:${developerKeyId}`);
+  } else {
+    // Purge all cache entries for this organization
+    for (const k of ORG_CAP_CACHE.keys()) {
+      if (k === orgId || k.startsWith(`${orgId}:`)) {
+        ORG_CAP_CACHE.delete(k);
+      }
+    }
   }
 }
 
 /**
- * Retrieves the applicable task cap for an organization.
+ * Retrieves the applicable task cap for a given organization and optional developer key.
  * Precedence Order:
- * 1. Developer Manual Override (organizations.manual_task_cap_usd): If set, takes absolute precedence.
- * 2. Percentile-Derived Cap (derived_from_p95 -> percentile_derived): If >= 30 historical tasks.
- * 3. Flat Conservative Fallback (flat_default): $25.00 safety cap.
+ * 1. Developer Key Manual Override (developer_keys.manual_task_cap_usd): If set on the key, takes top priority.
+ * 2. Organization Manual Override (organizations.manual_task_cap_usd): If set on org, acts as fallback.
+ * 3. Percentile-Derived Cap (derived_from_p95 -> percentile_derived): If >= 30 historical tasks in org.
+ * 4. Flat Conservative Fallback (flat_default): $25.00 safety cap.
  *
  * @param {string} orgId
+ * @param {string|null} [developerKeyId]
  * @returns {Promise<Object>}
  */
-export async function getApplicableTaskCap(orgId) {
-  const cached = ORG_CAP_CACHE.get(orgId);
+export async function getApplicableTaskCap(orgId, developerKeyId = null) {
+  const cacheKey = developerKeyId ? `${orgId}:key:${developerKeyId}` : `${orgId}:org`;
+  const cached = ORG_CAP_CACHE.get(cacheKey);
   if (cached && cached.cap && Date.now() - cached.timestamp < 5 * 60 * 1000) {
     return cached.cap;
   }
@@ -819,47 +832,74 @@ export async function getApplicableTaskCap(orgId) {
   }
 
   const inFlightPromise = (async () => {
-    // 1. Check for Developer Manual Override first (Precedence Rule)
+    // 1. Check Developer Key Manual Override first (Top Precedence)
+    if (developerKeyId) {
+      try {
+        const keyRes = await query(
+          'SELECT manual_task_cap_usd FROM public.developer_keys WHERE id = $1 AND org_id = $2',
+          [developerKeyId, orgId]
+        );
+        const keyCap = keyRes.rows[0]?.manual_task_cap_usd;
+        if (keyCap !== null && keyCap !== undefined && Number(keyCap) > 0) {
+          const val = Number(Number(keyCap).toFixed(2));
+          return {
+            strategy: 'dev_key_override',
+            proposedCapUsd: val,
+            isManualOverride: true,
+            scope: 'developer_key',
+            developerKeyId,
+            justification: `Developer key manual override configured ($${val.toFixed(2)})`
+          };
+        }
+      } catch (err) {
+        console.error('[SpendGuard] Error checking developer_keys.manual_task_cap_usd:', err.message);
+      }
+    }
+
+    // 2. Check Organization Manual Override second (Fallback for all keys in org)
     try {
       const orgRes = await query(
         'SELECT manual_task_cap_usd FROM public.organizations WHERE id = $1',
         [orgId]
       );
-      const manualCap = orgRes.rows[0]?.manual_task_cap_usd;
-      if (manualCap !== null && manualCap !== undefined && Number(manualCap) > 0) {
-        const val = Number(Number(manualCap).toFixed(2));
+      const orgCap = orgRes.rows[0]?.manual_task_cap_usd;
+      if (orgCap !== null && orgCap !== undefined && Number(orgCap) > 0) {
+        const val = Number(Number(orgCap).toFixed(2));
         return {
-          strategy: 'manual_override',
+          strategy: 'org_override',
           proposedCapUsd: val,
           isManualOverride: true,
-          justification: `Developer manual override configured ($${val.toFixed(2)})`
+          scope: 'organization',
+          justification: `Organization manual override configured ($${val.toFixed(2)})`
         };
       }
     } catch (err) {
-      console.error('[SpendGuard] Error checking manual_task_cap_usd:', err.message);
+      console.error('[SpendGuard] Error checking organizations.manual_task_cap_usd:', err.message);
     }
 
-    // 2. Computed default (P95 vs Flat Conservative Fallback)
+    // 3. Computed default (P95 vs Flat Conservative Fallback)
     try {
       const dist = await calculateHistoricalTaskDistribution(orgId, { boundaryMode: 'conversation_continuity' });
       const computed = deriveDefaultTaskCap(dist);
       return {
         ...computed,
-        strategy: computed.strategy === 'derived_from_p95' ? 'percentile_derived' : 'flat_default'
+        strategy: computed.strategy === 'derived_from_p95' ? 'percentile_derived' : 'flat_default',
+        scope: 'system_computed'
       };
     } catch (err) {
       return {
         strategy: 'flat_default',
         proposedCapUsd: CONSERVATIVE_FLAT_FALLBACK_CAP_USD,
         isThinData: true,
+        scope: 'system_fallback',
         justification: 'Error computing task distribution; defaulted to $25.00 safety cap.'
       };
     }
   })();
 
-  ORG_CAP_CACHE.set(orgId, { inFlight: inFlightPromise, timestamp: Date.now() });
+  ORG_CAP_CACHE.set(cacheKey, { inFlight: inFlightPromise, timestamp: Date.now() });
   const capInfo = await inFlightPromise;
-  ORG_CAP_CACHE.set(orgId, { cap: capInfo, timestamp: Date.now() });
+  ORG_CAP_CACHE.set(cacheKey, { cap: capInfo, timestamp: Date.now() });
   return capInfo;
 }
 
@@ -1051,7 +1091,7 @@ export async function reserveTaskSpendAsync({
   const { hash: messagesHash, count: msgCount } = computeMessagesSignature(parsedPrompt);
   const safeReservation = Number(reservationCost) || 0.000000;
 
-  const capInfo = await getApplicableTaskCap(orgId);
+  const capInfo = await getApplicableTaskCap(orgId, developerKeyId);
   const applicableCapUsd = capInfo.proposedCapUsd;
   const capSource = capInfo.strategy;
 

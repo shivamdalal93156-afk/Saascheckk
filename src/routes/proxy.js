@@ -29,6 +29,13 @@ import {
   checkCanaryQualityFeedback,
   logShadowReasoningEffortAsync 
 } from '../services/reasoningEffortOptimizer.js';
+import {
+  resolveIncrementalTaskIdentity,
+  reserveTaskSpendAsync,
+  settleTaskSpendAsync,
+  releaseAbandonedReservationAsync,
+  calculateCostReservation
+} from '../services/spendGuard.js';
 import { fetchModelRoutingSummary, redactSecrets } from '../services/weeklyDigestService.js';
 import { getModelRates } from '../services/modelPricingService.js';
 import { isBatchSupportedProvider, createBatchJobRecord, getBatchJobStatus, pollBatchJobsAndEnforceSla } from '../services/batchApiService.js';
@@ -2198,7 +2205,8 @@ export async function logRequestAsync({
   batchWarning = null,
   routingRes = null,
   chunkCount = 0,
-  cacheTtl = '5m'
+  cacheTtl = '5m',
+  spendGuardContext = null
 }) {
   try {
     const rawInputTokens = (usage && (usage.input_tokens || usage.prompt_tokens))
@@ -2350,6 +2358,24 @@ export async function logRequestAsync({
         cacheReadTokens: Number(cacheReadTokens || 0),
         requestTimestamp
       }).catch(err => console.error('[Shadow Routing Trigger Error]:', err.message));
+    }
+
+    if (spendGuardContext && spendGuardContext.taskId) {
+      spendGuardContext.isSettled = true;
+      settleTaskSpendAsync({
+        orgId,
+        developerKeyId,
+        sessionId,
+        taskId: spendGuardContext.taskId,
+        reservationCost: spendGuardContext.reservationCost,
+        actualCost: costUsd,
+        promptLogId: insertedPromptLogId,
+        resolutionMethod: spendGuardContext.resolutionMethod,
+        applicableCapUsd: spendGuardContext.applicableCapUsd,
+        capSource: spendGuardContext.capSource,
+        wouldBlock: spendGuardContext.wouldBlock,
+        blockReason: spendGuardContext.blockReason
+      }).catch(err => console.error('[SpendGuard Settlement Error]:', err.message));
     }
 
     // Persist real exact turn usage to session cache for next turn's routing gate
@@ -2996,6 +3022,57 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       }
     }
 
+    // Runaway Spend Guard (Phase 2): Incremental Task Resolution & Pre-Call Reservation (Shadow Mode Only)
+    let spendGuardContext = null;
+    try {
+      const parsedPrompt = req.body.messages || (Array.isArray(req.body) ? req.body : null);
+      const taskIdentity = await resolveIncrementalTaskIdentity({
+        orgId,
+        developerKeyId,
+        sessionId,
+        headers: req.headers,
+        parsedPrompt
+      });
+
+      const estimatedInputTokens = Math.max(1, Math.ceil((promptText || '').length / 4));
+      const configuredMaxOutput = Number(req.body.max_tokens || req.body.max_completion_tokens) || null;
+      const reservation = calculateCostReservation({
+        model,
+        inputTokens: estimatedInputTokens,
+        configuredMaxOutputTokens: configuredMaxOutput,
+        provider: getProviderForModel(model)
+      });
+
+      const reservationRes = await reserveTaskSpendAsync({
+        orgId,
+        developerKeyId,
+        taskId: taskIdentity.taskId,
+        sessionId,
+        reservationCost: reservation.estimatedReservationCostUsd,
+        parsedPrompt
+      });
+
+      spendGuardContext = {
+        taskId: taskIdentity.taskId,
+        resolutionMethod: taskIdentity.resolutionMethod,
+        reservationCost: reservation.estimatedReservationCostUsd,
+        totalExposureUsd: reservationRes.totalExposureUsd,
+        applicableCapUsd: reservationRes.applicableCapUsd,
+        capSource: reservationRes.capSource,
+        wouldBlock: reservationRes.wouldBlock,
+        blockReason: reservationRes.blockReason,
+        isSettled: false
+      };
+      req._spendGuardContext = spendGuardContext;
+
+      res.setHeader('X-SaaSCheck-Shadow-Task-ID', taskIdentity.taskId);
+      if (reservationRes.wouldBlock) {
+        console.warn(`[SpendGuard Shadow Alert] Task ${taskIdentity.taskId} (Session ${sessionId || 'unknown'}): Would block request! Total exposure $${reservationRes.totalExposureUsd.toFixed(4)} exceeds cap $${reservationRes.applicableCapUsd.toFixed(2)} (${reservationRes.capSource}). In shadow mode: passing through.`);
+      }
+    } catch (spendGuardErr) {
+      console.error('[SpendGuard Pre-Forward Error] Fail-open catch:', spendGuardErr.message);
+    }
+
     const trailingPath = req.params[0] || '';
     let cleanPath = trailingPath.startsWith('/') ? trailingPath.slice(1) : trailingPath;
 
@@ -3032,7 +3109,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
     res.set('x-saascheck-reasoning-status', reasoningStatus);
     const extraResponseHeaders = { 
       'x-saascheck-reasoning-status': reasoningStatus,
-      ...(isCanaryApplied ? { 'x-saascheck-optimized-reasoning': 'true' } : {})
+      ...(isCanaryApplied ? { 'x-saascheck-optimized-reasoning': 'true' } : {}),
+      ...(spendGuardContext ? { 'x-saascheck-shadow-task-id': spendGuardContext.taskId } : {})
     };
 
     let wasContextCompacted = false;
@@ -3317,7 +3395,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         projectName,
         attachedFilesMeta,
         contextCompacted: wasContextCompacted,
-        chunkCount: streamChunkCount
+        chunkCount: streamChunkCount,
+        spendGuardContext: req._spendGuardContext
       });
 
       if (diffEvents && diffEvents.length > 0) {
@@ -3418,7 +3497,8 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
         usage: responseData.usage || null,
         projectName,
         attachedFilesMeta,
-        contextCompacted: wasContextCompacted
+        contextCompacted: wasContextCompacted,
+        spendGuardContext: req._spendGuardContext
       });
 
       if (diffEvents && diffEvents.length > 0) {
@@ -3459,6 +3539,13 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       }
     }
   } catch (err) {
+    if (req._spendGuardContext && !req._spendGuardContext.isSettled) {
+      releaseAbandonedReservationAsync({
+        orgId: req.keyData?.org_id,
+        taskId: req._spendGuardContext.taskId,
+        reservationCost: req._spendGuardContext.reservationCost
+      }).catch(e => console.error('[SpendGuard Release Error]:', e.message));
+    }
     console.error('[OpenAI Proxy Error]:', err.message, err.stack, err.cause);
     return res.status(502).json({ error: `Bad Gateway: ${err.message}` });
   }

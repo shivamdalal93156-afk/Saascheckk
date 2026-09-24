@@ -12,6 +12,7 @@
  * No DB access, no proxy wiring, no deployment dependencies.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import Parser from 'tree-sitter';
 import ts from 'tree-sitter-typescript';
@@ -75,54 +76,369 @@ export function normalizeFilePath(p = '') {
 }
 
 /**
+ * Strips single-line and multi-line comments and trailing commas from a JSON string (JSONC).
+ * Safe for strings containing comment characters and escaped quotes.
+ *
+ * @param {string} jsonString
+ * @returns {object}
+ */
+export function parseJsonc(jsonString = '') {
+  let inString = false;
+  let stringChar = '';
+  let inBlockComment = false;
+  let inLineComment = false;
+  let result = '';
+
+  for (let i = 0; i < jsonString.length; i++) {
+    const char = jsonString[i];
+    const nextChar = jsonString[i + 1];
+
+    if (inLineComment) {
+      if (char === '\n') {
+        inLineComment = false;
+        result += char;
+      }
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (char === '*' && nextChar === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+
+    if (inString) {
+      result += char;
+      if (char === '\\') {
+        i++;
+        result += jsonString[i] || '';
+      } else if (char === stringChar) {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === '"' || char === "'") {
+      inString = true;
+      stringChar = char;
+      result += char;
+    } else if (char === '/' && nextChar === '/') {
+      inLineComment = true;
+      i++;
+    } else if (char === '/' && nextChar === '*') {
+      inBlockComment = true;
+      i++;
+    } else {
+      result += char;
+    }
+  }
+
+  const cleanJson = result.replace(/,\s*([}\]])/g, '$1');
+  return JSON.parse(cleanJson);
+}
+
+/**
+ * Loads a tsconfig.json or jsconfig.json file from disk, recursively resolving `extends`
+ * and project `references`.
+ *
+ * @param {string} configPath
+ * @param {Set<string>} visited
+ * @returns {{ compilerOptions: object, configDir: string } | null}
+ */
+export function loadTsConfig(configPath, visited = new Set()) {
+  const normalizedPath = path.resolve(configPath);
+  if (visited.has(normalizedPath) || visited.size > 10) {
+    return { compilerOptions: {}, configDir: path.dirname(normalizedPath) };
+  }
+  visited.add(normalizedPath);
+
+  if (!fs.existsSync(normalizedPath)) {
+    return null;
+  }
+
+  try {
+    const raw = fs.readFileSync(normalizedPath, 'utf8');
+    const parsed = parseJsonc(raw);
+    const configDir = path.dirname(normalizedPath);
+    let compilerOptions = parsed.compilerOptions || {};
+
+    // Handle "extends"
+    if (parsed.extends) {
+      let parentPath = path.resolve(configDir, parsed.extends);
+      if (!parentPath.endsWith('.json') && !fs.existsSync(parentPath)) {
+        if (fs.existsSync(parentPath + '.json')) parentPath += '.json';
+      }
+      const parentResult = loadTsConfig(parentPath, visited);
+      if (parentResult) {
+        compilerOptions = {
+          ...parentResult.compilerOptions,
+          ...compilerOptions,
+          paths: compilerOptions.paths || parentResult.compilerOptions?.paths,
+          baseUrl: compilerOptions.baseUrl !== undefined ? compilerOptions.baseUrl : parentResult.compilerOptions?.baseUrl,
+        };
+      }
+    }
+
+    // Handle "references" if no paths defined at root (e.g. Vite / Hermes app configs)
+    if ((!compilerOptions.paths || Object.keys(compilerOptions.paths).length === 0) && Array.isArray(parsed.references)) {
+      for (const ref of parsed.references) {
+        if (!ref.path) continue;
+        let refPath = path.resolve(configDir, ref.path);
+        if (fs.existsSync(refPath) && fs.statSync(refPath).isDirectory()) {
+          refPath = path.join(refPath, 'tsconfig.json');
+        } else if (!refPath.endsWith('.json') && !fs.existsSync(refPath)) {
+          if (fs.existsSync(refPath + '.json')) refPath += '.json';
+        }
+        const refResult = loadTsConfig(refPath, visited);
+        if (refResult?.compilerOptions?.paths) {
+          compilerOptions = {
+            ...compilerOptions,
+            paths: refResult.compilerOptions.paths,
+            baseUrl: compilerOptions.baseUrl !== undefined ? compilerOptions.baseUrl : refResult.compilerOptions.baseUrl,
+          };
+          break;
+        }
+      }
+    }
+
+    return { compilerOptions, configDir };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compiles tsconfig compilerOptions.paths and baseUrl into prioritized matcher rules.
+ *
+ * @param {object} compilerOptions
+ * @param {string} configDir
+ * @returns {{ baseDir: string, rules: Array<{ type: string, pattern: string, prefix: string, suffix?: string, targets: string[] }> }}
+ */
+export function compilePathAliases(compilerOptions = {}, configDir = '') {
+  const paths = compilerOptions.paths || {};
+  const baseUrl = compilerOptions.baseUrl || '.';
+  const normalizedConfigDir = configDir ? configDir.replace(/\\/g, '/') : '.';
+  const baseDir = path.posix.normalize(path.posix.join(normalizedConfigDir, baseUrl.replace(/\\/g, '/')));
+
+  const rules = [];
+  for (const [pattern, targets] of Object.entries(paths)) {
+    const targetList = Array.isArray(targets) ? targets : [targets];
+    const starIndex = pattern.indexOf('*');
+    if (starIndex === -1) {
+      rules.push({
+        type: 'exact',
+        pattern,
+        prefix: pattern,
+        targets: targetList.map(t => path.posix.normalize(path.posix.join(baseDir, t.replace(/\\/g, '/')))),
+      });
+    } else {
+      const prefix = pattern.slice(0, starIndex);
+      const suffix = pattern.slice(starIndex + 1);
+      rules.push({
+        type: 'wildcard',
+        pattern,
+        prefix,
+        suffix,
+        targets: targetList.map(t => path.posix.normalize(path.posix.join(baseDir, t.replace(/\\/g, '/')))),
+      });
+    }
+  }
+
+  // Exact match rules first, then longest prefix rules first
+  rules.sort((a, b) => {
+    if (a.type === 'exact' && b.type !== 'exact') return -1;
+    if (a.type !== 'exact' && b.type === 'exact') return 1;
+    return b.prefix.length - a.prefix.length;
+  });
+
+  return { baseDir, rules };
+}
+
+/**
+ * Discovers and compiles tsconfig/jsconfig alias rules from fileEntries or disk.
+ *
+ * @param {Array<{ filename: string, source: string }>} fileEntries
+ * @param {object} options
+ * @returns {object|null}
+ */
+export function findAndLoadTsConfig(fileEntries = [], options = {}) {
+  if (options.aliasRules) return options.aliasRules;
+
+  if (options.tsconfig) {
+    const configDir = options.configDir || options.repoRoot || '';
+    return compilePathAliases(options.tsconfig.compilerOptions, configDir);
+  }
+
+  if (options.tsconfigPath) {
+    const loaded = loadTsConfig(options.tsconfigPath);
+    if (loaded) {
+      const relConfigDir = path.relative(process.cwd(), loaded.configDir).replace(/\\/g, '/');
+      return compilePathAliases(loaded.compilerOptions, relConfigDir || loaded.configDir);
+    }
+  }
+
+  // 1. From in-memory fileEntries
+  const configEntry = fileEntries.find(f => {
+    const base = path.posix.basename(normalizeFilePath(f.filename));
+    return base === 'tsconfig.json' || base === 'jsconfig.json' || base === 'tsconfig.app.json';
+  });
+
+  if (configEntry) {
+    try {
+      const parsed = parseJsonc(configEntry.source);
+      const configDir = path.posix.dirname(normalizeFilePath(configEntry.filename));
+      return compilePathAliases(parsed.compilerOptions, configDir === '.' ? '' : configDir);
+    } catch {}
+  }
+
+  // 2. From filesystem walking up from first file
+  if (fileEntries.length > 0) {
+    const firstFile = fileEntries[0].filename;
+    let currDir = path.dirname(path.resolve(firstFile));
+    for (let depth = 0; depth < 10; depth++) {
+      for (const configName of ['tsconfig.json', 'jsconfig.json', 'tsconfig.app.json']) {
+        const candidate = path.join(currDir, configName);
+        if (fs.existsSync(candidate)) {
+          const loaded = loadTsConfig(candidate);
+          if (loaded) {
+            const relConfigDir = path.relative(process.cwd(), loaded.configDir).replace(/\\/g, '/');
+            return compilePathAliases(loaded.compilerOptions, relConfigDir || loaded.configDir);
+          }
+        }
+      }
+      const parentDir = path.dirname(currDir);
+      if (parentDir === currDir) break;
+      currDir = parentDir;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Translates an import path matching configured alias rules into candidate relative paths.
+ *
+ * @param {string} importPath
+ * @param {object} aliasRules
+ * @returns {string[] | null}
+ */
+export function translatePathAlias(importPath, aliasRules) {
+  if (!aliasRules || !aliasRules.rules || aliasRules.rules.length === 0) {
+    return null;
+  }
+
+  for (const rule of aliasRules.rules) {
+    if (rule.type === 'exact') {
+      if (importPath === rule.pattern) {
+        return rule.targets;
+      }
+    } else if (rule.type === 'wildcard') {
+      if (importPath.startsWith(rule.prefix) && importPath.endsWith(rule.suffix)) {
+        const wildcardContent = importPath.slice(
+          rule.prefix.length,
+          importPath.length - rule.suffix.length
+        );
+        return rule.targets.map(target => target.replace('*', wildcardContent));
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Matches a resolved relative path against available files, testing extensions and index patterns.
+ * Supports both direct matches and relative path suffixes.
+ *
+ * @param {string} resolvedPath
+ * @param {string[]} availableFiles
+ * @returns {string | null}
+ */
+export function matchFileWithExtensions(resolvedPath, availableFiles = []) {
+  const cleanAvailable = availableFiles.map(normalizeFilePath);
+
+  function testExact(p) {
+    if (cleanAvailable.includes(p)) return p;
+
+    // TypeScript ESM emission pattern: import from './foo.js' refers to './foo.ts'
+    if (p.endsWith('.js')) {
+      const tsPath = p.slice(0, -3) + '.ts';
+      if (cleanAvailable.includes(tsPath)) return tsPath;
+      const tsxPath = p.slice(0, -3) + '.tsx';
+      if (cleanAvailable.includes(tsxPath)) return tsxPath;
+    }
+
+    // Extensions
+    const exts = ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'];
+    for (const ext of exts) {
+      const candidate = p + ext;
+      if (cleanAvailable.includes(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  const direct = testExact(resolvedPath);
+  if (direct) return direct;
+
+  // Secondary check: relative/suffix matching between resolvedPath and cleanAvailable
+  for (const file of cleanAvailable) {
+    const ext = path.posix.extname(file);
+    const withoutExt = ext ? file.slice(0, -ext.length) : file;
+    if (withoutExt.endsWith('/' + resolvedPath) || withoutExt === resolvedPath) {
+      return file;
+    }
+    if (resolvedPath.endsWith('/' + withoutExt) || resolvedPath === withoutExt) {
+      return file;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Resolves a module specifier from currentFile against availableFiles.
  * Supports:
  * - Relative imports (./foo, ../bar)
+ * - Path aliases configured via tsconfig/jsconfig (compilerOptions.paths)
  * - TypeScript ESM .js to .ts/.tsx mapping
  * - Index files (/index.ts, /index.js)
- * - Path aliases (@/ or ~/)
  * - External module classification (node_modules)
  *
  * @param {string} currentFile
  * @param {string} importPath
  * @param {string[]} availableFiles
+ * @param {object} options
  * @returns {string|null} Resolved file path or null if external package
  */
-export function resolveImportPath(currentFile, importPath, availableFiles = []) {
-  if (!importPath.startsWith('.') && !importPath.startsWith('/')) {
-    if (importPath.startsWith('@/') || importPath.startsWith('~/')) {
-      const dealiased = 'src/' + importPath.slice(2);
-      return matchFileWithExtensions(dealiased, availableFiles) || dealiased;
+export function resolveImportPath(currentFile, importPath, availableFiles = [], options = {}) {
+  // 1. Check path aliases first if provided
+  if (options.aliasRules && !importPath.startsWith('.') && !importPath.startsWith('/')) {
+    const candidatePaths = translatePathAlias(importPath, options.aliasRules);
+    if (candidatePaths && candidatePaths.length > 0) {
+      for (const candidate of candidatePaths) {
+        const matched = matchFileWithExtensions(candidate, availableFiles);
+        if (matched) return matched;
+      }
+      return candidatePaths[0];
     }
-    return null; // External package
   }
 
-  const currentDir = path.posix.dirname(normalizeFilePath(currentFile));
-  const normalized = path.posix.normalize(path.posix.join(currentDir, importPath.replace(/\\/g, '/')));
-
-  return matchFileWithExtensions(normalized, availableFiles) || normalized;
-}
-
-function matchFileWithExtensions(resolvedPath, availableFiles) {
-  const cleanAvailable = availableFiles.map(normalizeFilePath);
-
-  if (cleanAvailable.includes(resolvedPath)) return resolvedPath;
-
-  // TypeScript ESM emission pattern: import from './foo.js' refers to './foo.ts'
-  if (resolvedPath.endsWith('.js')) {
-    const tsPath = resolvedPath.slice(0, -3) + '.ts';
-    if (cleanAvailable.includes(tsPath)) return tsPath;
-    const tsxPath = resolvedPath.slice(0, -3) + '.tsx';
-    if (cleanAvailable.includes(tsxPath)) return tsxPath;
+  // 2. Relative and absolute imports
+  if (importPath.startsWith('.') || importPath.startsWith('/')) {
+    const currentDir = path.posix.dirname(normalizeFilePath(currentFile));
+    const normalized = path.posix.normalize(path.posix.join(currentDir, importPath.replace(/\\/g, '/')));
+    return matchFileWithExtensions(normalized, availableFiles) || normalized;
   }
 
-  // Extensions
-  const exts = ['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js'];
-  for (const ext of exts) {
-    const candidate = resolvedPath + ext;
-    if (cleanAvailable.includes(candidate)) return candidate;
+  // 3. Fallback for unconfigured @/ or ~/ prefix
+  if (importPath.startsWith('@/') || importPath.startsWith('~/')) {
+    const dealiased = 'src/' + importPath.slice(2);
+    return matchFileWithExtensions(dealiased, availableFiles) || dealiased;
   }
 
+  // 4. External package
   return null;
 }
 
@@ -139,9 +455,10 @@ function matchFileWithExtensions(resolvedPath, availableFiles) {
  * @param {string} importedSymbol
  * @param {string[]} availableFiles
  * @param {Map<string, string>} fileSourceMap
+ * @param {object} options
  * @returns {{ targetFile: string, targetSymbol: string } | null}
  */
-export function resolveBarrelHop(barrelFilePath, importedSymbol, availableFiles, fileSourceMap) {
+export function resolveBarrelHop(barrelFilePath, importedSymbol, availableFiles, fileSourceMap, options = {}) {
   const normalizedBarrel = normalizeFilePath(barrelFilePath);
   const barrelSource = fileSourceMap.get(normalizedBarrel);
   if (!barrelSource) return null;
@@ -168,7 +485,7 @@ export function resolveBarrelHop(barrelFilePath, importedSymbol, availableFiles,
           const localName = nameNode ? nameNode.text : exportedName;
 
           if (exportedName === importedSymbol) {
-            const hopTarget = resolveImportPath(barrelFilePath, reexportModule, availableFiles);
+            const hopTarget = resolveImportPath(barrelFilePath, reexportModule, availableFiles, options);
             if (hopTarget) {
               return { targetFile: hopTarget, targetSymbol: localName };
             }
@@ -181,7 +498,7 @@ export function resolveBarrelHop(barrelFilePath, importedSymbol, availableFiles,
     const hasNamespace = node.children.some(c => c.type === 'namespace_export');
     if (!hasNamespace && !clause) {
       // It's a wildcard export: export * from '...'
-      const hopTarget = resolveImportPath(barrelFilePath, reexportModule, availableFiles);
+      const hopTarget = resolveImportPath(barrelFilePath, reexportModule, availableFiles, options);
       if (hopTarget) {
         const hopSource = fileSourceMap.get(normalizeFilePath(hopTarget));
         // If hop target source is present and defines the symbol, or if hop target matches
@@ -232,6 +549,11 @@ export function extractCalleeName(callNode) {
  */
 export function extractMultiFileGraph(fileEntries, options = {}) {
   const { enableBarrelHop = true } = options;
+  const aliasRules = options.aliasRules !== undefined
+    ? options.aliasRules
+    : findAndLoadTsConfig(fileEntries, options);
+  const resolveOpts = { ...options, aliasRules };
+
   const availableFiles = fileEntries.map(f => normalizeFilePath(f.filename));
   const fileSourceMap = new Map(fileEntries.map(f => [normalizeFilePath(f.filename), f.source]));
 
@@ -277,7 +599,7 @@ export function extractMultiFileGraph(fileEntries, options = {}) {
     function processImport(importNode) {
       const sourceNode = importNode.childForFieldName('source');
       const sourceModule = sourceNode ? sourceNode.text.replace(/['"]/g, '') : '';
-      let resolvedFile = resolveImportPath(filename, sourceModule, availableFiles);
+      let resolvedFile = resolveImportPath(filename, sourceModule, availableFiles, resolveOpts);
       const isExternal = !resolvedFile;
 
       const clause = importNode.children.find(c => c.type === 'import_clause');
@@ -306,7 +628,7 @@ export function extractMultiFileGraph(fileEntries, options = {}) {
 
           // Barrel-hop resolution if enabled and target is a barrel file
           if (enableBarrelHop && resolvedFile && (resolvedFile.endsWith('index.ts') || resolvedFile.endsWith('index.tsx') || resolvedFile.endsWith('index.js') || resolvedFile.endsWith('index.jsx'))) {
-            const hop = resolveBarrelHop(resolvedFile, localName, availableFiles, fileSourceMap);
+            const hop = resolveBarrelHop(resolvedFile, localName, availableFiles, fileSourceMap, resolveOpts);
             if (hop) {
               finalTargetFile = hop.targetFile;
               importedName = hop.targetSymbol;
@@ -353,7 +675,7 @@ export function extractMultiFileGraph(fileEntries, options = {}) {
 
               // Barrel-hop resolution: if target is a barrel file, follow the re-export to the real source
               if (enableBarrelHop && resolvedFile && (resolvedFile.endsWith('index.ts') || resolvedFile.endsWith('index.tsx') || resolvedFile.endsWith('index.js') || resolvedFile.endsWith('index.jsx'))) {
-                const hop = resolveBarrelHop(resolvedFile, importedName, availableFiles, fileSourceMap);
+                const hop = resolveBarrelHop(resolvedFile, importedName, availableFiles, fileSourceMap, resolveOpts);
                 if (hop) {
                   finalTargetFile = hop.targetFile;
                   importedName = hop.targetSymbol;
@@ -933,6 +1255,12 @@ export function diffFileSource(beforeSource, afterSource, options = {}) {
 }
 
 export default {
+  parseJsonc,
+  loadTsConfig,
+  compilePathAliases,
+  findAndLoadTsConfig,
+  translatePathAlias,
+  matchFileWithExtensions,
   resolveImportPath,
   resolveBarrelHop,
   extractMultiFileGraph,

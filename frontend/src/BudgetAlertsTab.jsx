@@ -342,11 +342,11 @@ export default function BudgetAlertsTab({ token }) {
           </div>
           <button
             onClick={fetchData}
-            disabled={loadingThreshold || loadingSpend || loadingMembers || loadingTaskCap}
+            disabled={loadingThreshold || loadingSpend || loadingMembers}
             className="p-2 rounded-lg bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground transition-all disabled:opacity-50"
             title="Refresh Data"
           >
-            <RefreshCw className={`w-4 h-4 ${(loadingThreshold || loadingSpend || loadingMembers || loadingTaskCap) ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${(loadingThreshold || loadingSpend || loadingMembers) ? 'animate-spin' : ''}`} />
           </button>
         </div>
 

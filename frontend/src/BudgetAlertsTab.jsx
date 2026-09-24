@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  ShieldAlert,
   DollarSign,
   Save,
   AlertOctagon,
@@ -15,8 +14,7 @@ import {
   Sliders,
   AlertTriangle,
   Users,
-  User,
-  RotateCcw
+  User
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 
@@ -48,11 +46,6 @@ export default function BudgetAlertsTab({ token }) {
   const [savedMembers, setSavedMembers] = useState({});
   const [savingMemberId, setSavingMemberId] = useState(null);
 
-  // Runaway Spend Guard Task Cap state
-  const [taskCapData, setTaskCapData] = useState(null);
-  const [inputTaskCap, setInputTaskCap] = useState('');
-  const [loadingTaskCap, setLoadingTaskCap] = useState(true);
-  const [savingTaskCap, setSavingTaskCap] = useState(false);
 
   const fetchBudgetThreshold = async (headers) => {
     try {
@@ -117,94 +110,19 @@ export default function BudgetAlertsTab({ token }) {
     }
   };
 
-  const fetchTaskCap = async (headers) => {
-    try {
-      setLoadingTaskCap(true);
-      const res = await fetch('/api/org-settings/task-spend-cap', { headers });
-      if (!res.ok) {
-        throw new Error('Failed to load task spend cap settings.');
-      }
-      const data = await res.json();
-      setTaskCapData(data);
-      if (data.manual_task_cap_usd !== null && data.manual_task_cap_usd !== undefined) {
-        setInputTaskCap(data.manual_task_cap_usd.toString());
-      } else {
-        setInputTaskCap('');
-      }
-    } catch (err) {
-      console.error('Error fetching task spend cap:', err);
-    } finally {
-      setLoadingTaskCap(false);
-    }
-  };
-
   const fetchData = async () => {
     setError('');
     const headers = { Authorization: `Bearer ${token}` };
     await Promise.all([
       fetchBudgetThreshold(headers),
       fetchTotalSpend(headers),
-      fetchMembersBudgets(headers),
-      fetchTaskCap(headers)
+      fetchMembersBudgets(headers)
     ]);
   };
 
   useEffect(() => {
     fetchData();
   }, [token]);
-
-  // Save or Clear Manual Task Spend Cap Handler
-  const handleSaveTaskCap = async (e, clear = false) => {
-    if (e && e.preventDefault) e.preventDefault();
-
-    let valToSave = null;
-    if (!clear) {
-      if (!inputTaskCap || inputTaskCap.trim() === '') {
-        setError('Please enter a valid dollar amount or click reset.');
-        return;
-      }
-      const parsed = parseFloat(inputTaskCap);
-      if (isNaN(parsed) || parsed <= 0) {
-        setError('Please enter a valid positive dollar amount for the task cap.');
-        return;
-      }
-      valToSave = parsed;
-    }
-
-    try {
-      setSavingTaskCap(true);
-      setError('');
-      setSuccessMsg('');
-      const res = await fetch('/api/org-settings/task-spend-cap', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ manual_task_cap_usd: valToSave })
-      });
-
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || 'Failed to update task spend cap.');
-      }
-
-      const updated = await res.json();
-      setTaskCapData(updated);
-      if (updated.manual_task_cap_usd !== null && updated.manual_task_cap_usd !== undefined) {
-        setInputTaskCap(updated.manual_task_cap_usd.toString());
-        setSuccessMsg(`Task cap saved: $${Number(updated.manual_task_cap_usd).toFixed(2)} (manual override).`);
-      } else {
-        setInputTaskCap('');
-        setSuccessMsg(`Task cap reset to system default ($${Number(updated.computed_default_cap_usd).toFixed(2)}).`);
-      }
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSavingTaskCap(false);
-    }
-  };
 
   // Check if organization budget or enforcement mode has unsaved modifications
   const isOrgBudgetDirty = (() => {
@@ -542,96 +460,7 @@ export default function BudgetAlertsTab({ token }) {
         </div>
       </div>
 
-      {/* SECTION: Runaway Spend Guard Task Cap Override */}
-      <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-4">
-          <div>
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-indigo-400" />
-              <span>Runaway Spend Guard — Task Cap Override</span>
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Alert ceiling for autonomous multi-turn agent tasks. Alert-only (non-blocking).
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
-              taskCapData?.cap_source === 'manual_override'
-                ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30'
-                : 'bg-secondary text-muted-foreground border-border'
-            }`}>
-              {taskCapData?.cap_source === 'manual_override' ? 'Custom Setting' : 'System Default'}
-            </span>
-          </div>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
-          <div className="p-4 rounded-xl bg-secondary/30 border border-border space-y-1">
-            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Applicable Task Cap</span>
-            {loadingTaskCap ? (
-              <div className="h-8 w-32 bg-secondary/80 rounded animate-pulse" />
-            ) : (
-              <div>
-                <div className="text-2xl font-black text-foreground font-mono">
-                  {formatUsd(taskCapData?.applicable_cap_usd || 25)}
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5 font-medium">
-                  {taskCapData?.cap_source === 'manual_override'
-                    ? `Currently: ${formatUsd(taskCapData?.manual_task_cap_usd)} (your setting)`
-                    : `Currently: ${formatUsd(taskCapData?.computed_default_cap_usd || 25)} (system default)`}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="md:col-span-2 p-4 rounded-xl bg-secondary/20 border border-border space-y-3">
-            <div className="flex flex-col sm:flex-row items-center gap-3">
-              <div className="relative flex-1 w-full">
-                <DollarSign className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  placeholder="Set Custom Cap in USD (e.g. 50.00)"
-                  value={inputTaskCap}
-                  onChange={(e) => setInputTaskCap(e.target.value)}
-                  disabled={loadingTaskCap || savingTaskCap}
-                  className="w-full h-9 pl-9 pr-4 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-indigo-500 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={(e) => handleSaveTaskCap(e, false)}
-                  disabled={loadingTaskCap || savingTaskCap || !inputTaskCap}
-                  className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer w-full sm:w-auto"
-                >
-                  {savingTaskCap ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>Save Cap</span>
-                </button>
-
-                {taskCapData?.manual_task_cap_usd !== null && taskCapData?.manual_task_cap_usd !== undefined && (
-                  <button
-                    type="button"
-                    onClick={(e) => handleSaveTaskCap(e, true)}
-                    disabled={loadingTaskCap || savingTaskCap}
-                    className="h-9 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground border border-border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer w-full sm:w-auto"
-                    title="Reset to system default"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <p className="text-[11px] text-muted-foreground">
-              Overrides the automatic distribution-derived task cap for all developer keys in this organization. When a task reaches this cumulative spend, an alert notification is sent. Upstream requests are not interrupted.
-            </p>
-          </div>
-        </div>
-      </div>
 
       {/* SECTION 2: Employee Budgets */}
       <div className="bg-card border border-border rounded-xl p-6 shadow-md space-y-6">

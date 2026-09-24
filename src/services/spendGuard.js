@@ -786,8 +786,8 @@ export function isMessagePrefixMatch(lastMessagesHash, lastMsgCount, incomingPro
 }
 
 /**
- * Invalidates the cached applicable task cap for an organization and/or developer key.
- * Used when a manual override is set or cleared.
+ * Invalidates the cached applicable task cap for a developer key or all keys in an organization.
+ * Used when a developer manual override is set or cleared.
  *
  * @param {string} [orgId]
  * @param {string} [developerKeyId]
@@ -800,9 +800,9 @@ export function invalidateOrgCapCache(orgId, developerKeyId = null) {
   if (developerKeyId) {
     ORG_CAP_CACHE.delete(`${orgId}:key:${developerKeyId}`);
   } else {
-    // Purge all cache entries for this organization
+    // Purge all cached entries for this organization
     for (const k of ORG_CAP_CACHE.keys()) {
-      if (k === orgId || k.startsWith(`${orgId}:`)) {
+      if (k === `${orgId}:default` || k.startsWith(`${orgId}:`)) {
         ORG_CAP_CACHE.delete(k);
       }
     }
@@ -813,16 +813,15 @@ export function invalidateOrgCapCache(orgId, developerKeyId = null) {
  * Retrieves the applicable task cap for a given organization and optional developer key.
  * Precedence Order:
  * 1. Developer Key Manual Override (developer_keys.manual_task_cap_usd): If set on the key, takes top priority.
- * 2. Organization Manual Override (organizations.manual_task_cap_usd): If set on org, acts as fallback.
- * 3. Percentile-Derived Cap (derived_from_p95 -> percentile_derived): If >= 30 historical tasks in org.
- * 4. Flat Conservative Fallback (flat_default): $25.00 safety cap.
+ * 2. Percentile-Derived Cap (derived_from_p95 -> percentile_derived): If >= 30 historical tasks in org.
+ * 3. Flat Conservative Fallback (flat_default): $25.00 safety cap.
  *
  * @param {string} orgId
  * @param {string|null} [developerKeyId]
  * @returns {Promise<Object>}
  */
 export async function getApplicableTaskCap(orgId, developerKeyId = null) {
-  const cacheKey = developerKeyId ? `${orgId}:key:${developerKeyId}` : `${orgId}:org`;
+  const cacheKey = developerKeyId ? `${orgId}:key:${developerKeyId}` : `${orgId}:default`;
   const cached = ORG_CAP_CACHE.get(cacheKey);
   if (cached && cached.cap && Date.now() - cached.timestamp < 5 * 60 * 1000) {
     return cached.cap;
@@ -856,28 +855,7 @@ export async function getApplicableTaskCap(orgId, developerKeyId = null) {
       }
     }
 
-    // 2. Check Organization Manual Override second (Fallback for all keys in org)
-    try {
-      const orgRes = await query(
-        'SELECT manual_task_cap_usd FROM public.organizations WHERE id = $1',
-        [orgId]
-      );
-      const orgCap = orgRes.rows[0]?.manual_task_cap_usd;
-      if (orgCap !== null && orgCap !== undefined && Number(orgCap) > 0) {
-        const val = Number(Number(orgCap).toFixed(2));
-        return {
-          strategy: 'org_override',
-          proposedCapUsd: val,
-          isManualOverride: true,
-          scope: 'organization',
-          justification: `Organization manual override configured ($${val.toFixed(2)})`
-        };
-      }
-    } catch (err) {
-      console.error('[SpendGuard] Error checking organizations.manual_task_cap_usd:', err.message);
-    }
-
-    // 3. Computed default (P95 vs Flat Conservative Fallback)
+    // 2. Computed default (P95 vs Flat Conservative Fallback)
     try {
       const dist = await calculateHistoricalTaskDistribution(orgId, { boundaryMode: 'conversation_continuity' });
       const computed = deriveDefaultTaskCap(dist);

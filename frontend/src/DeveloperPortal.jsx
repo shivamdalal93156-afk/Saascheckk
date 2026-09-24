@@ -860,14 +860,10 @@ export default function DeveloperPortal({ token, onLogout }) {
                     <span className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
                       taskCapData?.cap_source === 'dev_key_override'
                         ? 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30'
-                        : taskCapData?.cap_source === 'org_override'
-                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
                         : 'bg-secondary text-muted-foreground border-border'
                     }`}>
                       {taskCapData?.cap_source === 'dev_key_override'
                         ? 'Key Override'
-                        : taskCapData?.cap_source === 'org_override'
-                        ? 'Organization Default'
                         : 'System Default'}
                     </span>
                   </div>
@@ -898,8 +894,6 @@ export default function DeveloperPortal({ token, onLogout }) {
                           <p className="text-[11px] text-muted-foreground mt-0.5 font-medium">
                             {taskCapData?.cap_source === 'dev_key_override'
                               ? `Currently: $${Number(taskCapData?.manual_task_cap_usd).toFixed(2)} (your key setting)`
-                              : taskCapData?.cap_source === 'org_override'
-                              ? `Currently: $${Number(taskCapData?.org_cap_usd).toFixed(2)} (organization default)`
                               : `Currently: $${Number(taskCapData?.computed_default_cap_usd || 25).toFixed(2)} (system default)`}
                           </p>
                         </div>
@@ -939,7 +933,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                               onClick={(e) => handleSaveTaskCap(e, true)}
                               disabled={loadingTaskCap || savingTaskCap}
                               className="h-9 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-muted-foreground hover:text-foreground border border-border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer w-full sm:w-auto"
-                              title="Reset to org or system default"
+                              title="Reset to system default"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>Reset</span>

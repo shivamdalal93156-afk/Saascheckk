@@ -4,7 +4,6 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
 import { getLatestWeeklyInsights, generateWeeklySpendSummaryReport } from '../services/weeklyDigestService.js';
 import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
-import { getApplicableTaskCap, invalidateOrgCapCache, getComputedDefaultCap } from '../services/spendGuard.js';
 
 const router = express.Router();
 
@@ -478,88 +477,6 @@ router.get('/org-settings/budget-summary', requireAuth, requireAdmin, async (req
     });
   } catch (err) {
     console.error('Error fetching budget summary:', err.message);
-    return res.status(500).json({ error: 'Internal server error.' });
-  }
-});
-
-// GET /api/org-settings/task-spend-cap - Fetch current effective task cap and manual override
-router.get('/org-settings/task-spend-cap', requireAuth, async (req, res) => {
-  const orgId = req.user.orgId || req.user.org_id;
-  try {
-    const orgRes = await query(
-      'SELECT manual_task_cap_usd::numeric as manual_task_cap_usd FROM organizations WHERE id = $1',
-      [orgId]
-    );
-    if (orgRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Organization not found.' });
-    }
-
-    const manualCapRaw = orgRes.rows[0].manual_task_cap_usd;
-    const manualCap = manualCapRaw !== null && manualCapRaw !== undefined ? parseFloat(manualCapRaw) : null;
-    const capInfo = await getApplicableTaskCap(orgId);
-    const computedDef = await getComputedDefaultCap(orgId);
-
-    return res.json({
-      org_id: orgId,
-      manual_task_cap_usd: manualCap,
-      effective_cap_usd: capInfo.proposedCapUsd,
-      applicable_cap_usd: capInfo.proposedCapUsd,
-      computed_default_cap_usd: computedDef.proposedCapUsd,
-      cap_source: capInfo.strategy,
-      is_manual_override: Boolean(capInfo.isManualOverride),
-      justification: capInfo.justification || ''
-    });
-  } catch (err) {
-    console.error('Error fetching task spend cap:', err.message);
-    return res.status(500).json({ error: 'Internal server error.' });
-  }
-});
-
-// PUT /api/org-settings/task-spend-cap - Set or clear manual task cap override
-router.put('/org-settings/task-spend-cap', requireAuth, requireAdmin, async (req, res) => {
-  const orgId = req.user.orgId || req.user.org_id;
-  const { manual_task_cap_usd } = req.body;
-
-  let parsedCap = null;
-  if (manual_task_cap_usd !== null && manual_task_cap_usd !== undefined && manual_task_cap_usd !== '') {
-    const val = parseFloat(manual_task_cap_usd);
-    if (isNaN(val) || val <= 0) {
-      return res.status(400).json({ error: 'manual_task_cap_usd must be a positive number or null to clear.' });
-    }
-    parsedCap = Math.round(val * 100) / 100;
-  }
-
-  try {
-    const updateRes = await query(
-      `UPDATE organizations
-       SET manual_task_cap_usd = $1
-       WHERE id = $2
-       RETURNING id, manual_task_cap_usd::numeric as manual_task_cap_usd`,
-      [parsedCap, orgId]
-    );
-
-    if (updateRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Organization not found.' });
-    }
-
-    // Invalidate memory cache so next request picks up new cap immediately
-    invalidateOrgCapCache(orgId);
-
-    const capInfo = await getApplicableTaskCap(orgId);
-    const computedDef = await getComputedDefaultCap(orgId);
-
-    return res.json({
-      success: true,
-      manual_task_cap_usd: updateRes.rows[0].manual_task_cap_usd !== null ? parseFloat(updateRes.rows[0].manual_task_cap_usd) : null,
-      effective_cap_usd: capInfo.proposedCapUsd,
-      applicable_cap_usd: capInfo.proposedCapUsd,
-      computed_default_cap_usd: computedDef.proposedCapUsd,
-      cap_source: capInfo.strategy,
-      is_manual_override: Boolean(capInfo.isManualOverride),
-      justification: capInfo.justification || ''
-    });
-  } catch (err) {
-    console.error('Error updating task spend cap:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

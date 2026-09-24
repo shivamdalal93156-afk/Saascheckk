@@ -110,14 +110,14 @@ async function runPerKeyCapOverrideTests() {
     if (!isFakeKeyBlocked) throw new Error('Security vulnerability: Non-existent key passed access check!');
 
     // -------------------------------------------------------------------------
-    // TEST 2: FOUR-TIER PRECEDENCE & CROSS-KEY ISOLATION
+    // TEST 2: THREE-TIER PRECEDENCE & CROSS-KEY ISOLATION
     // -------------------------------------------------------------------------
-    console.log('\n--- TEST 2: Four-Tier Precedence & Cross-Key Isolation ---');
-    // Tier 2: Set Org Fallback to $30.00
+    console.log('\n--- TEST 2: Three-Tier Precedence & Cross-Key Isolation ---');
+    // Set dormant Org setting to $30.00 (MUST BE COMPLETELY IGNORED)
     await query('UPDATE organizations SET manual_task_cap_usd = 30.00 WHERE id = $1', [realOrgId]);
     // Tier 1: Set Key A Override to $60.00
     await query('UPDATE developer_keys SET manual_task_cap_usd = 60.00 WHERE id = $1', [keyA.id]);
-    // Tier 1: Ensure Key B Override is NULL (should inherit Org Fallback $30.00)
+    // Tier 1: Ensure Key B Override is NULL (should fall through to flat $25 default, ignoring dormant org setting)
     await query('UPDATE developer_keys SET manual_task_cap_usd = NULL WHERE id = $1', [keyB.id]);
 
     invalidateOrgCapCache(realOrgId);
@@ -133,8 +133,11 @@ async function runPerKeyCapOverrideTests() {
     if (capKeyA.proposedCapUsd !== 60.00 || capKeyA.strategy !== 'dev_key_override') {
       throw new Error(`Expected Key A to resolve to $60.00 dev_key_override, got: ${JSON.stringify(capKeyA)}`);
     }
-    if (capKeyB.proposedCapUsd !== 30.00 || capKeyB.strategy !== 'org_override') {
-      throw new Error(`Isolation breach! Expected Key B to fall back to $30.00 org_override, got: ${JSON.stringify(capKeyB)}`);
+    if (capKeyB.strategy === 'org_override' || capKeyB.proposedCapUsd === 30.00) {
+      throw new Error(`Isolation breach! Key B resolved to defunct org_override, got: ${JSON.stringify(capKeyB)}`);
+    }
+    if (capKeyB.proposedCapUsd !== 25.00 || capKeyB.strategy !== 'flat_default') {
+      throw new Error(`Expected Key B to fall through to $25.00 flat_default, got: ${JSON.stringify(capKeyB)}`);
     }
 
     // -------------------------------------------------------------------------
@@ -222,27 +225,17 @@ async function runPerKeyCapOverrideTests() {
     console.table(ledgerB.rows);
 
     // -------------------------------------------------------------------------
-    // TEST 4: CLEAR KEY A OVERRIDE (FALLBACK TO ORG & SYSTEM DEFAULT)
+    // TEST 4: CLEAR KEY A OVERRIDE (FALLBACK DIRECTLY TO SYSTEM DEFAULT)
     // -------------------------------------------------------------------------
-    console.log('\n--- TEST 4: Clear Key A Override & Verify Tier Fallback ---');
-    // Clear Key A override -> should fall back to Org Default ($30.00)
+    console.log('\n--- TEST 4: Clear Key A Override & Verify Direct Fallback to System Default ---');
+    // Clear Key A override -> should fall back directly to Flat System Default ($25.00), zero org fallback
     await query('UPDATE developer_keys SET manual_task_cap_usd = NULL WHERE id = $1', [keyA.id]);
     invalidateOrgCapCache(realOrgId, keyA.id);
 
-    const capKeyAFallbackOrg = await getApplicableTaskCap(realOrgId, keyA.id);
-    console.log(`  Key A (Override Cleared) -> Fell back to: Cap = $${capKeyAFallbackOrg.proposedCapUsd.toFixed(2)}, Strategy = '${capKeyAFallbackOrg.strategy}'`);
-    if (capKeyAFallbackOrg.proposedCapUsd !== 30.00 || capKeyAFallbackOrg.strategy !== 'org_override') {
-      throw new Error(`Expected Key A to fall back to $30.00 org_override, got: ${JSON.stringify(capKeyAFallbackOrg)}`);
-    }
-
-    // Clear Org override -> should fall back to Flat System Default ($25.00)
-    await query('UPDATE organizations SET manual_task_cap_usd = NULL WHERE id = $1', [realOrgId]);
-    invalidateOrgCapCache(realOrgId);
-
-    const capKeyAFallbackSystem = await getApplicableTaskCap(realOrgId, keyA.id);
-    console.log(`  Key A (Org Cleared)      -> Fell back to: Cap = $${capKeyAFallbackSystem.proposedCapUsd.toFixed(2)}, Strategy = '${capKeyAFallbackSystem.strategy}'`);
-    if (capKeyAFallbackSystem.proposedCapUsd !== 25.00 || capKeyAFallbackSystem.strategy !== 'flat_default') {
-      throw new Error(`Expected Key A to fall back to $25.00 flat_default, got: ${JSON.stringify(capKeyAFallbackSystem)}`);
+    const capKeyAFallback = await getApplicableTaskCap(realOrgId, keyA.id);
+    console.log(`  Key A (Override Cleared) -> Fell back to: Cap = $${capKeyAFallback.proposedCapUsd.toFixed(2)}, Strategy = '${capKeyAFallback.strategy}'`);
+    if (capKeyAFallback.proposedCapUsd !== 25.00 || capKeyAFallback.strategy !== 'flat_default') {
+      throw new Error(`Expected Key A to fall back directly to $25.00 flat_default, got: ${JSON.stringify(capKeyAFallback)}`);
     }
 
     // -------------------------------------------------------------------------

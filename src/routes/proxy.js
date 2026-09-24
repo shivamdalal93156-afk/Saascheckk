@@ -1832,11 +1832,6 @@ router.get('/developer/task-spend-cap', requireAuth, async (req, res) => {
     const keyCapRaw = keyRow.manual_task_cap_usd;
     const manualKeyCap = keyCapRaw !== null && keyCapRaw !== undefined ? parseFloat(keyCapRaw) : null;
 
-    // Fetch org fallback cap
-    const orgRes = await query('SELECT manual_task_cap_usd::numeric as manual_task_cap_usd FROM organizations WHERE id = $1', [orgId]);
-    const orgCapRaw = orgRes.rows[0]?.manual_task_cap_usd;
-    const orgCap = orgCapRaw !== null && orgCapRaw !== undefined ? parseFloat(orgCapRaw) : null;
-
     const capInfo = await getApplicableTaskCap(orgId, keyId);
     const computedDef = await getComputedDefaultCap(orgId);
 
@@ -1848,7 +1843,6 @@ router.get('/developer/task-spend-cap', requireAuth, async (req, res) => {
       cap_source: capInfo.strategy,
       is_manual_override: Boolean(capInfo.isManualOverride),
       scope: capInfo.scope || 'system_fallback',
-      org_cap_usd: orgCap,
       computed_default_cap_usd: computedDef.proposedCapUsd,
       justification: capInfo.justification || ''
     });
@@ -1912,9 +1906,6 @@ router.put('/developer/task-spend-cap', requireAuth, async (req, res) => {
     const capInfo = await getApplicableTaskCap(orgId, keyId);
     const computedDef = await getComputedDefaultCap(orgId);
 
-    const orgRes = await query('SELECT manual_task_cap_usd::numeric as manual_task_cap_usd FROM organizations WHERE id = $1', [orgId]);
-    const orgCap = orgRes.rows[0]?.manual_task_cap_usd ? parseFloat(orgRes.rows[0].manual_task_cap_usd) : null;
-
     return res.json({
       success: true,
       developer_key_id: keyId,
@@ -1923,7 +1914,6 @@ router.put('/developer/task-spend-cap', requireAuth, async (req, res) => {
       cap_source: capInfo.strategy,
       is_manual_override: Boolean(capInfo.isManualOverride),
       scope: capInfo.scope || 'system_fallback',
-      org_cap_usd: orgCap,
       computed_default_cap_usd: computedDef.proposedCapUsd,
       justification: capInfo.justification || ''
     });

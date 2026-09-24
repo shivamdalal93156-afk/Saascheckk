@@ -1397,8 +1397,10 @@ export default function App() {
                         notifications.map((n) => (
                           <div key={n.id} className="p-2.5 rounded-lg bg-secondary/35 border border-border/50 text-left space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-destructive">
-                                {n.type === 'budget_breach' ? 'Budget Breach' : 'Loop Detected'}
+                              <span className={`text-[10px] font-bold uppercase tracking-wider ${
+                                n.type === 'task_cap_exceeded' ? 'text-amber-400' : 'text-destructive'
+                              }`}>
+                                {n.type === 'budget_breach' ? 'Budget Breach' : n.type === 'task_cap_exceeded' ? 'Task Cap Exceeded' : 'Loop Detected'}
                               </span>
                               <span className="text-[9px] text-muted-foreground">
                                 {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

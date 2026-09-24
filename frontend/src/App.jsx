@@ -965,7 +965,7 @@ export default function App() {
 
   // If user role is developer, render Developer Portal
   if (userRole === 'developer') {
-    return <DeveloperPortal token={token} onLogout={handleLogout} />;
+    return <DeveloperPortal token={token} onLogout={handleLogout} theme={theme} setTheme={setTheme} />;
   }
 
   // Admin Portal consolidated 5-item menu navigation (Dashboard, Team & Routes, Alerts, Integrations, Settings)

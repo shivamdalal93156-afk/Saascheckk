@@ -19,12 +19,38 @@ import {
   DollarSign,
   Save,
   RotateCcw,
-  CheckCircle2
+  CheckCircle2,
+  Terminal
 } from 'lucide-react';
 import { invalidateClientCache } from './utils/cache.js';
 import SetupInstructionsCard from './SetupInstructionsCard';
-export default function DeveloperPortal({ token, onLogout }) {
-  const [activeTab, setActiveTab] = useState('key'); // 'key' | 'usage' | 'suggestions' | 'library'
+export default function DeveloperPortal({ token, onLogout, theme: propTheme, setTheme: propSetTheme }) {
+  const [activeTab, setActiveTab] = useState('key'); // 'key' | 'setup' | 'controls' | 'usage' | 'library'
+
+  // Light / Dark Theme Support (reusing admin theme system)
+  const [internalTheme, setInternalTheme] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('saascheck-theme') || 'dark';
+    }
+    return 'dark';
+  });
+
+  const currentTheme = propTheme || internalTheme;
+
+  const toggleTheme = () => {
+    const nextTheme = currentTheme === 'dark' ? 'light' : 'dark';
+    if (propSetTheme) {
+      propSetTheme(nextTheme);
+    } else {
+      setInternalTheme(nextTheme);
+      if (nextTheme === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      localStorage.setItem('saascheck-theme', nextTheme);
+    }
+  };
 
   // Profile states
   const [currentUser, setCurrentUser] = useState(null);
@@ -91,8 +117,6 @@ export default function DeveloperPortal({ token, onLogout }) {
   const [keyError, setKeyError] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [setupSnippetTab, setSetupSnippetTab] = useState('cmd');
-  const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [rotating, setRotating] = useState(false);
 
   // Usage State
@@ -470,12 +494,6 @@ export default function DeveloperPortal({ token, onLogout }) {
     }
   };
 
-  const copySnippetToClipboard = (text) => {
-    navigator.clipboard.writeText(text);
-    setCopiedSnippet(true);
-    setTimeout(() => setCopiedSnippet(false), 2000);
-  };
-
   const handleEditProfileSubmit = async (e) => {
     e.preventDefault();
     if (!editName.trim()) return;
@@ -527,70 +545,94 @@ export default function DeveloperPortal({ token, onLogout }) {
                 Developer Portal
               </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">Personal API key management & prompt optimization</p>
+            <p className="text-xs text-muted-foreground mt-0.5">API key management, integration setup, and runtime controls</p>
           </div>
         </div>
 
-        {/* User Profile Info & Dropdown Trigger */}
-        <div 
-          ref={profileDropdownRef}
-          className="relative"
-          onMouseEnter={handleProfileMouseEnter}
-          onMouseLeave={handleProfileMouseLeave}
-        >
+        <div className="flex items-center gap-3">
+          {/* Theme Toggle Button (Matches Admin Dashboard exactly) */}
           <button
             type="button"
-            onClick={handleProfileToggle}
-            className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-secondary border border-transparent hover:border-border transition-all cursor-pointer text-left focus:outline-none"
-            aria-expanded={showProfileDropdown}
-            aria-haspopup="true"
+            onClick={toggleTheme}
+            className="p-2 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-all duration-200 cursor-pointer"
+            title={currentTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label={currentTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
-            <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center text-xs font-bold font-mono">
-              {currentUser?.initials || 'US'}
-            </div>
-            <div className="hidden md:block text-left">
-              <div className="text-xs font-bold text-foreground leading-none">{currentUser?.name || 'Loading...'}</div>
-              <div className="text-[10px] text-muted-foreground mt-0.5 font-mono">{currentUser?.email}</div>
-            </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            {currentTheme === 'dark' ? (
+              <svg className="w-4.5 h-4.5 fill-current" viewBox="0 0 24 24">
+                <path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zm0-2c.55 0 1-.45 1-1V3c0-.55-.45-1-1-1s-1 .45-1 1v1c0 .55.45 1 1 1zm0 14c-.55 0-1 .45-1 1v1c0 .55.45 1 1 1s1-.45 1-1v-1c0-.55-.45-1-1-1zm7.07-12.07c-.39-.39-1.02-.39-1.41 0l-.7.7c-.39.39-.39 1.02 0 1.41s1.02.39 1.41 0l.7-.7c.39-.38.39-1.02 0-1.41zm-12.02 12c-.39-.39-1.02-.39-1.41 0l-.7.7c-.39.39-.39 1.02 0 1.41s1.02.39 1.41 0l.7-.7c.39-.38.39-1.02 0-1.41zM20 11h-1c-.55 0-1 .45-1 1s.45 1 1 1h1c.55 0 1-.45 1-1s-.45-1-1-1zM6 11H5c-.55 0-1 .45-1 1s.45 1 1 1h1c.55 0 1-.45 1-1s-.45-1-1-1zm11.07 5.07c-.39-.39-1.02-.39-1.41 0l-.7.7c-.39.39-.39 1.02 0 1.41s1.02.39 1.41 0l.7-.7c.39-.39.39-1.03 0-1.42zm-12.02-12c-.39-.39-1.02-.39-1.41 0l-.7.7c-.39.39-.39 1.02 0 1.41s1.02.39 1.41 0l.7-.7c.39-.39.39-1.03 0-1.42z" />
+              </svg>
+            ) : (
+              <svg className="w-4.5 h-4.5 fill-current" viewBox="0 0 24 24">
+                <path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-3.03 0-5.5-2.47-5.5-5.5 0-1.82.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z" />
+              </svg>
+            )}
           </button>
 
-          {/* Profile actions dropdown with invisible bridge & 3-sec timer retention */}
+          {/* Vertical divider */}
+          <div className="h-6 w-px bg-border" />
+
+          {/* User Profile Info & Dropdown Trigger */}
           <div 
-            className={`absolute right-0 top-full pt-1.5 z-50 w-56 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible pointer-events-auto' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
+            ref={profileDropdownRef}
+            className="relative"
+            onMouseEnter={handleProfileMouseEnter}
+            onMouseLeave={handleProfileMouseLeave}
           >
-            <div className="rounded-xl bg-card border border-border p-1.5 shadow-xl">
-              <div className="px-3 py-2 border-b border-border/60">
-                <div className="text-xs font-bold text-foreground truncate">{currentUser?.name}</div>
-                <div className="text-[10px] text-muted-foreground truncate font-mono mt-0.5">{currentUser?.email}</div>
+            <button
+              type="button"
+              onClick={handleProfileToggle}
+              className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-secondary border border-transparent hover:border-border transition-all cursor-pointer text-left focus:outline-none"
+              aria-expanded={showProfileDropdown}
+              aria-haspopup="true"
+            >
+              <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center text-xs font-bold font-mono">
+                {currentUser?.initials || 'US'}
               </div>
-              <button
-                onClick={() => {
-                  if (profileDropdownTimeoutRef.current) {
-                    clearTimeout(profileDropdownTimeoutRef.current);
-                    profileDropdownTimeoutRef.current = null;
-                  }
-                  setShowEditProfileModal(true);
-                  setShowProfileDropdown(false);
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-all text-left mt-1.5 cursor-pointer"
-              >
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                <span>Edit Profile</span>
-              </button>
-              <button
-                onClick={() => {
-                  if (profileDropdownTimeoutRef.current) {
-                    clearTimeout(profileDropdownTimeoutRef.current);
-                    profileDropdownTimeoutRef.current = null;
-                  }
-                  setShowProfileDropdown(false);
-                  onLogout();
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 transition-all text-left mt-1 cursor-pointer"
-              >
-                Sign Out
-              </button>
+              <div className="hidden md:block text-left">
+                <div className="text-xs font-bold text-foreground leading-none">{currentUser?.name || 'Loading...'}</div>
+                <div className="text-[10px] text-muted-foreground mt-0.5 font-mono">{currentUser?.email}</div>
+              </div>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+
+            {/* Profile actions dropdown with invisible bridge & 3-sec timer retention */}
+            <div 
+              className={`absolute right-0 top-full pt-1.5 z-50 w-56 text-left transition-all duration-200 transform origin-top-right ${showProfileDropdown ? 'opacity-100 scale-100 visible pointer-events-auto' : 'opacity-0 scale-95 invisible pointer-events-none'}`}
+            >
+              <div className="rounded-xl bg-card border border-border p-1.5 shadow-xl">
+                <div className="px-3 py-2 border-b border-border/60">
+                  <div className="text-xs font-bold text-foreground truncate">{currentUser?.name}</div>
+                  <div className="text-[10px] text-muted-foreground truncate font-mono mt-0.5">{currentUser?.email}</div>
+                </div>
+                <button
+                  onClick={() => {
+                    if (profileDropdownTimeoutRef.current) {
+                      clearTimeout(profileDropdownTimeoutRef.current);
+                      profileDropdownTimeoutRef.current = null;
+                    }
+                    setShowEditProfileModal(true);
+                    setShowProfileDropdown(false);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-foreground hover:bg-secondary transition-all text-left mt-1.5 cursor-pointer"
+                >
+                  <User className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Edit Profile</span>
+                </button>
+                <button
+                  onClick={() => {
+                    if (profileDropdownTimeoutRef.current) {
+                      clearTimeout(profileDropdownTimeoutRef.current);
+                      profileDropdownTimeoutRef.current = null;
+                    }
+                    setShowProfileDropdown(false);
+                    onLogout();
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 transition-all text-left mt-1 cursor-pointer"
+                >
+                  Sign Out
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -605,7 +647,7 @@ export default function DeveloperPortal({ token, onLogout }) {
           <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
             <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
               <Sliders className="w-4 h-4 text-primary" />
-              <span>Select Active Developer Key Breakdown:</span>
+              <span>Active Developer Key:</span>
             </span>
             <select
               value={selectedKeyId}
@@ -625,19 +667,43 @@ export default function DeveloperPortal({ token, onLogout }) {
         <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto">
           <button
             onClick={() => setActiveTab('key')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
               activeTab === 'key'
                 ? 'bg-primary text-primary-foreground shadow-md'
                 : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
             }`}
           >
             <Key className="w-4 h-4" />
-            <span>My Key Details</span>
+            <span>Key Details</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('setup')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+              activeTab === 'setup'
+                ? 'bg-primary text-primary-foreground shadow-md'
+                : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <Terminal className="w-4 h-4" />
+            <span>Setup & Integration</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('controls')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
+              activeTab === 'controls'
+                ? 'bg-primary text-primary-foreground shadow-md'
+                : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Controls</span>
           </button>
 
           <button
             onClick={() => setActiveTab('usage')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
               activeTab === 'usage'
                 ? 'bg-primary text-primary-foreground shadow-md'
                 : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
@@ -647,29 +713,9 @@ export default function DeveloperPortal({ token, onLogout }) {
             <span>Token Usage Breakdown</span>
           </button>
 
-          {/* Prompt Optimizations Tab (Disabled/Paused) */}
-          {false && (
-            <button
-              onClick={() => setActiveTab('suggestions')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeTab === 'suggestions'
-                  ? 'bg-primary text-primary-foreground shadow-md'
-                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Prompt Optimizations</span>
-              {suggestions.length > 0 && (
-                <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold">
-                  {suggestions.length}
-                </span>
-              )}
-            </button>
-          )}
-
           <button
             onClick={() => setActiveTab('library')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
               activeTab === 'library'
                 ? 'bg-primary text-primary-foreground shadow-md'
                 : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
@@ -679,29 +725,9 @@ export default function DeveloperPortal({ token, onLogout }) {
             <span>Prompt Library</span>
             <span className="text-[9px] px-1.5 py-0.2 rounded bg-secondary text-muted-foreground uppercase font-bold">Soon</span>
           </button>
-
-          {/* MANUAL I'M STUCK ACTION BUTTON (Disabled/Paused) */}
-          {false && (
-            <button
-              onClick={handleTriggerStuck}
-              disabled={stuckLoading || stuckStatus?.remaining_assists === 0}
-              className="ml-auto flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              title="Request an instant breakout prompt suggestion for your active session"
-            >
-              {stuckLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Zap className="w-3.5 h-3.5 fill-current" />
-              )}
-              <span>{stuckLoading ? 'Analyzing Context...' : "⚡ I'm Stuck"}</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/20 text-slate-950 font-mono font-extrabold">
-                {stuckStatus?.remaining_assists ?? 5}/5 Left
-              </span>
-            </button>
-          )}
         </div>
 
-        {/* TAB 1: MY KEY DETAILS */}
+        {/* TAB 1: KEY DETAILS */}
         {activeTab === 'key' && (
           <div className="space-y-6">
             {keyLoading ? (
@@ -727,7 +753,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                           {activeKeyObject.status === 'revoked' ? 'REVOKED' : 'ACTIVE'}
                         </span>
                       </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">Use this virtual key in your SDK or HTTP client headers</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">Authenticate SDK and HTTP requests using this virtual key</p>
                     </div>
                     <span className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-secondary text-primary border border-border">
                       {activeKeyObject.proxy_route_label || 'Default Gateway'}
@@ -740,7 +766,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                     </div>
                     <button
                       onClick={() => copyToClipboard(activeKeyObject.api_key, 'key')}
-                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
+                      className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all cursor-pointer"
                     >
                       {copiedKey ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                       <span>{copiedKey ? 'Copied' : 'Copy'}</span>
@@ -752,7 +778,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                     <button
                       onClick={handleRotateKey}
                       disabled={rotating}
-                      className="text-xs text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      className="text-xs text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${rotating ? 'animate-spin' : ''}`} />
                       <span>{rotating ? 'Rotating...' : 'Rotate Key'}</span>
@@ -760,11 +786,11 @@ export default function DeveloperPortal({ token, onLogout }) {
                   </div>
                 </div>
 
-                {/* Proxy Base URL (custom_domain) Card */}
+                {/* Proxy Base URL Card */}
                 <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
                   <div>
-                    <h2 className="text-base font-bold text-foreground">Proxy Base URL (Custom Domain)</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">Set this as `baseURL` in OpenAI or Anthropic SDKs</p>
+                    <h2 className="text-base font-bold text-foreground">Proxy Base URL</h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">Configure this as the base URL in your OpenAI or Anthropic client</p>
                   </div>
 
                   {(() => {
@@ -794,7 +820,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                         </div>
                         <button
                           onClick={() => copyToClipboard(displayUrl, 'url')}
-                          className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all"
+                          className="px-3 py-2 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold flex items-center gap-1.5 border border-border transition-all cursor-pointer"
                         >
                           {copiedUrl ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                           <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
@@ -803,8 +829,44 @@ export default function DeveloperPortal({ token, onLogout }) {
                     );
                   })()}
                 </div>
+              </div>
+            ) : null}
+          </div>
+        )}
 
-                {/* Model Routing Suggestions Preferences Card */}
+        {/* TAB 2: SETUP & INTEGRATION */}
+        {activeTab === 'setup' && (
+          <div className="space-y-6">
+            {keyLoading ? (
+              <div className="p-8 text-center text-muted-foreground text-xs">Loading integration setup...</div>
+            ) : keyError ? (
+              <div className="p-6 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl flex items-center gap-3 text-xs">
+                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                <span>{keyError}</span>
+              </div>
+            ) : activeKeyObject ? (
+              <SetupInstructionsCard
+                virtualKey={activeKeyObject.api_key}
+                proxyBaseUrl={activeKeyObject.custom_domain || activeKeyObject.proxy_base_url}
+                provider={activeKeyObject.provider || 'anthropic'}
+              />
+            ) : null}
+          </div>
+        )}
+
+        {/* TAB 3: CONTROLS */}
+        {activeTab === 'controls' && (
+          <div className="space-y-6">
+            {keyLoading ? (
+              <div className="p-8 text-center text-muted-foreground text-xs">Loading controls...</div>
+            ) : keyError ? (
+              <div className="p-6 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl flex items-center gap-3 text-xs">
+                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                <span>{keyError}</span>
+              </div>
+            ) : activeKeyObject ? (
+              <div className="grid gap-6">
+                {/* Model Auto-Routing Card */}
                 <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
@@ -813,7 +875,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                         <h2 className="text-base font-bold text-foreground">Model Auto-Routing</h2>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Classify task complexity and automatically route requests to lower-cost models when available
+                        Automatically routes requests to cost-effective models based on task complexity
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
@@ -829,14 +891,14 @@ export default function DeveloperPortal({ token, onLogout }) {
 
                   {routingEnabled && (
                     <div className="pt-2 border-t border-border/50 text-xs space-y-2 font-mono text-muted-foreground">
-                      <div className="font-bold text-foreground">Remembered Category Preferences:</div>
+                      <div className="font-bold text-foreground">Remembered Preferences:</div>
                       {Object.keys(routingPreferences).length === 0 ? (
-                        <p className="text-xs italic opacity-75">No accepted categories yet. Click "Accept & Remember" on routing banners to train future suggestions.</p>
+                        <p className="text-xs italic opacity-75">No category preferences recorded yet. Preferences will appear here once saved from routing suggestions.</p>
                       ) : (
                         <div className="flex flex-wrap gap-2 pt-1">
                           {Object.entries(routingPreferences).map(([cat, isAcc]) => (
                             <span key={cat} className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${isAcc ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-secondary text-muted-foreground'}`}>
-                              {cat}: {isAcc ? 'Auto-suggest Enabled' : 'Standard'}
+                              {cat}: {isAcc ? 'Routed' : 'Standard'}
                             </span>
                           ))}
                         </div>
@@ -854,7 +916,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                         <h2 className="text-base font-bold text-foreground">Runaway Task Spend Guard</h2>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Set an alert ceiling for autonomous multi-turn agent tasks running on this key. Alert-only (non-blocking).
+                        Alert-only ceiling for autonomous multi-turn tasks on this key. Requests are never blocked or throttled.
                       </p>
                     </div>
                     <span className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
@@ -893,8 +955,8 @@ export default function DeveloperPortal({ token, onLogout }) {
                           </div>
                           <p className="text-[11px] text-muted-foreground mt-0.5 font-medium">
                             {taskCapData?.cap_source === 'dev_key_override'
-                              ? `Currently: $${Number(taskCapData?.manual_task_cap_usd).toFixed(2)} (your key setting)`
-                              : `Currently: $${Number(taskCapData?.computed_default_cap_usd || 25).toFixed(2)} (system default)`}
+                              ? `Configured on this key ($${Number(taskCapData?.manual_task_cap_usd).toFixed(2)})`
+                              : `Organization default ($${Number(taskCapData?.computed_default_cap_usd || 25).toFixed(2)})`}
                           </p>
                         </div>
                       )}
@@ -908,7 +970,7 @@ export default function DeveloperPortal({ token, onLogout }) {
                             type="number"
                             step="0.01"
                             min="0.01"
-                            placeholder="Set Custom Cap in USD (e.g. 50.00)"
+                            placeholder="Custom cap in USD (e.g., 50.00)"
                             value={inputTaskCap}
                             onChange={(e) => setInputTaskCap(e.target.value)}
                             disabled={loadingTaskCap || savingTaskCap}
@@ -943,24 +1005,17 @@ export default function DeveloperPortal({ token, onLogout }) {
                       </div>
 
                       <p className="text-[11px] text-muted-foreground">
-                        Customizes the alert ceiling specifically for this developer key. When a multi-turn task exceeds this spend, an email notification is dispatched. Upstream API requests are never blocked or throttled.
+                        Sets a custom alert ceiling for this developer key. When a multi-turn task exceeds this spend, an email notification is sent to you. Upstream API traffic is never blocked or throttled.
                       </p>
                     </div>
                   </div>
                 </div>
-
-                {/* Setup Instructions Card */}
-                <SetupInstructionsCard
-                  virtualKey={activeKeyObject.api_key}
-                  proxyBaseUrl={activeKeyObject.custom_domain || activeKeyObject.proxy_base_url}
-                  provider={activeKeyObject.provider || 'anthropic'}
-                />
               </div>
             ) : null}
           </div>
         )}
 
-        {/* TAB 2: MY USAGE */}
+        {/* TAB 4: TOKEN USAGE BREAKDOWN */}
         {activeTab === 'usage' && (
           <div className="space-y-6">
             {usageLoading ? (
@@ -969,25 +1024,26 @@ export default function DeveloperPortal({ token, onLogout }) {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-card border border-border rounded-xl p-5 space-y-2 shadow-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Total Tokens Used</span>
+                    <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Total Tokens Processed</span>
                     <Cpu className="w-4 h-4 text-primary" />
                   </div>
                   <div className="text-3xl font-black font-mono text-foreground">{(usage.tokens_used || 0).toLocaleString()}</div>
-                  <p className="text-[11px] text-muted-foreground">Total prompt & completion tokens processed</p>
+                  <p className="text-[11px] text-muted-foreground">Prompt and completion tokens across all requests for this key</p>
                 </div>
 
                 <div className="bg-card border border-border rounded-xl p-5 space-y-2 shadow-sm">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Real Accrued Cost</span>
+                    <span className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Accrued Spend</span>
                     <DollarSign className="w-4 h-4 text-emerald-500" />
                   </div>
                   <div className="text-3xl font-black font-mono text-emerald-500">${Number(usage.real_cost_usd || 0).toFixed(4)}</div>
-                  <p className="text-[11px] text-muted-foreground">Actual AI provider expenditure logged for this key</p>
+                  <p className="text-[11px] text-muted-foreground">Upstream AI provider expenditure logged for this key</p>
                 </div>
               </div>
             )}
           </div>
         )}
+
 
         {/* TAB 3: MY SUGGESTIONS (Disabled/Paused) */}
         {false && activeTab === 'suggestions' && (

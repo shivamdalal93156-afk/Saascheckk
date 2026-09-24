@@ -4,6 +4,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getFounderWasteSummary } from '../services/wasteLedgerService.js';
 import { getLatestWeeklyInsights, generateWeeklySpendSummaryReport } from '../services/weeklyDigestService.js';
 import { getCachedData, setCachedData, invalidateOrgCache } from '../utils/backendCache.js';
+import { getApplicableTaskCap, invalidateOrgCapCache, getComputedDefaultCap } from '../services/spendGuard.js';
 
 const router = express.Router();
 
@@ -194,25 +195,48 @@ router.get('/alerts/notifications', requireAuth, async (req, res) => {
       }
     }
 
-    // 2. Loop detection notifications (Disabled)
-    // const loopRes = await query(
-    //   `SELECT id, session_id, project_name, estimated_cost_saved::numeric as estimated_cost_saved, flagged_at 
-    //    FROM loop_resolutions 
-    //    WHERE org_id = $1 AND status = 'pending' 
-    //    ORDER BY flagged_at DESC 
-    //    LIMIT 5`,
-    //   [orgId]
-    // );
-    // loopRes.rows.forEach(row => {
-    //   notifications.push({
-    //     id: row.id,
-    //     type: 'loop_detection',
-    //     title: 'Infinite Loop Detected',
-    //     message: `Prompt loop flagged in project "${row.project_name || 'default'}" (Session ID: ${row.session_id.slice(0, 12)}...). Potential wastage: $${parseFloat(row.estimated_cost_saved || 0).toFixed(4)}.`,
-    //     timestamp: row.flagged_at,
-    //     read: false
-    //   });
-    // });
+    // 2. Fetch Runaway Spend Guard task spend cap alerts (Shadow Mode Informational Alerts)
+    const taskAlertsRes = await query(
+      `SELECT DISTINCT ON (s.task_id)
+         s.id,
+         s.task_id,
+         s.running_task_spend_usd,
+         s.applicable_cap_usd,
+         s.cap_source,
+         s.created_at,
+         t.root_user_signature,
+         t.alert_sent_at
+       FROM public.shadow_spend_guard_log s
+       LEFT JOIN public.task_spend_ledger t ON t.org_id = s.org_id AND t.task_id = s.task_id
+       WHERE s.org_id = $1 AND s.would_block = true
+       ORDER BY s.task_id, s.created_at DESC
+       LIMIT 10`,
+      [orgId]
+    );
+
+    taskAlertsRes.rows.forEach(row => {
+      const spend = Number(row.running_task_spend_usd || 0).toFixed(2);
+      const cap = Number(row.applicable_cap_usd || 0).toFixed(2);
+      const capLabel = row.cap_source === 'derived_from_p95' ? 'P95 dynamic cap' : 'default safety cap';
+      const rootSnippet = row.root_user_signature ? ` ("${row.root_user_signature.slice(0, 45)}...")` : '';
+
+      notifications.push({
+        id: `spend-guard-${row.task_id}`,
+        type: 'task_cap_exceeded',
+        title: 'Task Spend Cap Exceeded (Informational)',
+        message: `Task "${row.task_id}"${rootSnippet} reached $${spend}, crossing its ${capLabel} of $${cap}. Informational only: no requests were blocked.`,
+        timestamp: row.alert_sent_at || row.created_at,
+        read: false,
+        metadata: {
+          taskId: row.task_id,
+          runningSpend: Number(row.running_task_spend_usd),
+          applicableCap: Number(row.applicable_cap_usd),
+          capSource: row.cap_source,
+          wouldBlock: true,
+          isBlocked: false
+        }
+      });
+    });
 
     // Sort by timestamp descending
     notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
@@ -454,6 +478,84 @@ router.get('/org-settings/budget-summary', requireAuth, requireAdmin, async (req
     });
   } catch (err) {
     console.error('Error fetching budget summary:', err.message);
+// GET /api/org-settings/task-spend-cap - Fetch current effective task cap and manual override
+router.get('/org-settings/task-spend-cap', requireAuth, async (req, res) => {
+  const orgId = req.user.orgId || req.user.org_id;
+  try {
+    const orgRes = await query(
+      'SELECT manual_task_cap_usd::numeric as manual_task_cap_usd FROM organizations WHERE id = $1',
+      [orgId]
+    );
+    if (orgRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Organization not found.' });
+    }
+
+    const manualCapRaw = orgRes.rows[0].manual_task_cap_usd;
+    const manualCap = manualCapRaw !== null && manualCapRaw !== undefined ? parseFloat(manualCapRaw) : null;
+    const capInfo = await getApplicableTaskCap(orgId);
+    const computedDef = await getComputedDefaultCap(orgId);
+
+    return res.json({
+      org_id: orgId,
+      manual_task_cap_usd: manualCap,
+      effective_cap_usd: capInfo.proposedCapUsd,
+      applicable_cap_usd: capInfo.proposedCapUsd,
+      computed_default_cap_usd: computedDef.proposedCapUsd,
+      cap_source: capInfo.strategy,
+      is_manual_override: Boolean(capInfo.isManualOverride),
+      justification: capInfo.justification || ''
+    });
+  } catch (err) {
+    console.error('Error fetching task spend cap:', err.message);
+    return res.status(500).json({ error: 'Internal server error.' });
+  }
+});
+
+// PUT /api/org-settings/task-spend-cap - Set or clear manual task cap override
+router.put('/org-settings/task-spend-cap', requireAuth, requireAdmin, async (req, res) => {
+  const orgId = req.user.orgId || req.user.org_id;
+  const { manual_task_cap_usd } = req.body;
+
+  let parsedCap = null;
+  if (manual_task_cap_usd !== null && manual_task_cap_usd !== undefined && manual_task_cap_usd !== '') {
+    const val = parseFloat(manual_task_cap_usd);
+    if (isNaN(val) || val <= 0) {
+      return res.status(400).json({ error: 'manual_task_cap_usd must be a positive number or null to clear.' });
+    }
+    parsedCap = Math.round(val * 100) / 100;
+  }
+
+  try {
+    const updateRes = await query(
+      `UPDATE organizations
+       SET manual_task_cap_usd = $1
+       WHERE id = $2
+       RETURNING id, manual_task_cap_usd::numeric as manual_task_cap_usd`,
+      [parsedCap, orgId]
+    );
+
+    if (updateRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Organization not found.' });
+    }
+
+    // Invalidate memory cache so next request picks up new cap immediately
+    invalidateOrgCapCache(orgId);
+
+    const capInfo = await getApplicableTaskCap(orgId);
+    const computedDef = await getComputedDefaultCap(orgId);
+
+    return res.json({
+      success: true,
+      manual_task_cap_usd: updateRes.rows[0].manual_task_cap_usd !== null ? parseFloat(updateRes.rows[0].manual_task_cap_usd) : null,
+      effective_cap_usd: capInfo.proposedCapUsd,
+      applicable_cap_usd: capInfo.proposedCapUsd,
+      computed_default_cap_usd: computedDef.proposedCapUsd,
+      cap_source: capInfo.strategy,
+      is_manual_override: Boolean(capInfo.isManualOverride),
+      justification: capInfo.justification || ''
+    });
+  } catch (err) {
+    console.error('Error updating task spend cap:', err.message);
     return res.status(500).json({ error: 'Internal server error.' });
   }
 });

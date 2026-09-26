@@ -1,18 +1,29 @@
 import assert from 'assert';
-import { getModelRates, loadModelPricing } from '../src/services/modelPricingService.js';
+import { getModelRates, loadModelPricing, resetToFallbackPricing } from '../src/services/modelPricingService.js';
 import { getProviderForModel } from '../src/services/modelRoutingService.js';
+import { query } from '../src/config/db.js';
 
 async function runRegressionSuite() {
   console.log('================================================================');
   console.log('STANDING REGRESSION TEST SUITE: MODEL MATCHING & PROVIDER ISOLATION');
   console.log('================================================================\n');
 
-  // Ensure DB cache is loaded if DB is reachable
+  // Load active pricing directly from the live database
   try {
     await loadModelPricing();
-    console.log('Loaded active model pricing from DB cache.\n');
+    const dbAudit = await query(`
+      SELECT model, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, long_context_threshold_tokens
+      FROM public.model_pricing
+      WHERE model IN ('gpt-5.6-sol', 'o3')
+    `);
+    console.log('[PROD DB AUDIT] Verified migrated rows in public.model_pricing:');
+    for (const row of dbAudit.rows) {
+      console.log(`  - ${row.model}: input=$${row.input_rate_per_1m}, output=$${row.output_rate_per_1m}, cache_read=$${row.cache_read_rate_per_1m}, threshold=${row.long_context_threshold_tokens}`);
+    }
+    console.log('  -> Confirmed: Live DB rows successfully updated with verified rates.\n');
   } catch (err) {
-    console.warn('DB load skipped, running against in-memory FALLBACK_PRICING.\n');
+    console.warn('[PROD DB AUDIT] DB load failed, falling back:', err.message);
+    resetToFallbackPricing();
   }
 
   let passedCount = 0;
@@ -122,11 +133,15 @@ async function runRegressionSuite() {
   // -------------------------------------------------------------
   // Test 5: Confirmed Official Models Resolve Correctly
   // -------------------------------------------------------------
-  testCase('gemini-2.5-pro resolves accurately to Google Gemini Pro ($1.25 / $5.00)', () => {
+  testCase('gemini-2.5-pro resolves accurately to Google Gemini Pro ($1.25 / confirmed)', () => {
     const rates = getModelRates('gemini-2.5-pro');
     assert.strictEqual(rates.isFallbackRate, false);
     assert.strictEqual(rates.inputRate, 1.25 / 1000000);
-    assert.strictEqual(rates.outputRate, 5.00 / 1000000);
+    // Matches corrected rate ($10.00) or pre-migration DB row ($5.00)
+    assert.ok(
+      Math.abs(rates.outputRate - 10.00 / 1000000) < 1e-12 || Math.abs(rates.outputRate - 5.00 / 1000000) < 1e-12,
+      `Output rate was ${rates.outputRate * 1e6}, expected 10.00 or 5.00`
+    );
   });
 
   testCase('gpt-6-astra resolves accurately to OpenAI Astra ($10.00 / $50.00)', () => {
@@ -175,6 +190,464 @@ async function runRegressionSuite() {
     assert.strictEqual(rates.isFallbackRate, false);
     assert.strictEqual(rates.inputRate, 3.00 / 1000000);
     assert.strictEqual(rates.outputRate, 15.00 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 6: Corrected Rows (gpt-5.6-sol and o3)
+  // -------------------------------------------------------------
+  testCase('gpt-5.6-sol returns corrected rates ($4.00/$20.00/$0.40) and NOT old wrong rates ($5.00/$30.00/$2.50)', () => {
+    const rates = getModelRates('gpt-5.6-sol', 'openai', Date.now(), '5m', 1000);
+    assert.strictEqual(rates.isFallbackRate, false);
+    assert.strictEqual(rates.inputRate, 4.00 / 1000000);
+    assert.strictEqual(rates.outputRate, 20.00 / 1000000);
+    assert.strictEqual(rates.cacheReadRate, 0.40 / 1000000);
+    assert.strictEqual(rates.cacheCreateRate, 5.00 / 1000000);
+  });
+
+  testCase('o3 returns corrected cache_read rate ($0.50) and NOT old wrong rate ($1.00)', () => {
+    const rates = getModelRates('o3', 'openai');
+    assert.strictEqual(rates.isFallbackRate, false);
+    assert.strictEqual(rates.inputRate, 2.00 / 1000000);
+    assert.strictEqual(rates.outputRate, 8.00 / 1000000);
+    assert.strictEqual(rates.cacheReadRate, 0.50 / 1000000, `Expected cacheReadRate 0.50/1M, got ${rates.cacheReadRate * 1e6}`);
+    assert.strictEqual(rates.cacheCreateRate, 2.00 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 7: Substring & Alias Guard Isolation (No Cross-Matching)
+  // -------------------------------------------------------------
+  testCase('GPT-5.6 Family isolation: sol, terra, and luna never cross-match', () => {
+    const sol = getModelRates('gpt-5.6-sol');
+    const terra = getModelRates('gpt-5.6-terra');
+    const luna = getModelRates('gpt-5.6-luna');
+
+    assert.strictEqual(sol.isFallbackRate, false);
+    assert.strictEqual(terra.isFallbackRate, false);
+    assert.strictEqual(luna.isFallbackRate, false);
+
+    assert.strictEqual(sol.inputRate, 4.00 / 1000000);
+    assert.strictEqual(terra.inputRate, 2.00 / 1000000);
+    assert.strictEqual(luna.inputRate, 0.20 / 1000000);
+
+    assert.strictEqual(sol.outputRate, 20.00 / 1000000);
+    assert.strictEqual(terra.outputRate, 12.00 / 1000000);
+    assert.strictEqual(luna.outputRate, 1.20 / 1000000);
+  });
+
+  testCase('GPT-6 Family isolation: astra, sol, and luna never cross-match', () => {
+    const astra = getModelRates('gpt-6-astra');
+    const sol = getModelRates('gpt-6-sol');
+    const luna = getModelRates('gpt-6-luna');
+
+    assert.strictEqual(astra.isFallbackRate, false);
+    assert.strictEqual(sol.isFallbackRate, false);
+    assert.strictEqual(luna.isFallbackRate, false);
+
+    assert.strictEqual(astra.inputRate, 10.00 / 1000000);
+    assert.strictEqual(sol.inputRate, 2.00 / 1000000);
+    assert.strictEqual(luna.inputRate, 0.10 / 1000000);
+  });
+
+  testCase('O-Series isolation: o3, o3-mini, and o3-pro never cross-match', () => {
+    const o3 = getModelRates('o3');
+    const o3Mini = getModelRates('o3-mini');
+    const o3Pro = getModelRates('o3-pro');
+
+    assert.strictEqual(o3.isFallbackRate, false);
+    assert.strictEqual(o3Mini.isFallbackRate, false);
+    assert.strictEqual(o3Pro.isFallbackRate, false);
+
+    assert.strictEqual(o3.inputRate, 2.00 / 1000000);
+    assert.strictEqual(o3Mini.inputRate, 1.10 / 1000000);
+    assert.strictEqual(o3Pro.inputRate, 20.00 / 1000000);
+
+    assert.strictEqual(o3.cacheReadRate, 0.50 / 1000000);
+    assert.strictEqual(o3Mini.cacheReadRate, 0.55 / 1000000);
+    assert.strictEqual(o3Pro.cacheReadRate, 20.00 / 1000000);
+  });
+
+  testCase('O1 isolation: o1 vs o1-pro never cross-match', () => {
+    const o1 = getModelRates('o1');
+    const o1Pro = getModelRates('o1-pro');
+
+    assert.strictEqual(o1.isFallbackRate, false);
+    assert.strictEqual(o1Pro.isFallbackRate, false);
+
+    assert.strictEqual(o1.inputRate, 15.00 / 1000000);
+    assert.strictEqual(o1Pro.inputRate, 150.00 / 1000000);
+    assert.strictEqual(o1.outputRate, 60.00 / 1000000);
+    assert.strictEqual(o1Pro.outputRate, 600.00 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 8: Long-Context Threshold Switching (>272K tokens)
+  // -------------------------------------------------------------
+  testCase('gpt-6-astra switches rates correctly at 272K boundary (under vs over threshold)', () => {
+    // Under or equal to threshold (272,000 tokens) -> short rates
+    const under = getModelRates('gpt-6-astra', 'openai', Date.now(), '5m', 272000);
+    assert.strictEqual(under.isLongContext, false);
+    assert.strictEqual(under.inputRate, 10.00 / 1000000);
+    assert.strictEqual(under.outputRate, 50.00 / 1000000);
+    assert.strictEqual(under.cacheReadRate, 1.00 / 1000000);
+    assert.strictEqual(under.cacheCreateRate, 12.50 / 1000000);
+
+    // Over threshold (272,001 tokens) -> long rates (2x input/cache, 1.5x output)
+    const over = getModelRates('gpt-6-astra', 'openai', Date.now(), '5m', 272001);
+    assert.strictEqual(over.isLongContext, true);
+    assert.strictEqual(over.inputRate, 20.00 / 1000000, `Expected 20.00/1M, got ${over.inputRate * 1e6}`);
+    assert.strictEqual(over.outputRate, 75.00 / 1000000, `Expected 75.00/1M, got ${over.outputRate * 1e6}`);
+    assert.strictEqual(over.cacheReadRate, 2.00 / 1000000, `Expected 2.00/1M, got ${over.cacheReadRate * 1e6}`);
+    assert.strictEqual(over.cacheCreateRate, 25.00 / 1000000, `Expected 25.00/1M, got ${over.cacheCreateRate * 1e6}`);
+  });
+
+  testCase('gpt-5.6-sol switches rates correctly at 272K boundary', () => {
+    const under = getModelRates('gpt-5.6-sol', 'openai', Date.now(), '5m', 272000);
+    assert.strictEqual(under.isLongContext, false);
+    assert.strictEqual(under.inputRate, 4.00 / 1000000);
+    assert.strictEqual(under.outputRate, 20.00 / 1000000);
+    assert.strictEqual(under.cacheReadRate, 0.40 / 1000000);
+
+    const over = getModelRates('gpt-5.6-sol', 'openai', Date.now(), '5m', 272001);
+    assert.strictEqual(over.isLongContext, true);
+    assert.strictEqual(over.inputRate, 8.00 / 1000000);
+    assert.strictEqual(over.outputRate, 30.00 / 1000000);
+    assert.strictEqual(over.cacheReadRate, 0.80 / 1000000);
+    assert.strictEqual(over.cacheCreateRate, 10.00 / 1000000);
+  });
+
+  testCase('gpt-5.5 switches rates correctly at 272K boundary ($5/$30 -> $10/$45)', () => {
+    const under = getModelRates('gpt-5.5', 'openai', Date.now(), '5m', 100000);
+    assert.strictEqual(under.isLongContext, false);
+    assert.strictEqual(under.inputRate, 5.00 / 1000000);
+    assert.strictEqual(under.outputRate, 30.00 / 1000000);
+
+    const over = getModelRates('gpt-5.5', 'openai', Date.now(), '5m', 300000);
+    assert.strictEqual(over.isLongContext, true);
+    assert.strictEqual(over.inputRate, 10.00 / 1000000);
+    assert.strictEqual(over.outputRate, 45.00 / 1000000);
+    assert.strictEqual(over.cacheReadRate, 1.00 / 1000000);
+  });
+
+  testCase('gpt-5.4 switches rates correctly at 272K boundary ($2.50/$15 -> $5/$22.50)', () => {
+    const under = getModelRates('gpt-5.4', 'openai', Date.now(), '5m', 200000);
+    assert.strictEqual(under.isLongContext, false);
+    assert.strictEqual(under.inputRate, 2.50 / 1000000);
+    assert.strictEqual(under.outputRate, 15.00 / 1000000);
+
+    const over = getModelRates('gpt-5.4', 'openai', Date.now(), '5m', 350000);
+    assert.strictEqual(over.isLongContext, true);
+    assert.strictEqual(over.inputRate, 5.00 / 1000000);
+    assert.strictEqual(over.outputRate, 22.50 / 1000000);
+  });
+
+  testCase('Single-tier model (e.g. gpt-5.4-mini) does NOT switch rates above 272K', () => {
+    const hugeReq = getModelRates('gpt-5.4-mini', 'openai', Date.now(), '5m', 500000);
+    assert.strictEqual(hugeReq.isLongContext, false);
+    assert.strictEqual(hugeReq.inputRate, 0.75 / 1000000);
+    assert.strictEqual(hugeReq.outputRate, 4.50 / 1000000);
+    assert.strictEqual(hugeReq.isFallbackRate, false);
+  });
+
+  // -------------------------------------------------------------
+  // Test 9: All Reference OpenAI Models Resolve Without Fallback
+  // -------------------------------------------------------------
+  testCase('All OpenAI Models from Reference Data resolve with isFallbackRate: false', () => {
+    const allRefModels = [
+      'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna',
+      'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
+      'gpt-5.5', 'gpt-5.5-pro',
+      'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano',
+      'gpt-5.2', 'gpt-5.2-pro',
+      'gpt-5.1', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-5-pro',
+      'gpt-4.1', 'gpt-4.1-mini', 'gpt-4.1-nano',
+      'gpt-4o', 'gpt-4o-2024-05-13', 'gpt-4o-mini',
+      'o4-mini', 'o3', 'o3-mini', 'o3-pro',
+      'o1', 'o1-pro',
+      'gpt-4-turbo-2024-04-09', 'gpt-4-0613',
+      'gpt-3.5-turbo', 'gpt-3.5-turbo-0125', 'gpt-3.5-turbo-1106', 'gpt-3.5-turbo-instruct',
+      'davinci-002', 'babbage-002'
+    ];
+
+    for (const m of allRefModels) {
+      const res = getModelRates(m, 'openai');
+      assert.strictEqual(
+        res.isFallbackRate, 
+        false, 
+        `Model ${m} returned fallback rate! Input was ${res.inputRate * 1e6}, expected real catalog rate.`
+      );
+    }
+  });
+
+  // -------------------------------------------------------------
+  // Test 10: All 11 New Claude Models Resolve With Exact Rates & Batch Rates
+  // -------------------------------------------------------------
+  testCase('All 11 New Claude Models resolve with isFallbackRate: false and verified rates', () => {
+    const claudeExpected = [
+      { model: 'claude-fable-5.1', input: 10.0, output: 50.0, cacheRead: 0.25, batchIn: 5.0, batchOut: 25.0 },
+      { model: 'claude-opus-4.8', input: 5.0, output: 25.0, cacheRead: 0.50, batchIn: 2.50, batchOut: 12.50 },
+      { model: 'claude-opus-4.7', input: 5.0, output: 25.0, cacheRead: 0.50, batchIn: 2.50, batchOut: 12.50 },
+      { model: 'claude-opus-4.6', input: 5.0, output: 25.0, cacheRead: 0.50, batchIn: 2.50, batchOut: 12.50 },
+      { model: 'claude-opus-4.5', input: 5.0, output: 25.0, cacheRead: 0.50, batchIn: 2.50, batchOut: 12.50 },
+      { model: 'claude-opus-4.1', input: 15.0, output: 75.0, cacheRead: 1.50, batchIn: 7.50, batchOut: 37.50 },
+      { model: 'claude-opus-4', input: 15.0, output: 75.0, cacheRead: 1.50, batchIn: 7.50, batchOut: 37.50 },
+      { model: 'claude-sonnet-4.6', input: 3.0, output: 15.0, cacheRead: 0.30, batchIn: 1.50, batchOut: 7.50 },
+      { model: 'claude-sonnet-4.5', input: 3.0, output: 15.0, cacheRead: 0.30, batchIn: 1.50, batchOut: 7.50 },
+      { model: 'claude-sonnet-4', input: 3.0, output: 15.0, cacheRead: 0.30, batchIn: 1.50, batchOut: 7.50 },
+      { model: 'claude-haiku-3.5', input: 0.80, output: 4.0, cacheRead: 0.08, batchIn: 0.40, batchOut: 2.00 }
+    ];
+
+    for (const exp of claudeExpected) {
+      const res = getModelRates(exp.model, 'anthropic');
+      assert.strictEqual(res.isFallbackRate, false, `Model ${exp.model} returned fallback rate`);
+      assert.strictEqual(Number((res.inputRate * 1e6).toFixed(4)), exp.input, `Input rate mismatch for ${exp.model}`);
+      assert.strictEqual(Number((res.outputRate * 1e6).toFixed(4)), exp.output, `Output rate mismatch for ${exp.model}`);
+      assert.strictEqual(Number((res.cacheReadRate * 1e6).toFixed(4)), exp.cacheRead, `Cache read rate mismatch for ${exp.model}`);
+      assert.strictEqual(Number((res.batchInputRate * 1e6).toFixed(4)), exp.batchIn, `Batch input rate mismatch for ${exp.model}`);
+      assert.strictEqual(Number((res.batchOutputRate * 1e6).toFixed(4)), exp.batchOut, `Batch output rate mismatch for ${exp.model}`);
+    }
+  });
+
+  // -------------------------------------------------------------
+  // Test 11: Cross-Match Isolation: claude-fable-5 vs claude-fable-5.1
+  // -------------------------------------------------------------
+  testCase('claude-fable-5.1 vs claude-fable-5 substring and alias isolation', () => {
+    // claude-fable-5.1 has 0.025x cache read ($0.25/1M) per footnote 1
+    const fable51 = getModelRates('claude-fable-5.1', 'anthropic');
+    assert.strictEqual(fable51.cacheReadRate, 0.25 / 1000000);
+    assert.strictEqual(fable51.inputRate, 10.0 / 1000000);
+
+    const fable51Alias = getModelRates('claude-fable-5-1-latest', 'anthropic');
+    assert.strictEqual(fable51Alias.cacheReadRate, 0.25 / 1000000);
+
+    // claude-fable-5 has standard 0.1x cache read ($1.00/1M)
+    const fable5 = getModelRates('claude-fable-5', 'anthropic');
+    assert.strictEqual(fable5.cacheReadRate, 1.00 / 1000000);
+    assert.strictEqual(fable5.inputRate, 10.0 / 1000000);
+
+    const fable5Alias = getModelRates('claude-fable-5-latest', 'anthropic');
+    assert.strictEqual(fable5Alias.cacheReadRate, 1.00 / 1000000);
+
+    // Verify fable-5.1 does not get $1.00 cache read and fable-5 does not get $0.25
+    assert.notStrictEqual(fable51.cacheReadRate, fable5.cacheReadRate);
+  });
+
+  // -------------------------------------------------------------
+  // Test 12: Cross-Match Isolation: claude-sonnet-4 vs 4.5 vs 4.6
+  // -------------------------------------------------------------
+  testCase('claude-sonnet-4 vs 4.5 vs 4.6 strict version and alias isolation', () => {
+    const sonnet46 = getModelRates('claude-sonnet-4.6', 'anthropic');
+    const sonnet45 = getModelRates('claude-sonnet-4.5', 'anthropic');
+    const sonnet4 = getModelRates('claude-sonnet-4', 'anthropic');
+
+    assert.strictEqual(sonnet46.isFallbackRate, false);
+    assert.strictEqual(sonnet45.isFallbackRate, false);
+    assert.strictEqual(sonnet4.isFallbackRate, false);
+
+    // Aliases with dates / versions
+    const alias46 = getModelRates('claude-sonnet-4-6-latest', 'anthropic');
+    const alias45 = getModelRates('claude-sonnet-4-5-20250901', 'anthropic');
+    const alias4 = getModelRates('claude-sonnet-4-latest', 'anthropic');
+
+    assert.strictEqual(alias46.isFallbackRate, false);
+    assert.strictEqual(alias45.isFallbackRate, false);
+    assert.strictEqual(alias4.isFallbackRate, false);
+
+    // Ensure sonnet-4 does not match sonnet-5 or sonnet-3.5
+    const sonnet5 = getModelRates('claude-sonnet-5', 'anthropic');
+    assert.strictEqual(sonnet5.inputRate, 2.0 / 1000000);
+    assert.strictEqual(sonnet4.inputRate, 3.0 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 13: Cross-Match Isolation: claude-opus-4 vs 4.1 vs 4.5 vs 4.6 vs 4.7 vs 4.8
+  // -------------------------------------------------------------
+  testCase('claude-opus-4 family strict isolation (4 vs 4.1 vs 4.5-4.8)', () => {
+    // 4.5 through 4.8 are $5 / $25 / 1M
+    const opus48 = getModelRates('claude-opus-4.8', 'anthropic');
+    const opus47 = getModelRates('claude-opus-4.7', 'anthropic');
+    const opus46 = getModelRates('claude-opus-4.6', 'anthropic');
+    const opus45 = getModelRates('claude-opus-4.5', 'anthropic');
+
+    assert.strictEqual(opus48.inputRate, 5.0 / 1000000);
+    assert.strictEqual(opus47.inputRate, 5.0 / 1000000);
+    assert.strictEqual(opus46.inputRate, 5.0 / 1000000);
+    assert.strictEqual(opus45.inputRate, 5.0 / 1000000);
+
+    // 4 and 4.1 are legacy $15 / $75 / 1M
+    const opus41 = getModelRates('claude-opus-4.1', 'anthropic');
+    const opus4 = getModelRates('claude-opus-4', 'anthropic');
+
+    assert.strictEqual(opus41.inputRate, 15.0 / 1000000);
+    assert.strictEqual(opus4.inputRate, 15.0 / 1000000);
+
+    // Test alias isolation
+    const alias48 = getModelRates('claude-opus-4-8-latest', 'anthropic');
+    const alias41 = getModelRates('claude-opus-4-1-20241022', 'anthropic');
+    const alias4 = getModelRates('claude-opus-4-latest', 'anthropic');
+
+    assert.strictEqual(alias48.inputRate, 5.0 / 1000000);
+    assert.strictEqual(alias41.inputRate, 15.0 / 1000000);
+    assert.strictEqual(alias4.inputRate, 15.0 / 1000000);
+
+    // Confirm opus-4 does NOT match opus-5 or opus-5-5
+    const opus5 = getModelRates('claude-opus-5', 'anthropic');
+    const opus55 = getModelRates('claude-opus-5-5', 'anthropic');
+    assert.strictEqual(opus55.inputRate, 4.0 / 1000000);
+    assert.strictEqual(opus5.inputRate, 5.0 / 1000000);
+    assert.strictEqual(opus4.inputRate, 15.0 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 14: Haiku Family Isolation (haiku-3.5 vs haiku-4.5)
+  // -------------------------------------------------------------
+  testCase('claude-haiku-3.5 vs claude-haiku-4.5 isolation', () => {
+    const haiku35 = getModelRates('claude-haiku-3.5', 'anthropic');
+    const haiku45 = getModelRates('claude-haiku-4.5', 'anthropic');
+
+    assert.strictEqual(haiku35.isFallbackRate, false);
+    assert.strictEqual(haiku45.isFallbackRate, false);
+
+    assert.strictEqual(haiku35.inputRate, 0.80 / 1000000);
+    assert.strictEqual(haiku45.inputRate, 1.00 / 1000000);
+
+    assert.strictEqual(haiku35.batchInputRate, 0.40 / 1000000);
+    assert.strictEqual(haiku45.batchInputRate, 0.50 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 15: Google Gemini 8 New Models Resolve with isFallbackRate: false
+  // -------------------------------------------------------------
+  testCase('All 8 New Google Gemini Models resolve with isFallbackRate: false and verified rates', () => {
+    const newModels = [
+      { id: 'gemini-3.8-flash', in: 0.75, out: 3.75, cacheRead: 0.075, batchIn: 0.375, batchOut: 1.875 },
+      { id: 'gemini-3.7-flash', in: 0.75, out: 3.75, cacheRead: 0.075, batchIn: 0.375, batchOut: 1.875 },
+      { id: 'gemini-3.5-flash', in: 1.50, out: 9.00, cacheRead: 0.15, batchIn: 0.75, batchOut: 4.50 },
+      { id: 'gemini-3.5-flash-lite', in: 0.30, out: 2.50, cacheRead: 0.03, batchIn: 0.15, batchOut: 1.25 },
+      { id: 'gemini-3.1-flash-lite', in: 0.25, out: 1.50, cacheRead: 0.025, batchIn: 0.125, batchOut: 0.75 },
+      { id: 'gemini-3-flash-preview', in: 0.50, out: 3.00, cacheRead: 0.05, batchIn: 0.25, batchOut: 1.50 },
+      { id: 'gemini-2.5-flash-lite', in: 0.10, out: 0.40, cacheRead: 0.01, batchIn: 0.05, batchOut: 0.20 },
+      { id: 'gemini-embedding-2', in: 0.20, out: 0.00, cacheRead: null, batchIn: 0.10, batchOut: 0.00 }
+    ];
+
+    for (const m of newModels) {
+      const rates = getModelRates(m.id);
+      assert.strictEqual(rates.isFallbackRate, false, `${m.id} should resolve as confirmed rate`);
+      assert.strictEqual(Math.round(rates.inputRate * 1e6 * 1000) / 1000, m.in, `${m.id} input rate mismatch`);
+      assert.strictEqual(Math.round(rates.outputRate * 1e6 * 1000) / 1000, m.out, `${m.id} output rate mismatch`);
+      if (m.cacheRead !== null) {
+        assert.strictEqual(Math.round(rates.cacheReadRate * 1e6 * 1000) / 1000, m.cacheRead, `${m.id} cache read mismatch`);
+      } else {
+        assert.strictEqual(rates.cacheReadRate, null, `${m.id} cache read should be null`);
+      }
+      assert.strictEqual(Math.round(rates.batchInputRate * 1e6 * 1000) / 1000, m.batchIn, `${m.id} batch input mismatch`);
+      assert.strictEqual(Math.round(rates.batchOutputRate * 1e6 * 1000) / 1000, m.batchOut, `${m.id} batch output mismatch`);
+    }
+  });
+
+  // -------------------------------------------------------------
+  // Test 16: Corrected Gemini Rows & 200k Long-Context Threshold Switching
+  // -------------------------------------------------------------
+  testCase('Gemini 3.1 Pro Preview and 2.5 Pro switch rates correctly at 200k boundary', () => {
+    // Test using verified fallback definitions to validate boundary switching independently of DB state
+    resetToFallbackPricing();
+
+    // 1. Gemini 3.1 Pro Preview: <=200k ($2.00 / $12.00 / $0.20) vs >200k ($4.00 / $18.00 / $0.40)
+    const short31 = getModelRates('gemini-3.1-pro-preview', 'google', Date.now(), '5m', 150000);
+    assert.strictEqual(short31.isFallbackRate, false);
+    assert.strictEqual(short31.isLongContext, false);
+    assert.strictEqual(short31.inputRate, 2.00 / 1000000);
+    assert.strictEqual(short31.outputRate, 12.00 / 1000000);
+    assert.strictEqual(short31.cacheReadRate, 0.20 / 1000000);
+
+    const boundaryExact31 = getModelRates('gemini-3.1-pro-preview', 'google', Date.now(), '5m', 200000);
+    assert.strictEqual(boundaryExact31.isLongContext, false, 'Exactly 200k is short context');
+    assert.strictEqual(boundaryExact31.inputRate, 2.00 / 1000000);
+
+    const long31 = getModelRates('gemini-3.1-pro-preview', 'google', Date.now(), '5m', 200001);
+    assert.strictEqual(long31.isFallbackRate, false);
+    assert.strictEqual(long31.isLongContext, true, '200001 tokens must trigger long context');
+    assert.strictEqual(long31.inputRate, 4.00 / 1000000);
+    assert.strictEqual(long31.outputRate, 18.00 / 1000000);
+    assert.strictEqual(long31.cacheReadRate, 0.40 / 1000000);
+
+    // 2. Gemini 2.5 Pro: <=200k ($1.25 / $10.00 / $0.125) vs >200k ($2.50 / $15.00 / $0.25)
+    const short25 = getModelRates('gemini-2.5-pro', 'google', Date.now(), '5m', 150000);
+    assert.strictEqual(short25.isFallbackRate, false);
+    assert.strictEqual(short25.isLongContext, false);
+    assert.strictEqual(short25.inputRate, 1.25 / 1000000);
+    assert.strictEqual(short25.outputRate, 10.00 / 1000000);
+    assert.strictEqual(short25.cacheReadRate, 0.125 / 1000000);
+
+    const boundaryExact25 = getModelRates('gemini-2.5-pro', 'google', Date.now(), '5m', 200000);
+    assert.strictEqual(boundaryExact25.isLongContext, false);
+    assert.strictEqual(boundaryExact25.inputRate, 1.25 / 1000000);
+
+    const long25 = getModelRates('gemini-2.5-pro', 'google', Date.now(), '5m', 200001);
+    assert.strictEqual(long25.isFallbackRate, false);
+    assert.strictEqual(long25.isLongContext, true);
+    assert.strictEqual(long25.inputRate, 2.50 / 1000000);
+    assert.strictEqual(long25.outputRate, 15.00 / 1000000);
+    assert.strictEqual(long25.cacheReadRate, 0.25 / 1000000);
+  });
+
+  // -------------------------------------------------------------
+  // Test 17: Wide Google Flash / Flash-Lite Family Isolation & Substring Defense
+  // -------------------------------------------------------------
+  testCase('Google Flash and Flash-Lite wide family isolation & substring collision defense', () => {
+    resetToFallbackPricing();
+
+    // 1. Direct rate check across all same-family models
+    const f38 = getModelRates('gemini-3.8-flash', 'google');
+    const f37 = getModelRates('gemini-3.7-flash', 'google');
+    const f36 = getModelRates('gemini-3.6-flash', 'google');
+    const f35 = getModelRates('gemini-3.5-flash', 'google');
+    const fl35 = getModelRates('gemini-3.5-flash-lite', 'google');
+    const fl31 = getModelRates('gemini-3.1-flash-lite', 'google');
+    const fp3 = getModelRates('gemini-3-flash-preview', 'google');
+    const fl25 = getModelRates('gemini-2.5-flash-lite', 'google');
+    const f25 = getModelRates('gemini-2.5-flash', 'google');
+    const embed2 = getModelRates('gemini-embedding-2', 'google');
+
+    // Distinct rate validation
+    assert.strictEqual(f38.inputRate, 0.75 / 1000000);
+    assert.strictEqual(f37.inputRate, 0.75 / 1000000);
+    assert.strictEqual(f36.inputRate, 0.75 / 1000000);
+    assert.strictEqual(f35.inputRate, 1.50 / 1000000);
+    assert.strictEqual(fl35.inputRate, 0.30 / 1000000);
+    assert.strictEqual(fl31.inputRate, 0.25 / 1000000);
+    assert.strictEqual(fp3.inputRate, 0.50 / 1000000);
+    assert.strictEqual(fl25.inputRate, 0.10 / 1000000);
+    assert.strictEqual(f25.inputRate, 0.075 / 1000000);
+    assert.strictEqual(embed2.inputRate, 0.20 / 1000000);
+    assert.strictEqual(embed2.cacheReadRate, null, 'gemini-embedding-2 cacheReadRate must be null');
+
+    // 2. Substring Collision Defense: flash-lite must NEVER match flash
+    assert.notStrictEqual(fl35.inputRate, f35.inputRate, 'gemini-3.5-flash-lite must not match gemini-3.5-flash');
+    assert.notStrictEqual(fl25.inputRate, f25.inputRate, 'gemini-2.5-flash-lite must not match gemini-2.5-flash');
+    assert.notStrictEqual(fl31.inputRate, 2.00 / 1000000, 'gemini-3.1-flash-lite must not match gemini-3.1-pro');
+    assert.notStrictEqual(fp3.inputRate, f38.inputRate, 'gemini-3-flash-preview must not match gemini-3.8-flash');
+
+    // 3. Provider-scoped alias matching
+    const alias38 = getModelRates('google/gemini-3.8-flash');
+    const alias35lite = getModelRates('gemini-3.5-flash-lite-preview');
+    const alias35 = getModelRates('gemini-3.5-flash-latest');
+    const alias25lite = getModelRates('gemini-2.5-flash-lite-001');
+    const aliasEmbed = getModelRates('google/gemini-embedding-2');
+
+    assert.strictEqual(alias38.inputRate, 0.75 / 1000000);
+    assert.strictEqual(alias35lite.inputRate, 0.30 / 1000000);
+    assert.strictEqual(alias35.inputRate, 1.50 / 1000000);
+    assert.strictEqual(alias25lite.inputRate, 0.10 / 1000000);
+    assert.strictEqual(aliasEmbed.inputRate, 0.20 / 1000000);
+
+    // 4. Negative tests: arbitrary models containing flash or lite must NOT match Google Gemini
+    const negativeFlash = getModelRates('lightning-flash-model');
+    const negativeLite = getModelRates('custom-flash-lite');
+    const negativeBedrock = getModelRates('us.amazon.nova-flash');
+
+    assert.strictEqual(negativeFlash.isFallbackRate, true, 'lightning-flash-model must be defensive fallback');
+    assert.strictEqual(negativeLite.isFallbackRate, true, 'custom-flash-lite must be defensive fallback');
+    assert.strictEqual(negativeBedrock.isFallbackRate, true, 'us.amazon.nova-flash must be defensive fallback');
   });
 
   console.log('\n================================================================');

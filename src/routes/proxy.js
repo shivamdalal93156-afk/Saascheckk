@@ -204,15 +204,22 @@ export function calculateCost(
   cacheTtl = '5m',
   cache1hTokens = 0
 ) {
-  const { inputRate, outputRate, cacheReadRate, cacheCreateRate, cacheCreateRate5m, cacheCreateRate1h } = getModelRates(model, provider, Date.now(), cacheTtl);
+  const totalRawInputTokens = Number(inputTokens) || 0;
+  const totalRawOutputTokens = Number(outputTokens) || 0;
+  const readTokens = Number(cacheReadTokens) || 0;
+
+  const { inputRate, outputRate, cacheReadRate, cacheCreateRate, cacheCreateRate5m, cacheCreateRate1h } = getModelRates(
+    model, 
+    provider, 
+    Date.now(), 
+    cacheTtl, 
+    totalRawInputTokens
+  );
   const prov = (provider || '').toLowerCase();
 
   // Calculate uncached base prompt tokens
   // Anthropic's input_tokens response field already excludes cached tokens, while OpenAI includes them.
   const isAnthropic = prov === 'anthropic';
-  const totalRawInputTokens = Number(inputTokens) || 0;
-  const totalRawOutputTokens = Number(outputTokens) || 0;
-  const readTokens = Number(cacheReadTokens) || 0;
 
   // Separate 5m and 1h cache creation tokens
   let tokens5m = 0;
@@ -2396,7 +2403,7 @@ export async function logRequestAsync({
       : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, { cache5mTokens, cache1hTokens }, provider, cacheTtl);
 
     // Visible Fallback Auditing: If model has no confirmed catalog rate, flag visibly in batch_warning
-    const modelRateCheck = getModelRates(model, provider, Date.now(), cacheTtl);
+    const modelRateCheck = getModelRates(model, provider, Date.now(), cacheTtl, rawInputTokens);
     if (modelRateCheck.isFallbackRate) {
       batchWarning = batchWarning ? `${batchWarning},unpriced_model_fallback` : 'unpriced_model_fallback';
       console.warn(`[Unpriced Model Notice] Session ${sessionId || 'unknown'}: Model '${model}' has no published pricing entry in catalog. Applied defensive fallback rate ($${(modelRateCheck.inputRate * 1e6).toFixed(2)}/$${(modelRateCheck.outputRate * 1e6).toFixed(2)}/1M). Flagged in prompt_logs.`);

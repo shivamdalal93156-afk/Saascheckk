@@ -373,7 +373,8 @@ export function hubRequestToAnthropic(hubBody) {
     ...(hubBody.top_p !== undefined ? { top_p: hubBody.top_p } : {}),
     ...(hubBody.stop ? { stop_sequences: Array.isArray(hubBody.stop) ? hubBody.stop : [hubBody.stop] } : {}),
     ...(hubBody.stream !== undefined ? { stream: hubBody.stream } : {}),
-    ...(thinkingConfig ? { thinking: thinkingConfig } : {})
+    ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
+    ...(hubBody.speed !== undefined ? { speed: hubBody.speed } : {})
   };
 }
 
@@ -653,7 +654,8 @@ export function anthropicResponseToHub(anthropicResp, requestedModel = 'anthropi
         ephemeral_5m_input_tokens: anthropicResp.usage?.cache_creation_input_tokens || 0,
         ephemeral_1h_input_tokens: 0
       },
-      prompt_tokens_details: { cached_tokens: anthropicResp.usage?.cache_read_input_tokens || 0 }
+      prompt_tokens_details: { cached_tokens: anthropicResp.usage?.cache_read_input_tokens || 0 },
+      ...(anthropicResp.usage?.speed ? { speed: anthropicResp.usage.speed } : {})
     }
   };
 }
@@ -913,6 +915,9 @@ export class AnthropicToHubSseTransform extends Transform {
       if (event.message?.usage?.cache_creation) {
         this.cacheCreation = event.message.usage.cache_creation;
       }
+      if (event.message?.usage?.speed) {
+        this.speed = event.message.usage.speed;
+      }
       hubChunk = {
         id: this.id,
         object: 'chat.completion.chunk',
@@ -965,6 +970,9 @@ export class AnthropicToHubSseTransform extends Transform {
       if (event.usage?.output_tokens) {
         this.completionTokens = event.usage.output_tokens;
       }
+      if (event.usage?.speed) {
+        this.speed = event.usage.speed;
+      }
       const mapFinishReason = (reason) => {
         if (reason === 'end_turn') return 'stop';
         if (reason === 'max_tokens') return 'length';
@@ -1009,7 +1017,8 @@ export class AnthropicToHubSseTransform extends Transform {
         ephemeral_5m_input_tokens: this.cacheCreationTokens || 0,
         ephemeral_1h_input_tokens: 0
       },
-      prompt_tokens_details: { cached_tokens: this.cacheReadTokens || 0 }
+      prompt_tokens_details: { cached_tokens: this.cacheReadTokens || 0 },
+      ...(this.speed ? { speed: this.speed } : {})
     };
   }
 }

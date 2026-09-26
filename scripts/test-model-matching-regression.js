@@ -1,6 +1,9 @@
 import assert from 'assert';
 import { getModelRates, loadModelPricing, resetToFallbackPricing } from '../src/services/modelPricingService.js';
 import { getProviderForModel } from '../src/services/modelRoutingService.js';
+import { calculateCost, logRequestAsync } from '../src/routes/proxy.js';
+import { calculateBatchSavings } from '../src/services/batchApiService.js';
+import { hubRequestToAnthropic } from '../src/services/schemaTranslationService.js';
 import { query } from '../src/config/db.js';
 
 async function runRegressionSuite() {
@@ -33,6 +36,18 @@ async function runRegressionSuite() {
     totalCount++;
     try {
       testFn();
+      console.log(`[PASS] ${description}`);
+      passedCount++;
+    } catch (err) {
+      console.error(`[FAIL] ${description}`);
+      console.error(`       Error: ${err.message}`);
+    }
+  }
+
+  async function testCaseAsync(description, testFn) {
+    totalCount++;
+    try {
+      await testFn();
       console.log(`[PASS] ${description}`);
       passedCount++;
     } catch (err) {
@@ -648,6 +663,239 @@ async function runRegressionSuite() {
     assert.strictEqual(negativeFlash.isFallbackRate, true, 'lightning-flash-model must be defensive fallback');
     assert.strictEqual(negativeLite.isFallbackRate, true, 'custom-flash-lite must be defensive fallback');
     assert.strictEqual(negativeBedrock.isFallbackRate, true, 'us.amazon.nova-flash must be defensive fallback');
+  });
+
+  // -------------------------------------------------------------
+  // Test 18: Anthropic Fast Mode Pricing, Billing, and Guards
+  // -------------------------------------------------------------
+  testCase('Anthropic Fast Mode: 2x base pricing, cache stacking order, silent downgrade, non-Anthropic defense, and batch guard', () => {
+    resetToFallbackPricing();
+
+    // 1. Opus 5.5: Standard vs Fast
+    const opus55Std = getModelRates('claude-opus-5-5', 'anthropic', Date.now(), '5m', 0, 'standard');
+    assert.strictEqual(opus55Std.isFast, false);
+    assert.strictEqual(opus55Std.inputRate, 4.00 / 1000000);
+    assert.strictEqual(opus55Std.outputRate, 20.00 / 1000000);
+    assert.strictEqual(opus55Std.cacheReadRate, 0.20 / 1000000);
+    assert.strictEqual(opus55Std.cacheCreateRate5m, 5.00 / 1000000);
+    assert.strictEqual(opus55Std.cacheCreateRate1h, 8.00 / 1000000);
+
+    const opus55Fast = getModelRates('claude-opus-5-5', 'anthropic', Date.now(), '5m', 0, 'fast');
+    assert.strictEqual(opus55Fast.isFast, true);
+    assert.strictEqual(opus55Fast.inputRate, 8.00 / 1000000, 'Opus 5.5 fast input rate must be $8/1M');
+    assert.strictEqual(opus55Fast.outputRate, 40.00 / 1000000, 'Opus 5.5 fast output rate must be $40/1M');
+    assert.strictEqual(opus55Fast.cacheReadRate, 0.40 / 1000000, 'Opus 5.5 fast cache read must be $0.40/1M (0.05x fast base)');
+    assert.strictEqual(opus55Fast.cacheCreateRate5m, 10.00 / 1000000, 'Opus 5.5 fast 5m create must be $10/1M (1.25x fast base)');
+    assert.strictEqual(opus55Fast.cacheCreateRate1h, 16.00 / 1000000, 'Opus 5.5 fast 1h create must be $16/1M (2.0x fast base)');
+    assert.strictEqual(opus55Fast.batchInputRate, null, 'Fast mode cannot have batch input rate');
+
+    // 2. Opus 5: Standard vs Fast
+    const opus5Std = getModelRates('claude-opus-5', 'anthropic', Date.now(), '5m', 0, 'standard');
+    assert.strictEqual(opus5Std.isFast, false);
+    assert.strictEqual(opus5Std.inputRate, 5.00 / 1000000);
+    assert.strictEqual(opus5Std.outputRate, 25.00 / 1000000);
+
+    const opus5Fast = getModelRates('claude-opus-5', 'anthropic', Date.now(), '5m', 0, 'fast');
+    assert.strictEqual(opus5Fast.isFast, true);
+    assert.strictEqual(opus5Fast.inputRate, 10.00 / 1000000, 'Opus 5 fast input rate must be $10/1M');
+    assert.strictEqual(opus5Fast.outputRate, 50.00 / 1000000, 'Opus 5 fast output rate must be $50/1M');
+    assert.strictEqual(opus5Fast.cacheReadRate, 1.00 / 1000000, 'Opus 5 fast cache read must be $1.00/1M (0.10x fast base)');
+    assert.strictEqual(opus5Fast.cacheCreateRate5m, 12.50 / 1000000, 'Opus 5 fast 5m create must be $12.50/1M (1.25x fast base)');
+    assert.strictEqual(opus5Fast.cacheCreateRate1h, 20.00 / 1000000, 'Opus 5 fast 1h create must be $20/1M (2.0x fast base)');
+
+    // 3. Opus 4.8: Standard vs Fast
+    const opus48Fast = getModelRates('claude-opus-4.8', 'anthropic', Date.now(), '5m', 0, 'fast');
+    assert.strictEqual(opus48Fast.isFast, true);
+    assert.strictEqual(opus48Fast.inputRate, 10.00 / 1000000, 'Opus 4.8 fast input rate must be $10/1M');
+    assert.strictEqual(opus48Fast.outputRate, 50.00 / 1000000, 'Opus 4.8 fast output rate must be $50/1M');
+    assert.strictEqual(opus48Fast.cacheReadRate, 1.00 / 1000000);
+    assert.strictEqual(opus48Fast.cacheCreateRate5m, 12.50 / 1000000);
+    assert.strictEqual(opus48Fast.cacheCreateRate1h, 20.00 / 1000000);
+
+    // 4. Opus 4.6 (Silent Downgrade): Requesting fast MUST yield standard rates
+    const opus46FastRequested = getModelRates('claude-opus-4.6', 'anthropic', Date.now(), '5m', 0, 'fast');
+    assert.strictEqual(opus46FastRequested.isFast, false, 'Opus 4.6 does not support fast mode; isFast must be false');
+    assert.strictEqual(opus46FastRequested.inputRate, 5.00 / 1000000, 'Opus 4.6 must bill standard input $5/1M');
+    assert.strictEqual(opus46FastRequested.outputRate, 25.00 / 1000000, 'Opus 4.6 must bill standard output $25/1M');
+
+    // 5. Non-Anthropic Guard: coincidental speed:'fast' on non-Anthropic models must NEVER trigger fast pricing
+    const gptSolFast = getModelRates('gpt-5.6-sol', 'openai', Date.now(), '5m', 0, 'fast');
+    assert.strictEqual(gptSolFast.isFast, false);
+    assert.strictEqual(gptSolFast.inputRate, 4.00 / 1000000);
+    assert.strictEqual(gptSolFast.outputRate, 20.00 / 1000000);
+
+    const gemini37Fast = getModelRates('gemini-3.7-flash', 'google', Date.now(), '5m', 0, 'fast');
+    assert.strictEqual(gemini37Fast.isFast, false);
+    assert.strictEqual(gemini37Fast.inputRate, 0.75 / 1000000);
+    assert.strictEqual(gemini37Fast.outputRate, 3.75 / 1000000);
+
+    // 6. calculateCost integration & Cache-Rate-on-Fast-Base Math
+    // 10,000 input, 5,000 output, 20,000 cache read, 10,000 cache 5m
+    const stdCost = calculateCost('claude-opus-5-5', 10000, 5000, 20000, 10000, 'anthropic', '5m', 0, 'standard');
+    // Standard: (10k*4 + 5k*20 + 20k*0.20 + 10k*5)/1M = (0.04 + 0.10 + 0.004 + 0.05) = $0.19400000
+    assert.strictEqual(stdCost, 0.194);
+
+    const fastCost = calculateCost('claude-opus-5-5', 10000, 5000, 20000, 10000, 'anthropic', '5m', 0, 'fast');
+    // Fast: (10k*8 + 5k*40 + 20k*0.40 + 10k*10)/1M = (0.08 + 0.20 + 0.008 + 0.10) = $0.38800000
+    assert.strictEqual(fastCost, 0.388);
+    assert.strictEqual(Number((fastCost / stdCost).toFixed(4)), 2.0, 'Fast mode must be exactly 2x standard cost');
+
+    // calculateCost on OpenAI with speed:'fast' does not scale by 2x
+    const gptCostStd = calculateCost('gpt-5.6-sol', 100000, 10000, 0, 0, 'openai', '5m', 0, 'standard');
+    const gptCostFast = calculateCost('gpt-5.6-sol', 100000, 10000, 0, 0, 'openai', '5m', 0, 'fast');
+    assert.strictEqual(gptCostStd, gptCostFast, 'OpenAI model must not change cost with speed:fast');
+
+    // 7. Batch API Guard: Batch requests always bill standard rates (never fast rates)
+    const batchSavings = calculateBatchSavings('claude-opus-5-5', 10000, 10000);
+    // Regular cost at standard rate: 10k*4/1M + 10k*20/1M = $0.24. Batch cost = $0.12 (50%)
+    assert.strictEqual(batchSavings.regularCostUsd, 0.24);
+    assert.strictEqual(batchSavings.batchCostUsd, 0.12);
+    assert.strictEqual(batchSavings.savingsUsd, 0.12);
+
+    // 8. hubRequestToAnthropic passthrough
+    const withSpeed = hubRequestToAnthropic({
+      model: 'claude-opus-5-5',
+      messages: [{ role: 'user', content: 'test' }],
+      speed: 'fast'
+    });
+    assert.strictEqual(withSpeed.speed, 'fast', 'hubRequestToAnthropic must preserve speed:fast');
+
+    const withoutSpeed = hubRequestToAnthropic({
+      model: 'claude-opus-5-5',
+      messages: [{ role: 'user', content: 'test' }]
+    });
+    assert.strictEqual(withoutSpeed.speed, undefined, 'hubRequestToAnthropic must omit speed when undefined');
+  });
+
+  // -------------------------------------------------------------
+  // Test 19: logRequestAsync Priority Chain & Conflict Resolution
+  // -------------------------------------------------------------
+  await testCaseAsync('logRequestAsync enforces unconditional priority of response usage.speed over request-level speed (Opus 4.6 downgrade defense)', async () => {
+    resetToFallbackPricing();
+
+    const sample = await query('SELECT org_id, developer_key_id FROM public.prompt_logs LIMIT 1');
+    const orgId = sample.rows[0]?.org_id || '06570f6c-bdad-45e3-9a66-375a323fbd29';
+    const developerKeyId = sample.rows[0]?.developer_key_id || 'b76be2ca-eea3-4219-b402-a2fb5bf3e735';
+
+    const testPromptLogIds = [];
+
+    try {
+      // 1. CONFLICT CASE 1: Opus 4.6 Silent Downgrade
+      // Client requested speed: 'fast', but Anthropic silently downgraded and returned usage.speed: 'standard'.
+      // MUST bill at standard rate ($5 in / $25 out) and record served_speed: 'standard'.
+      const downgradeLog = await logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId: 'test-session-opus46-downgrade-' + Date.now(),
+        provider: 'anthropic',
+        model: 'claude-opus-4.6',
+        promptText: 'System instructions for Opus 4.6 regression test',
+        completionText: 'Standard speed completion response',
+        usage: { input_tokens: 10000, output_tokens: 5000, speed: 'standard' },
+        speed: 'fast', // Caller passed original request-level speed
+        projectName: 'Regression Test Suite'
+      });
+
+      assert(downgradeLog, 'downgradeLog must return logged record metadata');
+      if (downgradeLog.id) testPromptLogIds.push(downgradeLog.id);
+
+      assert.strictEqual(
+        downgradeLog.servedSpeed, 
+        'standard', 
+        'usage.speed: "standard" MUST win unconditionally over request speed: "fast"'
+      );
+      // Standard cost: (10k * $5/1M) + (5k * $25/1M) = 0.05 + 0.125 = $0.175
+      assert.strictEqual(
+        downgradeLog.costUsd, 
+        0.175, 
+        'Opus 4.6 downgraded request must bill at standard rate ($0.175), NOT fast rate'
+      );
+
+      // 2. CONFLICT CASE 2: Opus 5.5 Overridden Conflict
+      // Even on fast-capable models, if usage.speed reports 'standard', it must win over request speed: 'fast'.
+      const opus55Conflict = await logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId: 'test-session-opus55-conflict-' + Date.now(),
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        promptText: 'System instructions for Opus 5.5 conflict test',
+        completionText: 'Completion text',
+        usage: { input_tokens: 10000, output_tokens: 5000, speed: 'standard' },
+        speed: 'fast',
+        projectName: 'Regression Test Suite'
+      });
+
+      assert(opus55Conflict, 'opus55Conflict must return logged record metadata');
+      if (opus55Conflict.id) testPromptLogIds.push(opus55Conflict.id);
+
+      assert.strictEqual(
+        opus55Conflict.servedSpeed, 
+        'standard', 
+        'Opus 5.5 with usage.speed: "standard" must resolve to standard speed despite request speed: "fast"'
+      );
+      // Standard cost: (10k * $4/1M) + (5k * $20/1M) = 0.04 + 0.10 = $0.14
+      assert.strictEqual(
+        opus55Conflict.costUsd, 
+        0.14, 
+        'Opus 5.5 must bill standard rate ($0.14) when usage.speed is standard, NOT fast rate ($0.28)'
+      );
+
+      // 3. GENUINE FAST SERVED: usage.speed === 'fast'
+      const genuineFast = await logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId: 'test-session-opus55-fast-' + Date.now(),
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        promptText: 'System instructions for Opus 5.5 fast test',
+        completionText: 'Completion text',
+        usage: { input_tokens: 10000, output_tokens: 5000, speed: 'fast' },
+        speed: 'fast',
+        projectName: 'Regression Test Suite'
+      });
+
+      assert(genuineFast, 'genuineFast must return logged record metadata');
+      if (genuineFast.id) testPromptLogIds.push(genuineFast.id);
+
+      assert.strictEqual(genuineFast.servedSpeed, 'fast');
+      // Fast cost: (10k * $8/1M) + (5k * $40/1M) = 0.08 + 0.20 = $0.28
+      assert.strictEqual(genuineFast.costUsd, 0.28, 'Opus 5.5 genuinely served fast must bill at $0.28');
+
+      // 4. FALLBACK CASE: usage.speed is absent, fallback to request-level speed
+      const fallbackFast = await logRequestAsync({
+        orgId,
+        developerKeyId,
+        sessionId: 'test-session-opus55-fallback-' + Date.now(),
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        promptText: 'System instructions for fallback test',
+        completionText: 'Completion text',
+        usage: { input_tokens: 10000, output_tokens: 5000 }, // speed absent in usage
+        speed: 'fast',
+        projectName: 'Regression Test Suite'
+      });
+
+      assert(fallbackFast, 'fallbackFast must return logged record metadata');
+      if (fallbackFast.id) testPromptLogIds.push(fallbackFast.id);
+
+      assert.strictEqual(
+        fallbackFast.servedSpeed, 
+        'fast', 
+        'When usage.speed is absent, priority chain falls back to request-level speed'
+      );
+      assert.strictEqual(fallbackFast.costUsd, 0.28);
+
+    } finally {
+      // Clean up test rows from database
+      if (testPromptLogIds.length > 0) {
+        try {
+          await query('DELETE FROM public.prompt_logs WHERE id = ANY($1::uuid[])', [testPromptLogIds]);
+        } catch (cleanupErr) {
+          console.warn('[Test Cleanup Warning]:', cleanupErr.message);
+        }
+      }
+    }
   });
 
   console.log('\n================================================================');

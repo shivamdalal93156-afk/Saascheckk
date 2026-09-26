@@ -220,9 +220,9 @@ export const FALLBACK_PRICING = [
   // Anthropic (https://platform.claude.com/docs/en/about-claude/pricing)
   { model: 'claude-fable-5.1', provider: 'anthropic', input_rate_per_1m: 10.0, output_rate_per_1m: 50.0, cache_read_rate_per_1m: 0.25, cache_create_rate_per_1m: 12.5, cache_create_5m_rate_per_1m: 12.5, cache_create_1h_rate_per_1m: 20.0, batch_input_rate_per_1m: 5.0, batch_output_rate_per_1m: 25.0 },
   { model: 'claude-fable-5', provider: 'anthropic', input_rate_per_1m: 10.0, output_rate_per_1m: 50.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 12.5, cache_create_5m_rate_per_1m: 12.5, cache_create_1h_rate_per_1m: 20.0, batch_input_rate_per_1m: 5.0, batch_output_rate_per_1m: 25.0 },
-  { model: 'claude-opus-5-5', provider: 'anthropic', input_rate_per_1m: 4.0, output_rate_per_1m: 20.0, cache_read_rate_per_1m: 0.20, cache_create_rate_per_1m: 5.0, cache_create_5m_rate_per_1m: 5.0, cache_create_1h_rate_per_1m: 8.0, batch_input_rate_per_1m: 2.0, batch_output_rate_per_1m: 10.0 },
-  { model: 'claude-opus-5', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.5, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.5, batch_output_rate_per_1m: 12.5 },
-  { model: 'claude-opus-4.8', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.50, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.50, batch_output_rate_per_1m: 12.50 },
+  { model: 'claude-opus-5-5', provider: 'anthropic', input_rate_per_1m: 4.0, output_rate_per_1m: 20.0, cache_read_rate_per_1m: 0.20, cache_create_rate_per_1m: 5.0, cache_create_5m_rate_per_1m: 5.0, cache_create_1h_rate_per_1m: 8.0, batch_input_rate_per_1m: 2.0, batch_output_rate_per_1m: 10.0, input_rate_fast_per_1m: 8.0, output_rate_fast_per_1m: 40.0 },
+  { model: 'claude-opus-5', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.5, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.5, batch_output_rate_per_1m: 12.5, input_rate_fast_per_1m: 10.0, output_rate_fast_per_1m: 50.0 },
+  { model: 'claude-opus-4.8', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.50, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.50, batch_output_rate_per_1m: 12.50, input_rate_fast_per_1m: 10.0, output_rate_fast_per_1m: 50.0 },
   { model: 'claude-opus-4.7', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.50, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.50, batch_output_rate_per_1m: 12.50 },
   { model: 'claude-opus-4.6', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.50, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.50, batch_output_rate_per_1m: 12.50 },
   { model: 'claude-opus-4.5', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.50, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0, batch_input_rate_per_1m: 2.50, batch_output_rate_per_1m: 12.50 },
@@ -546,6 +546,8 @@ function populateFallbackPricing(targetMap) {
       cache_create_1h_rate_per_1m: rate1h,
       batch_input_rate_per_1m: item.batch_input_rate_per_1m != null ? parseFloat(item.batch_input_rate_per_1m) : null,
       batch_output_rate_per_1m: item.batch_output_rate_per_1m != null ? parseFloat(item.batch_output_rate_per_1m) : null,
+      input_rate_fast_per_1m: item.input_rate_fast_per_1m != null ? parseFloat(item.input_rate_fast_per_1m) : null,
+      output_rate_fast_per_1m: item.output_rate_fast_per_1m != null ? parseFloat(item.output_rate_fast_per_1m) : null,
       input_rate_long_per_1m: item.input_rate_long_per_1m != null ? parseFloat(item.input_rate_long_per_1m) : null,
       output_rate_long_per_1m: item.output_rate_long_per_1m != null ? parseFloat(item.output_rate_long_per_1m) : null,
       cache_read_rate_long_per_1m: item.cache_read_rate_long_per_1m != null ? parseFloat(item.cache_read_rate_long_per_1m) : null,
@@ -575,6 +577,7 @@ export async function loadModelPricing() {
                COALESCE(cache_create_5m_rate_per_1m, cache_create_rate_per_1m) as cache_create_5m_rate_per_1m,
                COALESCE(cache_create_1h_rate_per_1m, cache_create_rate_per_1m) as cache_create_1h_rate_per_1m,
                batch_input_rate_per_1m, batch_output_rate_per_1m,
+               input_rate_fast_per_1m, output_rate_fast_per_1m,
                input_rate_long_per_1m, output_rate_long_per_1m, cache_read_rate_long_per_1m,
                cache_create_rate_long_per_1m, cache_create_5m_rate_long_per_1m, cache_create_1h_rate_long_per_1m,
                long_context_threshold_tokens,
@@ -584,11 +587,12 @@ export async function loadModelPricing() {
       `);
     } catch (colErr) {
       try {
-        // Fallback if migration 068 hasn't run yet in production DB
+        // Fallback if migration 070 hasn't run yet in production DB
         res = await query(`
           SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m,
                  COALESCE(cache_create_5m_rate_per_1m, cache_create_rate_per_1m) as cache_create_5m_rate_per_1m,
                  COALESCE(cache_create_1h_rate_per_1m, cache_create_rate_per_1m) as cache_create_1h_rate_per_1m,
+                 batch_input_rate_per_1m, batch_output_rate_per_1m,
                  input_rate_long_per_1m, output_rate_long_per_1m, cache_read_rate_long_per_1m,
                  cache_create_rate_long_per_1m, cache_create_5m_rate_long_per_1m, cache_create_1h_rate_long_per_1m,
                  long_context_threshold_tokens,
@@ -596,16 +600,31 @@ export async function loadModelPricing() {
           FROM public.model_pricing
           WHERE effective_until IS NULL OR effective_until > NOW()
         `);
-      } catch (colErr2) {
-        // Fallback if migration 067 hasn't run yet in production DB
-        res = await query(`
-          SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m,
-                 COALESCE(cache_create_5m_rate_per_1m, cache_create_rate_per_1m) as cache_create_5m_rate_per_1m,
-                 COALESCE(cache_create_1h_rate_per_1m, cache_create_rate_per_1m) as cache_create_1h_rate_per_1m,
-                 input_rate_peak, output_rate_peak, cache_read_rate_peak
-          FROM public.model_pricing
-          WHERE effective_until IS NULL OR effective_until > NOW()
-        `);
+      } catch (colErr068) {
+        try {
+          // Fallback if migration 068 hasn't run yet in production DB
+          res = await query(`
+            SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m,
+                   COALESCE(cache_create_5m_rate_per_1m, cache_create_rate_per_1m) as cache_create_5m_rate_per_1m,
+                   COALESCE(cache_create_1h_rate_per_1m, cache_create_rate_per_1m) as cache_create_1h_rate_per_1m,
+                   input_rate_long_per_1m, output_rate_long_per_1m, cache_read_rate_long_per_1m,
+                   cache_create_rate_long_per_1m, cache_create_5m_rate_long_per_1m, cache_create_1h_rate_long_per_1m,
+                   long_context_threshold_tokens,
+                   input_rate_peak, output_rate_peak, cache_read_rate_peak
+            FROM public.model_pricing
+            WHERE effective_until IS NULL OR effective_until > NOW()
+          `);
+        } catch (colErr2) {
+          // Fallback if migration 067 hasn't run yet in production DB
+          res = await query(`
+            SELECT model, provider, input_rate_per_1m, output_rate_per_1m, cache_read_rate_per_1m, cache_create_rate_per_1m,
+                   COALESCE(cache_create_5m_rate_per_1m, cache_create_rate_per_1m) as cache_create_5m_rate_per_1m,
+                   COALESCE(cache_create_1h_rate_per_1m, cache_create_rate_per_1m) as cache_create_1h_rate_per_1m,
+                   input_rate_peak, output_rate_peak, cache_read_rate_peak
+            FROM public.model_pricing
+            WHERE effective_until IS NULL OR effective_until > NOW()
+          `);
+        }
       }
     }
 
@@ -633,6 +652,8 @@ export async function loadModelPricing() {
           cache_create_1h_rate_per_1m: rate1h,
           batch_input_rate_per_1m: row.batch_input_rate_per_1m != null ? parseFloat(row.batch_input_rate_per_1m) : (fallbackEntry?.batch_input_rate_per_1m ?? null),
           batch_output_rate_per_1m: row.batch_output_rate_per_1m != null ? parseFloat(row.batch_output_rate_per_1m) : (fallbackEntry?.batch_output_rate_per_1m ?? null),
+          input_rate_fast_per_1m: row.input_rate_fast_per_1m != null ? parseFloat(row.input_rate_fast_per_1m) : (fallbackEntry?.input_rate_fast_per_1m ?? null),
+          output_rate_fast_per_1m: row.output_rate_fast_per_1m != null ? parseFloat(row.output_rate_fast_per_1m) : (fallbackEntry?.output_rate_fast_per_1m ?? null),
           input_rate_long_per_1m: row.input_rate_long_per_1m != null ? parseFloat(row.input_rate_long_per_1m) : (fallbackEntry?.input_rate_long_per_1m ?? null),
           output_rate_long_per_1m: row.output_rate_long_per_1m != null ? parseFloat(row.output_rate_long_per_1m) : (fallbackEntry?.output_rate_long_per_1m ?? null),
           cache_read_rate_long_per_1m: row.cache_read_rate_long_per_1m != null ? parseFloat(row.cache_read_rate_long_per_1m) : (fallbackEntry?.cache_read_rate_long_per_1m ?? null),
@@ -721,17 +742,20 @@ export function resetToFallbackPricing() {
  * @param {number} [inputTokens=0] - Total input tokens of request (used to evaluate long-context tier)
  * @returns {{ inputRate: number, cacheReadRate: number, cacheCreateRate: number, cacheCreateRate5m: number, cacheCreateRate1h: number, outputRate: number, isPeak: boolean, isLongContext?: boolean, isFallbackRate: boolean }}
  */
-export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl = '5m', inputTokens = 0) {
+export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl = '5m', inputTokens = 0, servedSpeed = 'standard') {
   const m = (model || '').toLowerCase().trim();
 
   let effectiveTimestamp = Date.now();
   let effectiveCacheTtl = '5m';
   let effectiveInputTokens = 0;
+  let effectiveServedSpeed = 'standard';
 
   if (typeof timestamp === 'object' && timestamp !== null && !(timestamp instanceof Date)) {
     if (timestamp.timestamp !== undefined) effectiveTimestamp = timestamp.timestamp;
     if (timestamp.cacheTtl !== undefined) effectiveCacheTtl = timestamp.cacheTtl;
     if (timestamp.inputTokens !== undefined) effectiveInputTokens = Number(timestamp.inputTokens) || 0;
+    if (timestamp.speed !== undefined) effectiveServedSpeed = timestamp.speed;
+    if (timestamp.servedSpeed !== undefined) effectiveServedSpeed = timestamp.servedSpeed;
   } else {
     if (timestamp !== undefined && timestamp !== null) {
       effectiveTimestamp = timestamp;
@@ -743,8 +767,12 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
       if (cacheTtl) effectiveCacheTtl = cacheTtl;
       if (inputTokens) effectiveInputTokens = Number(inputTokens) || 0;
     }
+    if (servedSpeed !== undefined && servedSpeed !== null) {
+      effectiveServedSpeed = servedSpeed;
+    }
   }
 
+  const isFastRequested = String(effectiveServedSpeed || '').toLowerCase().trim() === 'fast';
   const is1h = (effectiveCacheTtl || '').toLowerCase().trim() === '1h';
 
   let matchedEntry = null;
@@ -1011,6 +1039,58 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
   }
 
   if (matchedEntry) {
+    // 1. Check if request was served fast and model supports fast mode (Anthropic Opus models only)
+    // Supported models today: claude-opus-5-5, claude-opus-5, claude-opus-4-8
+    // Multipliers stack multiplicatively on top of the fast rate: fast-mode rate is new base,
+    // prompt-caching multipliers apply on top of THAT
+    const isFast = isFastRequested &&
+                   matchedEntry.provider === 'anthropic' &&
+                   matchedEntry.input_rate_fast_per_1m != null;
+
+    if (isFast) {
+      const inRateFast = matchedEntry.input_rate_fast_per_1m;
+      const outRateFast = matchedEntry.output_rate_fast_per_1m != null
+        ? matchedEntry.output_rate_fast_per_1m
+        : matchedEntry.output_rate_per_1m * 2.0;
+
+      // Prompt caching multipliers apply on top of fast mode base rate:
+      // Cache read multiplier: Anthropic standard is 0.10x of base input for Opus 5 and Opus 4.8 ($1.00 / 1M),
+      // and for Opus 5.5: standard input is $4.00, read is $0.20 (0.05x base input), so fast read is $8.00 * 0.05 = $0.40 / 1M.
+      const readMultiplier = (matchedEntry.cache_read_rate_per_1m != null && matchedEntry.input_rate_per_1m > 0)
+        ? (matchedEntry.cache_read_rate_per_1m / matchedEntry.input_rate_per_1m)
+        : 0.10;
+      const readRateFast = inRateFast * readMultiplier;
+
+      // 5m write multiplier: derive dynamically from cache_create_5m_rate_per_1m / input_rate_per_1m (or fallback 1.25)
+      const write5mMultiplier = (matchedEntry.cache_create_5m_rate_per_1m != null && matchedEntry.input_rate_per_1m > 0)
+        ? (matchedEntry.cache_create_5m_rate_per_1m / matchedEntry.input_rate_per_1m)
+        : 1.25;
+      const rate5mFast = inRateFast * write5mMultiplier;
+
+      // 1h write multiplier: derive dynamically from cache_create_1h_rate_per_1m / input_rate_per_1m (or fallback 2.0)
+      const write1hMultiplier = (matchedEntry.cache_create_1h_rate_per_1m != null && matchedEntry.input_rate_per_1m > 0)
+        ? (matchedEntry.cache_create_1h_rate_per_1m / matchedEntry.input_rate_per_1m)
+        : 2.0;
+      const rate1hFast = inRateFast * write1hMultiplier;
+
+      const effectiveCreateRate1m = is1h ? rate1hFast : rate5mFast;
+
+      return {
+        inputRate: inRateFast / 1000000,
+        outputRate: outRateFast / 1000000,
+        cacheReadRate: readRateFast / 1000000,
+        cacheCreateRate: effectiveCreateRate1m / 1000000,
+        cacheCreateRate5m: rate5mFast / 1000000,
+        cacheCreateRate1h: rate1hFast / 1000000,
+        batchInputRate: null, // Fast mode is not supported on Batch API
+        batchOutputRate: null,
+        isPeak: false,
+        isLongContext: false,
+        isFast: true,
+        isFallbackRate: false
+      };
+    }
+
     // Check if request trips the long-context threshold (e.g. >272K input tokens)
     // Full request is repriced at long-context rates per OpenAI documentation citation
     const isLongContext = matchedEntry.long_context_threshold_tokens != null &&
@@ -1048,6 +1128,7 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
         batchOutputRate: matchedEntry.batch_output_rate_per_1m != null ? (matchedEntry.batch_output_rate_per_1m * 1.5) / 1000000 : null,
         isPeak: false,
         isLongContext: true,
+        isFast: false,
         isFallbackRate: false
       };
     }
@@ -1076,6 +1157,7 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
           batchOutputRate: matchedEntry.batch_output_rate_per_1m != null ? matchedEntry.batch_output_rate_per_1m / 1000000 : null,
           isPeak: true,
           isLongContext: false,
+          isFast: false,
           isFallbackRate: false
         };
       }
@@ -1093,6 +1175,7 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
       batchOutputRate: matchedEntry.batch_output_rate_per_1m != null ? matchedEntry.batch_output_rate_per_1m / 1000000 : null,
       isPeak: false,
       isLongContext: false,
+      isFast: false,
       isFallbackRate: false
     };
   }
@@ -1109,6 +1192,7 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
     batchOutputRate: null,
     isPeak: false,
     isLongContext: false,
+    isFast: false,
     isFallbackRate: true
   };
 }

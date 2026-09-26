@@ -202,18 +202,35 @@ export function calculateCost(
   cacheCreationTokens = 0, 
   provider = 'openai', 
   cacheTtl = '5m',
-  cache1hTokens = 0
+  cache1hTokens = 0,
+  servedSpeed = 'standard'
 ) {
   const totalRawInputTokens = Number(inputTokens) || 0;
   const totalRawOutputTokens = Number(outputTokens) || 0;
   const readTokens = Number(cacheReadTokens) || 0;
 
+  let effectiveTtl = '5m';
+  let effectiveCache1h = 0;
+  let effectiveSpeed = 'standard';
+
+  if (typeof cacheTtl === 'object' && cacheTtl !== null) {
+    if (cacheTtl.cacheTtl !== undefined) effectiveTtl = cacheTtl.cacheTtl;
+    if (cacheTtl.cache1hTokens !== undefined) effectiveCache1h = cacheTtl.cache1hTokens;
+    if (cacheTtl.servedSpeed !== undefined) effectiveSpeed = cacheTtl.servedSpeed;
+    if (cacheTtl.speed !== undefined) effectiveSpeed = cacheTtl.speed;
+  } else {
+    if (cacheTtl) effectiveTtl = cacheTtl;
+    if (cache1hTokens) effectiveCache1h = cache1hTokens;
+    if (servedSpeed) effectiveSpeed = servedSpeed;
+  }
+
   const { inputRate, outputRate, cacheReadRate, cacheCreateRate, cacheCreateRate5m, cacheCreateRate1h } = getModelRates(
     model, 
     provider, 
     Date.now(), 
-    cacheTtl, 
-    totalRawInputTokens
+    effectiveTtl, 
+    totalRawInputTokens,
+    effectiveSpeed
   );
   const prov = (provider || '').toLowerCase();
 
@@ -240,11 +257,11 @@ export function calculateCost(
     ) || 0;
   } else {
     const rawTokens = Number(cacheCreationTokens) || 0;
-    const extra1h = Number(cache1hTokens) || 0;
+    const extra1h = Number(effectiveCache1h) || 0;
     if (extra1h > 0) {
       tokens5m = rawTokens;
       tokens1h = extra1h;
-    } else if (String(cacheTtl).toLowerCase() === '1h') {
+    } else if (String(effectiveTtl).toLowerCase() === '1h') {
       tokens1h = rawTokens;
       tokens5m = 0;
     } else {
@@ -2345,7 +2362,9 @@ export async function logRequestAsync({
   routingRes = null,
   chunkCount = 0,
   cacheTtl = '5m',
-  spendGuardContext = null
+  spendGuardContext = null,
+  speed = null,
+  servedSpeed = null
 }) {
   try {
     const rawInputTokens = (usage && (usage.input_tokens || usage.prompt_tokens))
@@ -2394,16 +2413,24 @@ export async function logRequestAsync({
       cache1hTokens = 0;
     }
 
+    // Response usage.speed is the sole source of truth and MUST win unconditionally when present.
+    // Request-level speed or servedSpeed parameters are only consulted as fallback if usage.speed is absent.
+    const actualServedSpeed = (usage?.speed === 'fast' || usage?.speed === 'standard')
+      ? usage.speed
+      : (servedSpeed === 'fast' || servedSpeed === 'standard'
+          ? servedSpeed
+          : (speed === 'fast' || speed === 'standard' ? speed : null));
+
     const cacheCreationTokens = cache5mTokens + cache1hTokens;
     const upstreamBilledCost = (usage && usage.cost !== undefined && usage.cost !== null && !isNaN(Number(usage.cost)))
       ? Number(usage.cost)
       : null;
     const rawCostUsd = (upstreamBilledCost !== null)
       ? upstreamBilledCost
-      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, { cache5mTokens, cache1hTokens }, provider, cacheTtl);
+      : calculateCost(model, rawInputTokens, rawOutputTokens, cacheReadTokens, { cache5mTokens, cache1hTokens }, provider, cacheTtl, 0, actualServedSpeed);
 
     // Visible Fallback Auditing: If model has no confirmed catalog rate, flag visibly in batch_warning
-    const modelRateCheck = getModelRates(model, provider, Date.now(), cacheTtl, rawInputTokens);
+    const modelRateCheck = getModelRates(model, provider, Date.now(), cacheTtl, rawInputTokens, actualServedSpeed);
     if (modelRateCheck.isFallbackRate) {
       batchWarning = batchWarning ? `${batchWarning},unpriced_model_fallback` : 'unpriced_model_fallback';
       console.warn(`[Unpriced Model Notice] Session ${sessionId || 'unknown'}: Model '${model}' has no published pricing entry in catalog. Applied defensive fallback rate ($${(modelRateCheck.inputRate * 1e6).toFixed(2)}/$${(modelRateCheck.outputRate * 1e6).toFixed(2)}/1M). Flagged in prompt_logs.`);
@@ -2446,35 +2473,74 @@ export async function logRequestAsync({
     const safePromptText = redactSecrets(promptText);
     const safeCompletionText = redactSecrets(completionText);
 
-    const promptLogRes = await query(
-      `INSERT INTO prompt_logs (
-        org_id, developer_key_id, session_id, provider, model, 
-        prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
-        cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted, batch_warning, cache_ttl
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
-      RETURNING id`,
-      [
-        orgId,
-        developerKeyId,
-        sessionId,
-        provider,
-        model,
-        safePromptText,
-        safeCompletionText,
-        Number(inputTokens),
-        Number(outputTokens),
-        costUsd,
-        projectName,
-        true,
-        Number(cacheReadTokens),
-        Number(cacheCreationTokens),
-        attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
-        developerTurnNumber,
-        Boolean(contextCompacted),
-        batchWarning || null,
-        cacheTtl || '5m'
-      ]
-    );
+    let promptLogRes;
+    try {
+      promptLogRes = await query(
+        `INSERT INTO prompt_logs (
+          org_id, developer_key_id, session_id, provider, model, 
+          prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
+          cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted, batch_warning, cache_ttl, served_speed
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+        RETURNING id`,
+        [
+          orgId,
+          developerKeyId,
+          sessionId,
+          provider,
+          model,
+          safePromptText,
+          safeCompletionText,
+          Number(inputTokens),
+          Number(outputTokens),
+          costUsd,
+          projectName,
+          true,
+          Number(cacheReadTokens),
+          Number(cacheCreationTokens),
+          attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
+          developerTurnNumber,
+          Boolean(contextCompacted),
+          batchWarning || null,
+          cacheTtl || '5m',
+          actualServedSpeed
+        ]
+      );
+    } catch (insertErr) {
+      if (insertErr.message && insertErr.message.includes('served_speed')) {
+        // Fallback if migration 070 has not run yet in DB
+        promptLogRes = await query(
+          `INSERT INTO prompt_logs (
+            org_id, developer_key_id, session_id, provider, model, 
+            prompt_text, completion_text, input_tokens, output_tokens, cost_usd, project_name, cost_is_estimated,
+            cache_read_tokens, cache_creation_tokens, attached_files_meta, developer_turn_number, context_compacted, batch_warning, cache_ttl
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+          RETURNING id`,
+          [
+            orgId,
+            developerKeyId,
+            sessionId,
+            provider,
+            model,
+            safePromptText,
+            safeCompletionText,
+            Number(inputTokens),
+            Number(outputTokens),
+            costUsd,
+            projectName,
+            true,
+            Number(cacheReadTokens),
+            Number(cacheCreationTokens),
+            attachedFilesMeta ? JSON.stringify(attachedFilesMeta) : null,
+            developerTurnNumber,
+            Boolean(contextCompacted),
+            batchWarning || null,
+            cacheTtl || '5m'
+          ]
+        );
+      } else {
+        throw insertErr;
+      }
+    }
     const insertedPromptLogId = promptLogRes.rows[0]?.id || null;
 
     // Post-Stream Accounting: Record native provider token usage in rate limiter memory pool
@@ -2581,12 +2647,15 @@ export async function logRequestAsync({
     //         Number(totalWastedTokens),
     //         Number(totalWastedCost)
     //       ]
-    //     );
-    //   }
-    // }
+    return {
+      id: insertedPromptLogId,
+      costUsd,
+      servedSpeed: actualServedSpeed
+    };
   } catch (err) {
     // Fail-open: Catch and log database errors to stderr without breaking the gateway flow
     console.error('[SaaSCheck Proxy Logging Error] Fail-open catch:', err.message);
+    return null;
   }
 }
 
@@ -3292,10 +3361,13 @@ router.post(['/proxy/openai-compatible/*', '/proxy/openai/*'], async (req, res) 
       console.warn(`[Context Compaction Proxy Fail-Open] Session ${sessionId}: ${compErr.message}`);
     }
 
-    if (targetProvider === 'anthropic' && !cleanBase.includes('anthropic.com')) {
+    if (targetProvider === 'anthropic') {
       outgoingBody = hubRequestToAnthropic(req.body);
       headers['x-api-key'] = realApiKey;
       headers['anthropic-version'] = req.headers['anthropic-version'] || '2023-06-01';
+      if (req.headers['anthropic-beta']) {
+        headers['anthropic-beta'] = req.headers['anthropic-beta'];
+      }
       if (cleanBase.endsWith('/v1')) {
         upstreamUrl = `${cleanBase}/messages`;
       } else {

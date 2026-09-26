@@ -31,6 +31,12 @@ export async function createBatchJobRecord({
   let safeBody = {};
   try { safeBody = JSON.parse(safeStr); } catch (e) { safeBody = { raw: safeStr }; }
 
+  // Batch API guard: Fast mode is not available with Batch API.
+  // Explicitly strip speed to ensure batch requests never attempt fast execution.
+  if (safeBody && typeof safeBody === 'object' && safeBody.speed !== undefined) {
+    delete safeBody.speed;
+  }
+
   const upstreamBatchId = `batch_job_${crypto.randomUUID()}`;
 
   const res = await query(
@@ -107,7 +113,8 @@ export async function getBatchJobStatus(batchJobId) {
  * Calculates 50% batch discount savings off consolidated model pricing rates.
  */
 export function calculateBatchSavings(actualModel, inputTokens, outputTokens, cacheReadTokens = 0, timestamp = Date.now()) {
-  const rates = getModelRates(actualModel, undefined, timestamp);
+  // Batch API strictly enforces standard speed rate base (never fast mode)
+  const rates = getModelRates(actualModel, undefined, timestamp, '5m', 0, 'standard');
   const uncachedInput = Math.max(0, inputTokens - cacheReadTokens);
   
   const regularCostUsd = (uncachedInput * rates.inputRate) + 

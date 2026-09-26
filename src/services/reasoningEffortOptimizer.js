@@ -166,10 +166,17 @@ export function applyOptimizedReasoningToPayload(reqBody, optimizedReasoning, ta
     delete payload.thinkingConfig;
     delete payload.thinking_config;
   } else if (provider === 'anthropic') {
-    payload.thinking = {
-      type: 'enabled',
-      budget_tokens: optimizedReasoning.budgetTokens
-    };
+    if (optimizedReasoning.adaptive || (reqBody.model || '').includes('opus-5-5')) {
+      payload.thinking = {
+        type: 'adaptive',
+        effort: optimizedReasoning.effort
+      };
+    } else {
+      payload.thinking = {
+        type: 'enabled',
+        budget_tokens: optimizedReasoning.budgetTokens
+      };
+    }
     payload.temperature = 1.0; // Required by Anthropic when thinking is enabled
     delete payload.reasoning_effort;
     delete payload.reasoningEffort;

@@ -203,7 +203,8 @@ const REASONING_MODELS_ANTHROPIC = new Set([
   'claude-3-7-sonnet',
   'claude-3-7-sonnet-20250219',
   'claude-sonnet-5',
-  'claude-opus-5'
+  'claude-opus-5',
+  'claude-opus-5-5'
 ]);
 
 const REASONING_MODELS_OPENAI = new Set([
@@ -216,7 +217,8 @@ const REASONING_MODELS_OPENAI = new Set([
   'o3-mini-2025-01-31',
   'o3-pro',
   'gpt-5.6-sol',
-  'gpt-5.6-luna'
+  'gpt-5.6-luna',
+  'gpt-6-astra'
 ]);
 
 const REASONING_MODELS_GOOGLE = new Set([
@@ -256,7 +258,8 @@ export function getModelSupportedEffortTiers(modelName) {
   const m = modelName.trim().toLowerCase().replace(/^google\//, '').replace(/^openai\//, '').replace(/^anthropic\//, '');
 
   if (REASONING_MODELS_ANTHROPIC.has(m)) return new Set(['low', 'medium', 'high', 'xhigh', 'max']);
-  if (REASONING_MODELS_OPENAI.has(m)) return new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+  if (m === 'gpt-6-astra' || m.includes('astra') || m.includes('gpt-5.6')) return new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+  if (REASONING_MODELS_OPENAI.has(m)) return new Set(['low', 'medium', 'high']);
   if (REASONING_MODELS_GOOGLE.has(m)) return new Set(['low', 'medium', 'high']);
   if (REASONING_MODELS_DEEPSEEK.has(m)) return new Set(['low', 'high', 'max']);
   if (REASONING_MODELS_MOONSHOT.has(m)) return new Set(['low', 'medium', 'high']);

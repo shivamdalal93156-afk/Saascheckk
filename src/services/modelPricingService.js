@@ -20,6 +20,7 @@ const FALLBACK_PRICING = [
   { model: 'o1', provider: 'openai', input_rate_per_1m: 15.0, output_rate_per_1m: 60.0, cache_read_rate_per_1m: 7.5, cache_create_rate_per_1m: 15.0, cache_create_1h_rate_per_1m: 15.0 },
 
   // Anthropic (https://docs.anthropic.com/en/docs/about-claude/models)
+  { model: 'claude-opus-5-5', provider: 'anthropic', input_rate_per_1m: 4.0, output_rate_per_1m: 20.0, cache_read_rate_per_1m: 0.20, cache_create_rate_per_1m: 5.0, cache_create_5m_rate_per_1m: 5.0, cache_create_1h_rate_per_1m: 8.0 },
   { model: 'claude-fable-5', provider: 'anthropic', input_rate_per_1m: 10.0, output_rate_per_1m: 50.0, cache_read_rate_per_1m: 1.0, cache_create_rate_per_1m: 12.5, cache_create_5m_rate_per_1m: 12.5, cache_create_1h_rate_per_1m: 20.0 },
   { model: 'claude-opus-5', provider: 'anthropic', input_rate_per_1m: 5.0, output_rate_per_1m: 25.0, cache_read_rate_per_1m: 0.5, cache_create_rate_per_1m: 6.25, cache_create_5m_rate_per_1m: 6.25, cache_create_1h_rate_per_1m: 10.0 },
   { model: 'claude-sonnet-5', provider: 'anthropic', input_rate_per_1m: 2.0, output_rate_per_1m: 10.0, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 2.5, cache_create_5m_rate_per_1m: 2.5, cache_create_1h_rate_per_1m: 4.0 },
@@ -88,27 +89,31 @@ const FALLBACK_PRICING = [
   { model: 'nova-pro', provider: 'amazon', input_rate_per_1m: 0.8, output_rate_per_1m: 3.2, cache_read_rate_per_1m: 0.2, cache_create_rate_per_1m: 0.8, cache_create_1h_rate_per_1m: 0.8 }
 ];
 
-// Initialize with fallback rates immediately
-for (const item of FALLBACK_PRICING) {
-  const rate5m = item.cache_create_5m_rate_per_1m != null ? parseFloat(item.cache_create_5m_rate_per_1m) : parseFloat(item.cache_create_rate_per_1m);
-  const rate1h = item.cache_create_1h_rate_per_1m != null 
-    ? parseFloat(item.cache_create_1h_rate_per_1m) 
-    : (item.provider === 'anthropic' ? parseFloat(item.input_rate_per_1m) * 2.0 : rate5m);
+function populateFallbackPricing(targetMap) {
+  for (const item of FALLBACK_PRICING) {
+    const rate5m = item.cache_create_5m_rate_per_1m != null ? parseFloat(item.cache_create_5m_rate_per_1m) : parseFloat(item.cache_create_rate_per_1m);
+    const rate1h = item.cache_create_1h_rate_per_1m != null 
+      ? parseFloat(item.cache_create_1h_rate_per_1m) 
+      : (item.provider === 'anthropic' ? parseFloat(item.input_rate_per_1m) * 2.0 : rate5m);
 
-  pricingCache.set(item.model.toLowerCase(), {
-    model: item.model,
-    provider: item.provider,
-    input_rate_per_1m: parseFloat(item.input_rate_per_1m),
-    output_rate_per_1m: parseFloat(item.output_rate_per_1m),
-    cache_read_rate_per_1m: parseFloat(item.cache_read_rate_per_1m),
-    cache_create_rate_per_1m: rate5m,
-    cache_create_5m_rate_per_1m: rate5m,
-    cache_create_1h_rate_per_1m: rate1h,
-    input_rate_peak: item.input_rate_peak != null ? parseFloat(item.input_rate_peak) : null,
-    output_rate_peak: item.output_rate_peak != null ? parseFloat(item.output_rate_peak) : null,
-    cache_read_rate_peak: item.cache_read_rate_peak != null ? parseFloat(item.cache_read_rate_peak) : null
-  });
+    targetMap.set(item.model.toLowerCase(), {
+      model: item.model,
+      provider: item.provider,
+      input_rate_per_1m: parseFloat(item.input_rate_per_1m),
+      output_rate_per_1m: parseFloat(item.output_rate_per_1m),
+      cache_read_rate_per_1m: parseFloat(item.cache_read_rate_per_1m),
+      cache_create_rate_per_1m: rate5m,
+      cache_create_5m_rate_per_1m: rate5m,
+      cache_create_1h_rate_per_1m: rate1h,
+      input_rate_peak: item.input_rate_peak != null ? parseFloat(item.input_rate_peak) : null,
+      output_rate_peak: item.output_rate_peak != null ? parseFloat(item.output_rate_peak) : null,
+      cache_read_rate_peak: item.cache_read_rate_peak != null ? parseFloat(item.cache_read_rate_peak) : null
+    });
+  }
 }
+
+// Initialize with fallback rates immediately
+populateFallbackPricing(pricingCache);
 
 /**
  * Loads or refreshes the in-memory cache from public.model_pricing
@@ -125,6 +130,7 @@ export async function loadModelPricing() {
     `);
     if (res && res.rows && res.rows.length > 0) {
       const newCache = new Map();
+      populateFallbackPricing(newCache);
       for (const row of res.rows) {
         const rate5m = row.cache_create_5m_rate_per_1m != null
           ? parseFloat(row.cache_create_5m_rate_per_1m)
@@ -255,10 +261,15 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
 
     // PROVIDER-SCOPED MATCHING ONLY — PREVENTS CROSS-PROVIDER MATCHING
     if (prov === 'anthropic') {
-      if (m.includes('sonnet-5') || m.includes('sonnet5')) {
-        matchedEntry = pricingCache.get('claude-sonnet-5');
-      } else if (m.includes('opus-5') || m.includes('opus5')) {
+      if ((/opus[-_.]?5[-_.]5(?:-(?:20\d{6}|v\d+|preview|latest)|(?:\b|[^0-9.-]))/i.test(m) || m.endsWith('opus-5-5') || m.endsWith('opus-5.5')) 
+          && !/opus[-_.]?5[-_.]5[-_.]\d{1,2}(?!\d)/i.test(m)) {
+        matchedEntry = pricingCache.get('claude-opus-5-5');
+      } else if ((/opus[-_.]?5(?:-(?:20\d{6}|v\d+|preview|latest)|(?:\b|[^0-9.-]))/i.test(m) || m.endsWith('opus-5')) 
+                 && !/opus[-_.]?5[-_.]\d{1,2}(?!\d)/i.test(m)) {
         matchedEntry = pricingCache.get('claude-opus-5');
+      } else if ((/sonnet[-_.]?5(?:-(?:20\d{6}|v\d+|preview|latest)|(?:\b|[^0-9.-]))/i.test(m) || m.endsWith('sonnet-5')) 
+                 && !/sonnet[-_.]?5[-_.]\d{1,2}(?!\d)/i.test(m)) {
+        matchedEntry = pricingCache.get('claude-sonnet-5');
       } else if (m.includes('fable-5')) {
         matchedEntry = pricingCache.get('claude-fable-5');
       } else if (m.includes('haiku-4.5') || m.includes('haiku-4-5')) {
@@ -326,8 +337,8 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
       : matchedEntry.cache_create_rate_per_1m;
     const effectiveCreateRate1m = is1h ? rate1h : rate5m;
 
-    // Check if model has dynamic peak pricing (e.g. DeepSeek)
-    if (matchedEntry.input_rate_peak != null) {
+    // Check if model has dynamic peak pricing (e.g. DeepSeek Beijing time-of-day)
+    if (matchedEntry.provider === 'deepseek' && matchedEntry.input_rate_peak != null) {
       const isOffPeak = isDeepSeekOffPeak(timestamp);
       if (!isOffPeak) {
         // Peak Time-of-Day Rates
@@ -338,7 +349,8 @@ export function getModelRates(model, provider, timestamp = Date.now(), cacheTtl 
           cacheCreateRate: matchedEntry.input_rate_peak / 1000000,
           cacheCreateRate5m: matchedEntry.input_rate_peak / 1000000,
           cacheCreateRate1h: matchedEntry.input_rate_peak / 1000000,
-          isPeak: true
+          isPeak: true,
+          isFallbackRate: false
         };
       }
     }

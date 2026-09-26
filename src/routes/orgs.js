@@ -237,6 +237,51 @@ router.get('/alerts/notifications', requireAuth, async (req, res) => {
       });
     });
 
+    // 3. Founder-Only Internal Alert: Unpriced Model Fallback Events
+    // Fetches unpriced model fallbacks across the platform for the platform founder/superadmin.
+    // Explicitly isolated from customer org views so customer accounts never see internal infra warnings.
+    try {
+      const userRes = await query(`SELECT email FROM auth.users WHERE id = $1`, [req.user.userId]);
+      const userEmail = (userRes.rows[0]?.email || '').toLowerCase().trim();
+      const platformSuperadminEmail = (process.env.PLATFORM_SUPERADMIN_EMAIL || 'shivamdalal93156@gmail.com').toLowerCase().trim();
+
+      if (userEmail && userEmail === platformSuperadminEmail) {
+        const unpricedAlertsRes = await query(
+          `SELECT DISTINCT ON (model)
+             id,
+             model,
+             provider,
+             created_at,
+             session_id,
+             cost_usd
+           FROM public.prompt_logs
+           WHERE batch_warning LIKE '%unpriced_model_fallback%'
+           ORDER BY model, created_at DESC
+           LIMIT 10`
+        );
+
+        unpricedAlertsRes.rows.forEach(row => {
+          notifications.push({
+            id: `unpriced-model-${row.model}-${row.id}`,
+            type: 'unpriced_model_fallback',
+            title: `⚠️ Unpriced Model Alert: ${row.model}`,
+            message: `Model '${row.model}' (${row.provider || 'unknown provider'}) has no confirmed catalog entry in model_pricing. Requests are falling back to default GPT-4o defensive rates. Please review and insert pricing.`,
+            timestamp: row.created_at,
+            read: false,
+            metadata: {
+              model: row.model,
+              provider: row.provider,
+              sessionId: row.session_id,
+              promptLogId: row.id,
+              internalOnly: true
+            }
+          });
+        });
+      }
+    } catch (founderErr) {
+      console.warn('[Alerts] Could not evaluate founder unpriced model alerts:', founderErr.message);
+    }
+
     // Sort by timestamp descending
     notifications.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 

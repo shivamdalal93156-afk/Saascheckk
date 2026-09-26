@@ -195,6 +195,7 @@ export async function fetchLiveModelCatalog() {
   // Fallback defaults with confirmed active models and demoted legacy models
   if (rawCatalog.openai.length === 0) {
     rawCatalog.openai = [
+      { id: 'gpt-6-astra', label: 'GPT-6 Astra (Frontier Multimodal & Reasoning)' },
       { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol (Flagship Reasoning & Coding)' },
       { id: 'gpt-4o', label: 'GPT-4o (Legacy Multimodal)' },
       { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Legacy Cost-Efficient)' },
@@ -203,6 +204,7 @@ export async function fetchLiveModelCatalog() {
   }
   if (rawCatalog.anthropic.length === 0) {
     rawCatalog.anthropic = [
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (Flagship Adaptive Reasoning & Analysis)' },
       { id: 'claude-opus-5', label: 'Claude Opus 5 (Heavyweight Reasoning & Analysis)' },
       { id: 'claude-sonnet-5', label: 'Claude Sonnet 5 (Coding & Agentic Intelligence)' },
       { id: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet (Legacy Coding)' },

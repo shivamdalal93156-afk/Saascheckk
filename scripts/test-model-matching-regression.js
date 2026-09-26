@@ -138,6 +138,31 @@ async function runRegressionSuite() {
     assert.strictEqual(rates.cacheCreateRate, 12.50 / 1000000);
   });
 
+  testCase('claude-opus-5-5 resolves to Anthropic rates ($4.00 / $20.00 / $0.20 / $5.00)', () => {
+    const rates = getModelRates('claude-opus-5-5');
+    assert.strictEqual(rates.isFallbackRate, false);
+    assert.strictEqual(rates.inputRate, 4.00 / 1000000);
+    assert.strictEqual(rates.outputRate, 20.00 / 1000000);
+    assert.strictEqual(rates.cacheReadRate, 0.20 / 1000000);
+    assert.strictEqual(rates.cacheCreateRate, 5.00 / 1000000);
+  });
+
+  testCase('claude-opus-5 resolves to Anthropic rates ($5.00 / $25.00 / $0.50 / $6.25) and NOT opus-5-5', () => {
+    const rates = getModelRates('claude-opus-5');
+    assert.strictEqual(rates.isFallbackRate, false);
+    assert.strictEqual(rates.inputRate, 5.00 / 1000000);
+    assert.strictEqual(rates.outputRate, 25.00 / 1000000);
+    assert.strictEqual(rates.cacheReadRate, 0.50 / 1000000);
+    assert.strictEqual(rates.cacheCreateRate, 6.25 / 1000000);
+  });
+
+  testCase('Unpriced claude-opus-5-6 falls back safely and does NOT match opus-5 or opus-5-5', () => {
+    const rates = getModelRates('claude-opus-5-6');
+    assert.strictEqual(rates.isFallbackRate, true, 'Unknown opus version must fall back to unpriced default');
+    assert.strictEqual(rates.inputRate, 2.50 / 1000000);
+    assert.strictEqual(rates.outputRate, 10.00 / 1000000);
+  });
+
   testCase('claude-3-5-sonnet resolves accurately to Anthropic rates ($3.00 / $15.00)', () => {
     const rates = getModelRates('claude-3-5-sonnet');
     assert.strictEqual(rates.isFallbackRate, false);

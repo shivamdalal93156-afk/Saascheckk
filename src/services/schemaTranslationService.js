@@ -18,24 +18,39 @@ import { Transform } from 'stream';
  * Normalizes cross-provider reasoning and thinking parameters into a canonical Hub representation.
  * 
  * Supports:
- * - OpenAI: `reasoning_effort` ('low' | 'medium' | 'high')
- * - Anthropic: `thinking` { type: 'enabled', budget_tokens: N }
+ * - OpenAI: `reasoning_effort` ('low' | 'medium' | 'high' | 'xhigh' | 'max') or `reasoning.effort`
+ * - Anthropic: `thinking` { type: 'enabled', budget_tokens: N } or { type: 'adaptive', effort?: '...' } / output_config.effort
  * - Google Gemini: `generationConfig.thinkingConfig` { thinkingBudget: N } (-1 for dynamic, 0 for disabled)
  */
 export function extractCanonicalReasoning(body) {
   if (!body || typeof body !== 'object') return null;
 
-  // 1. OpenAI shape: reasoning_effort ('low' | 'medium' | 'high')
-  const reasoningEffort = body.reasoning_effort || body.reasoningEffort;
+  // 1. OpenAI shape: reasoning_effort ('low' | 'medium' | 'high' | 'xhigh' | 'max') or reasoning: { effort: '...' }
+  const reasoningObj = (body.reasoning && typeof body.reasoning === 'object') ? body.reasoning : null;
+  const reasoningEffort = body.reasoning_effort || body.reasoningEffort || reasoningObj?.effort;
   if (reasoningEffort && typeof reasoningEffort === 'string') {
     const effortLower = reasoningEffort.toLowerCase();
-    // APPROXIMATION — not from official provider docs. OpenAI's
-    // reasoning_effort has no published token-budget equivalent; these
-    // values are a working estimate and should be revisited once we have
-    // real production data on output quality per bucket. See
-    // [project notes / ticket ref] for tracking.
-    const budgetMap = { low: 2048, medium: 4096, high: 16384 };
-    const validEffort = ['low', 'medium', 'high'].includes(effortLower) ? effortLower : 'medium';
+    const model = (body.model || '').toLowerCase();
+    const budgetMap = { low: 2048, medium: 4096, high: 16384, xhigh: 32768, max: 65536 };
+    const isRestrictedOpenAIModel = /^(?:openai\/)?(?:o1|o3)(?:-|\b)/i.test(model);
+    let validEffort = 'medium';
+
+    if (isRestrictedOpenAIModel) {
+      // Legacy OpenAI models (o1, o3, etc.) only accept low, medium, high.
+      // If client requested xhigh or max on o1/o3, safely clamp to 'high' rather than breaking or degrading to medium.
+      if (['xhigh', 'max', 'high'].includes(effortLower)) {
+        validEffort = 'high';
+      } else if (['low', 'medium'].includes(effortLower)) {
+        validEffort = effortLower;
+      } else {
+        validEffort = 'medium';
+      }
+    } else {
+      // Modern models: GPT-6 Astra, GPT-5.6 Sol, Claude Opus 5.5 support full enum: low, medium, high, xhigh, max
+      const validEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+      validEffort = validEfforts.includes(effortLower) ? effortLower : 'medium';
+    }
+
     return {
       effort: validEffort,
       budgetTokens: budgetMap[validEffort] || 4096,
@@ -44,27 +59,49 @@ export function extractCanonicalReasoning(body) {
     };
   }
 
-  // 2. Anthropic shape: thinking { type: 'enabled', budget_tokens: N }
+  // 2. Anthropic shape:
+  // - thinking: { type: 'adaptive', effort?: '...' } (Opus 5.5 / Claude 5.5 series adaptive reasoning)
+  // - thinking: { type: 'enabled', budget_tokens: N }
   const thinking = body.thinking;
-  if (thinking && (thinking.type === 'enabled' || thinking.budget_tokens > 0 || thinking === true)) {
-    const rawBudget = Number(thinking.budget_tokens);
-    const budgetTokens = Number.isFinite(rawBudget) && rawBudget >= 1024 ? rawBudget : 4096;
+  if (thinking && typeof thinking === 'object') {
+    if (thinking.type === 'adaptive') {
+      const rawEffort = thinking.effort || body.output_config?.effort;
+      const validEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+      const effort = (typeof rawEffort === 'string' && validEfforts.includes(rawEffort.toLowerCase()))
+        ? rawEffort.toLowerCase()
+        : 'high';
+      const budgetMap = { low: 2048, medium: 4096, high: 16384, xhigh: 32768, max: 65536 };
+      return {
+        effort,
+        budgetTokens: budgetMap[effort] || 16384,
+        isDynamic: true,
+        adaptive: true,
+        sourceProvider: 'anthropic'
+      };
+    } else if (thinking.type === 'enabled' || thinking.budget_tokens > 0 || thinking === true) {
+      const rawBudget = Number(thinking.budget_tokens);
+      const budgetTokens = Number.isFinite(rawBudget) && rawBudget >= 1024 ? rawBudget : 4096;
 
-    // APPROXIMATION — not from official provider docs. OpenAI's
-    // reasoning_effort has no published token-budget equivalent; these
-    // values are a working estimate and should be revisited once we have
-    // real production data on output quality per bucket. See
-    // [project notes / ticket ref] for tracking.
-    let effort = 'medium';
-    if (budgetTokens <= 2048) {
-      effort = 'low';
-    } else if (budgetTokens >= 16384) {
-      effort = 'high';
+      let effort = 'medium';
+      if (budgetTokens <= 2048) {
+        effort = 'low';
+      } else if (budgetTokens >= 32768) {
+        effort = 'xhigh';
+      } else if (budgetTokens >= 16384) {
+        effort = 'high';
+      }
+
+      return {
+        effort,
+        budgetTokens,
+        isDynamic: false,
+        sourceProvider: 'anthropic'
+      };
     }
-
+  } else if (thinking === true) {
     return {
-      effort,
-      budgetTokens,
+      effort: 'medium',
+      budgetTokens: 4096,
       isDynamic: false,
       sourceProvider: 'anthropic'
     };
@@ -306,14 +343,21 @@ export function hubRequestToAnthropic(hubBody) {
   let temperature = hubBody.temperature;
 
   if (reasoning) {
-    const budgetTokens = Math.max(1024, reasoning.budgetTokens || 4096);
-    thinkingConfig = {
-      type: 'enabled',
-      budget_tokens: budgetTokens
-    };
-    // Anthropic requires max_tokens > budget_tokens
-    if (maxTokens <= budgetTokens) {
-      maxTokens = budgetTokens + 2048;
+    if (reasoning.adaptive || (hubBody.model && hubBody.model.includes('opus-5-5'))) {
+      thinkingConfig = {
+        type: 'adaptive',
+        ...(reasoning.effort ? { effort: reasoning.effort } : {})
+      };
+    } else {
+      const budgetTokens = Math.max(1024, reasoning.budgetTokens || 4096);
+      thinkingConfig = {
+        type: 'enabled',
+        budget_tokens: budgetTokens
+      };
+      // Anthropic requires max_tokens > budget_tokens
+      if (maxTokens <= budgetTokens) {
+        maxTokens = budgetTokens + 2048;
+      }
     }
     // Anthropic API requirement: temperature must be 1.0 when thinking is enabled
     temperature = 1.0;

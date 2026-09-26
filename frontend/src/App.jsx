@@ -1398,9 +1398,9 @@ export default function App() {
                           <div key={n.id} className="p-2.5 rounded-lg bg-secondary/35 border border-border/50 text-left space-y-1">
                             <div className="flex items-center justify-between">
                               <span className={`text-[10px] font-bold uppercase tracking-wider ${
-                                n.type === 'task_cap_exceeded' ? 'text-amber-400' : 'text-destructive'
+                                n.type === 'task_cap_exceeded' ? 'text-amber-400' : n.type === 'unpriced_model_fallback' ? 'text-orange-400' : 'text-destructive'
                               }`}>
-                                {n.type === 'budget_breach' ? 'Budget Breach' : n.type === 'task_cap_exceeded' ? 'Task Cap Exceeded' : 'Loop Detected'}
+                                {n.type === 'budget_breach' ? 'Budget Breach' : n.type === 'task_cap_exceeded' ? 'Task Cap Exceeded' : n.type === 'unpriced_model_fallback' ? 'Catalog Pricing Missing' : 'Loop Detected'}
                               </span>
                               <span className="text-[9px] text-muted-foreground">
                                 {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

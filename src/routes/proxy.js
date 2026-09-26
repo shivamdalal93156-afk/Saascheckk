@@ -273,15 +273,16 @@ export function detectThinkingModeOverhead(reqBody, promptText) {
   const reasoningEffort = reqBody.reasoning_effort || reqBody.reasoningEffort;
   const thinkingParam = reqBody.thinking || reqBody.thinking_config || reqBody.thinkingConfig;
   const isReasoningParamEnabled =
-    (thinkingParam && (thinkingParam.type === 'enabled' || thinkingParam.thinking_budget > 0 || thinkingParam === true)) ||
+    (thinkingParam && (thinkingParam.type === 'enabled' || thinkingParam.type === 'adaptive' || thinkingParam.thinking_budget > 0 || thinkingParam.budget_tokens > 0 || thinkingParam === true)) ||
     (reasoningEffort && typeof reasoningEffort === 'string') ||
-    reqBody.reasoning === true ||
+    (reqBody.reasoning && (typeof reqBody.reasoning === 'object' || reqBody.reasoning === true)) ||
     reqBody.thinking_budget > 0 ||
     modelLower.includes('reasoner') ||
     modelLower.includes('r1') ||
     modelLower.includes('k3') ||
     modelLower.startsWith('o1') ||
-    modelLower.startsWith('o3');
+    modelLower.startsWith('o3') ||
+    modelLower.includes('astra');
 
   if (!isReasoningParamEnabled) {
     return { isOverhead: false, reason: '' };

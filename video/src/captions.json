@@ -1,0 +1,496 @@
+{
+  "script": "AI coding agents are burning through your cloud budget with runaway loops and unmonitored API calls. Meet SaaSCheck: the intelligent governance proxy for engineering teams. Deploy virtual developer keys instantly into Cursor, Claude Code, and Cline. Stop runaway spend with automatic task-level hard stops, and intelligently auto-route requests to save thousands. Total visibility. Zero surprise bills. Take control with SaaSCheck today.",
+  "totalDurationSeconds": 32.972,
+  "totalFrames": 1979,
+  "fps": 60,
+  "words": [
+    {
+      "word": "AI",
+      "start": 0,
+      "end": 0.348,
+      "duration": 0.348,
+      "startFrame": 0,
+      "endFrame": 21
+    },
+    {
+      "word": "coding",
+      "start": 0.441,
+      "end": 0.766,
+      "duration": 0.325,
+      "startFrame": 26,
+      "endFrame": 46
+    },
+    {
+      "word": "agents",
+      "start": 0.824,
+      "end": 1.161,
+      "duration": 0.3370000000000001,
+      "startFrame": 49,
+      "endFrame": 70
+    },
+    {
+      "word": "are",
+      "start": 1.196,
+      "end": 1.3,
+      "duration": 0.10400000000000009,
+      "startFrame": 72,
+      "endFrame": 78
+    },
+    {
+      "word": "burning",
+      "start": 1.335,
+      "end": 1.649,
+      "duration": 0.31400000000000006,
+      "startFrame": 80,
+      "endFrame": 99
+    },
+    {
+      "word": "through",
+      "start": 1.695,
+      "end": 1.939,
+      "duration": 0.244,
+      "startFrame": 102,
+      "endFrame": 116
+    },
+    {
+      "word": "your",
+      "start": 1.974,
+      "end": 2.09,
+      "duration": 0.11599999999999988,
+      "startFrame": 118,
+      "endFrame": 125
+    },
+    {
+      "word": "cloud",
+      "start": 2.136,
+      "end": 2.45,
+      "duration": 0.31400000000000006,
+      "startFrame": 128,
+      "endFrame": 147
+    },
+    {
+      "word": "budget",
+      "start": 2.508,
+      "end": 2.868,
+      "duration": 0.3599999999999999,
+      "startFrame": 150,
+      "endFrame": 172
+    },
+    {
+      "word": "with",
+      "start": 2.914,
+      "end": 3.077,
+      "duration": 0.1629999999999998,
+      "startFrame": 175,
+      "endFrame": 185
+    },
+    {
+      "word": "runaway",
+      "start": 3.158,
+      "end": 3.553,
+      "duration": 0.395,
+      "startFrame": 189,
+      "endFrame": 213
+    },
+    {
+      "word": "loops",
+      "start": 3.622,
+      "end": 3.936,
+      "duration": 0.31400000000000006,
+      "startFrame": 217,
+      "endFrame": 236
+    },
+    {
+      "word": "and",
+      "start": 3.982,
+      "end": 4.122,
+      "duration": 0.13999999999999968,
+      "startFrame": 239,
+      "endFrame": 247
+    },
+    {
+      "word": "unmonitored",
+      "start": 4.238,
+      "end": 5.05,
+      "duration": 0.8119999999999994,
+      "startFrame": 254,
+      "endFrame": 303
+    },
+    {
+      "word": "API",
+      "start": 5.132,
+      "end": 5.759,
+      "duration": 0.6270000000000007,
+      "startFrame": 308,
+      "endFrame": 346
+    },
+    {
+      "word": "calls.",
+      "start": 5.875,
+      "end": 6.664,
+      "duration": 0.7889999999999997,
+      "startFrame": 353,
+      "endFrame": 400
+    },
+    {
+      "word": "Meet",
+      "start": 7.361,
+      "end": 7.616,
+      "duration": 0.2549999999999999,
+      "startFrame": 442,
+      "endFrame": 457
+    },
+    {
+      "word": "SaaSCheck:",
+      "start": 7.697,
+      "end": 8.626,
+      "duration": 0.9289999999999994,
+      "startFrame": 462,
+      "endFrame": 518
+    },
+    {
+      "word": "the",
+      "start": 8.87,
+      "end": 8.986,
+      "duration": 0.11600000000000144,
+      "startFrame": 532,
+      "endFrame": 539
+    },
+    {
+      "word": "intelligent",
+      "start": 9.067,
+      "end": 9.648,
+      "duration": 0.5809999999999995,
+      "startFrame": 544,
+      "endFrame": 579
+    },
+    {
+      "word": "governance",
+      "start": 9.706,
+      "end": 10.147,
+      "duration": 0.4410000000000007,
+      "startFrame": 582,
+      "endFrame": 609
+    },
+    {
+      "word": "proxy",
+      "start": 10.17,
+      "end": 10.588,
+      "duration": 0.41799999999999926,
+      "startFrame": 610,
+      "endFrame": 635
+    },
+    {
+      "word": "for",
+      "start": 10.646,
+      "end": 10.762,
+      "duration": 0.11599999999999966,
+      "startFrame": 639,
+      "endFrame": 646
+    },
+    {
+      "word": "engineering",
+      "start": 10.844,
+      "end": 11.482,
+      "duration": 0.6379999999999999,
+      "startFrame": 651,
+      "endFrame": 689
+    },
+    {
+      "word": "teams.",
+      "start": 11.552,
+      "end": 12.26,
+      "duration": 0.7080000000000002,
+      "startFrame": 693,
+      "endFrame": 736
+    },
+    {
+      "word": "Deploy",
+      "start": 12.539,
+      "end": 13.05,
+      "duration": 0.511000000000001,
+      "startFrame": 752,
+      "endFrame": 783
+    },
+    {
+      "word": "virtual",
+      "start": 13.131,
+      "end": 13.491,
+      "duration": 0.35999999999999943,
+      "startFrame": 788,
+      "endFrame": 809
+    },
+    {
+      "word": "developer",
+      "start": 13.549,
+      "end": 14.002,
+      "duration": 0.4530000000000012,
+      "startFrame": 813,
+      "endFrame": 840
+    },
+    {
+      "word": "keys",
+      "start": 14.071,
+      "end": 14.362,
+      "duration": 0.29100000000000037,
+      "startFrame": 844,
+      "endFrame": 862
+    },
+    {
+      "word": "instantly",
+      "start": 14.443,
+      "end": 14.988,
+      "duration": 0.5449999999999999,
+      "startFrame": 867,
+      "endFrame": 899
+    },
+    {
+      "word": "into",
+      "start": 15.047,
+      "end": 15.267,
+      "duration": 0.21999999999999886,
+      "startFrame": 903,
+      "endFrame": 916
+    },
+    {
+      "word": "Cursor,",
+      "start": 15.36,
+      "end": 15.813,
+      "duration": 0.4530000000000012,
+      "startFrame": 922,
+      "endFrame": 949
+    },
+    {
+      "word": "Claude",
+      "start": 15.859,
+      "end": 16.231,
+      "duration": 0.37200000000000166,
+      "startFrame": 952,
+      "endFrame": 974
+    },
+    {
+      "word": "Code,",
+      "start": 16.277,
+      "end": 16.835,
+      "duration": 0.5579999999999998,
+      "startFrame": 977,
+      "endFrame": 1010
+    },
+    {
+      "word": "and",
+      "start": 16.951,
+      "end": 17.171,
+      "duration": 0.21999999999999886,
+      "startFrame": 1017,
+      "endFrame": 1030
+    },
+    {
+      "word": "Cline.",
+      "start": 17.252,
+      "end": 18.007,
+      "duration": 0.7550000000000026,
+      "startFrame": 1035,
+      "endFrame": 1080
+    },
+    {
+      "word": "Stop",
+      "start": 18.251,
+      "end": 18.553,
+      "duration": 0.3019999999999996,
+      "startFrame": 1095,
+      "endFrame": 1113
+    },
+    {
+      "word": "runaway",
+      "start": 18.622,
+      "end": 19.052,
+      "duration": 0.4299999999999997,
+      "startFrame": 1117,
+      "endFrame": 1143
+    },
+    {
+      "word": "spend",
+      "start": 19.11,
+      "end": 19.47,
+      "duration": 0.35999999999999943,
+      "startFrame": 1147,
+      "endFrame": 1168
+    },
+    {
+      "word": "with",
+      "start": 19.528,
+      "end": 19.679,
+      "duration": 0.1509999999999998,
+      "startFrame": 1172,
+      "endFrame": 1181
+    },
+    {
+      "word": "automatic",
+      "start": 19.737,
+      "end": 20.283,
+      "duration": 0.5460000000000029,
+      "startFrame": 1184,
+      "endFrame": 1217
+    },
+    {
+      "word": "task-level",
+      "start": 20.341,
+      "end": 21.084,
+      "duration": 0.7429999999999986,
+      "startFrame": 1220,
+      "endFrame": 1265
+    },
+    {
+      "word": "hard",
+      "start": 21.153,
+      "end": 21.42,
+      "duration": 0.267000000000003,
+      "startFrame": 1269,
+      "endFrame": 1285
+    },
+    {
+      "word": "stops,",
+      "start": 21.478,
+      "end": 22.082,
+      "duration": 0.6039999999999992,
+      "startFrame": 1289,
+      "endFrame": 1325
+    },
+    {
+      "word": "and",
+      "start": 22.21,
+      "end": 22.442,
+      "duration": 0.23199999999999932,
+      "startFrame": 1333,
+      "endFrame": 1347
+    },
+    {
+      "word": "intelligently",
+      "start": 22.535,
+      "end": 23.464,
+      "duration": 0.9289999999999985,
+      "startFrame": 1352,
+      "endFrame": 1408
+    },
+    {
+      "word": "auto-route",
+      "start": 23.557,
+      "end": 24.335,
+      "duration": 0.7780000000000022,
+      "startFrame": 1413,
+      "endFrame": 1460
+    },
+    {
+      "word": "requests",
+      "start": 24.381,
+      "end": 25.054,
+      "duration": 0.6729999999999983,
+      "startFrame": 1463,
+      "endFrame": 1503
+    },
+    {
+      "word": "to",
+      "start": 25.263,
+      "end": 25.391,
+      "duration": 0.12799999999999656,
+      "startFrame": 1516,
+      "endFrame": 1523
+    },
+    {
+      "word": "save",
+      "start": 25.472,
+      "end": 25.797,
+      "duration": 0.3249999999999993,
+      "startFrame": 1528,
+      "endFrame": 1548
+    },
+    {
+      "word": "thousands.",
+      "start": 25.832,
+      "end": 26.691,
+      "duration": 0.8589999999999982,
+      "startFrame": 1550,
+      "endFrame": 1601
+    },
+    {
+      "word": "Total",
+      "start": 27.016,
+      "end": 27.318,
+      "duration": 0.30200000000000315,
+      "startFrame": 1621,
+      "endFrame": 1639
+    },
+    {
+      "word": "visibility.",
+      "start": 27.353,
+      "end": 28.154,
+      "duration": 0.8009999999999984,
+      "startFrame": 1641,
+      "endFrame": 1689
+    },
+    {
+      "word": "Zero",
+      "start": 28.479,
+      "end": 28.897,
+      "duration": 0.41799999999999926,
+      "startFrame": 1709,
+      "endFrame": 1734
+    },
+    {
+      "word": "surprise",
+      "start": 28.979,
+      "end": 29.524,
+      "duration": 0.5450000000000017,
+      "startFrame": 1739,
+      "endFrame": 1771
+    },
+    {
+      "word": "bills.",
+      "start": 29.571,
+      "end": 30.209,
+      "duration": 0.6379999999999981,
+      "startFrame": 1774,
+      "endFrame": 1813
+    },
+    {
+      "word": "Take",
+      "start": 30.592,
+      "end": 30.836,
+      "duration": 0.24399999999999977,
+      "startFrame": 1836,
+      "endFrame": 1850
+    },
+    {
+      "word": "control",
+      "start": 30.871,
+      "end": 31.359,
+      "duration": 0.4880000000000031,
+      "startFrame": 1852,
+      "endFrame": 1882
+    },
+    {
+      "word": "with",
+      "start": 31.428,
+      "end": 31.591,
+      "duration": 0.16300000000000026,
+      "startFrame": 1886,
+      "endFrame": 1895
+    },
+    {
+      "word": "SaaSCheck",
+      "start": 31.649,
+      "end": 32.241,
+      "duration": 0.5919999999999987,
+      "startFrame": 1899,
+      "endFrame": 1934
+    },
+    {
+      "word": "today.",
+      "start": 32.299,
+      "end": 32.972,
+      "duration": 0.6730000000000018,
+      "startFrame": 1938,
+      "endFrame": 1978
+    }
+  ]
+}

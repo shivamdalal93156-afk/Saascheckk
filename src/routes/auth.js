@@ -31,7 +31,6 @@ async function sendInviteEmail({ email, inviteToken, role, workspaceName }) {
     const resend = new Resend(apiKey);
     const inviteLink = `${baseUrl}/signup?invite_token=${inviteToken}`;
     
-    console.log(`[Resend Invoking]: Attempting to send invite email to ${email} (Key prefix: ${apiKey.slice(0, 7)}...)`);
 
     const result = await resend.emails.send({
       from: 'SaaSCheck <hello@saascheck.software>',

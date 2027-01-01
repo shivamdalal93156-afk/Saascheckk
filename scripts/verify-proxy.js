@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 process.env.NODE_ENV = 'test';
 
 // Use dynamic imports to ensure process.env.NODE_ENV is set to 'test' BEFORE the modules are loaded and app.listen runs
@@ -56,8 +57,8 @@ async function main() {
   let developerKeyId = '';
   let openaiIntId = '';
   let anthropicIntId = '';
-  const testOpenAIKey = 'REDACTED';
-  const testAnthropicKey = 'REDACTED';
+  const testOpenAIKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
+  const testAnthropicKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
   let server = null;
   let testPassed = true;
 

@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 import express from 'express';
 import http from 'http';
 import { query } from '../src/config/db.js';
@@ -14,7 +15,7 @@ async function runFailOpenTest() {
   let orgId;
   let proxyRouteId;
   let developerKeyId;
-  let testDevKey = 'REDACTED';
+  let testDevKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
 
   let mockGeminiBehavior = 'normal'; // 'normal' | '429' | 'hang'
 

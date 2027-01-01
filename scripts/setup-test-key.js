@@ -13,7 +13,8 @@ async function main() {
     console.log(`Targeting Organization: "${org.name}" (ID: ${org.id})`);
 
     // 2. Insert test developer key
-    const testKey = 'REDACTED';
+    const testKey = process.env.SAASCHECK_TEST_DEV_KEY;
+    if (!testKey) throw new Error('Set SAASCHECK_TEST_DEV_KEY in your local environment');
     await pool.query(
       `INSERT INTO developer_keys (org_id, developer_name, api_key) 
        VALUES ($1, 'Alice', $2) 
@@ -23,7 +24,6 @@ async function main() {
 
     console.log(`\n[SUCCESS] Test developer key setup complete!`);
     console.log(`Developer: Alice`);
-    console.log(`Virtual API Key: ${testKey}`);
   } catch (err) {
     console.error('Setup failed:', err.message);
     process.exit(1);

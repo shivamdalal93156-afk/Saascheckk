@@ -20,7 +20,6 @@ async function runLiveEmbeddingTests() {
   console.log('=====================================================================');
   console.log('            LIVE GEMINI EMBEDDING API VALIDATION TEST');
   console.log('=====================================================================');
-  console.log(`API Key loaded: ${process.env.SAASCHECK_ANALYSIS_API_KEY ? 'Yes (starts with ' + process.env.SAASCHECK_ANALYSIS_API_KEY.slice(0, 7) + ')' : 'No'}`);
   console.log(`Provider:       ${process.env.ANALYSIS_PROVIDER}`);
 
   if (!process.env.SAASCHECK_ANALYSIS_API_KEY) {

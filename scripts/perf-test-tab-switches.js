@@ -2,7 +2,8 @@ import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 dotenv.config();
 
-const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET is required');
 const ORG_ID = '710ee5ef-745b-41b4-a177-80dcae7386e9'; // shivamdalal93156's Organisation
 const USER_ID = 'e7b16543-0987-4321-abcd-1234567890ab';
 

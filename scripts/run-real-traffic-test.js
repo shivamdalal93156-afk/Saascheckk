@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import pg from 'pg';
@@ -107,7 +108,7 @@ async function main() {
   await client.connect();
 
   let orgId = '';
-  const developerKey = 'REDACTED';
+  const developerKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
 
   try {
     // 1. Setup Org, Proxy Route & Dev Key in DB

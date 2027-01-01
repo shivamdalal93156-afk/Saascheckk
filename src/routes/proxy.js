@@ -2829,7 +2829,7 @@ export async function resolveDevKeyAuth(virtualKey) {
     const cached = getDevKeyAuthCached(virtualKey);
     if (cached) return cached;
   } catch (cacheErr) {
-    console.warn(`[DevKey Auth Cache Read Failure] Falling back to direct DB for key ${virtualKey.slice(0, 12)}...:`, cacheErr.message);
+    console.warn(`[DevKey Auth Cache Read Failure] Falling back to direct DB:`, cacheErr.message);
   }
 
   // 2. Direct DB Query Fallback Path

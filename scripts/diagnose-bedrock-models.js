@@ -29,7 +29,6 @@ async function diagnose() {
   console.log('            AWS BEDROCK CLAUDE MODEL ID DIAGNOSTICS');
   console.log('=====================================================================\n');
   console.log(`Region: ${regionEnv}`);
-  console.log(`Key: ${apiKeyEnv.slice(0, 8)}...\n`);
 
   for (const modelId of candidateModels) {
     const url = `https://bedrock-runtime.${regionEnv}.amazonaws.com/model/${modelId}/invoke`;

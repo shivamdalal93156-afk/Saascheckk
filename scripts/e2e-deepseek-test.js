@@ -5,7 +5,6 @@ dotenv.config();
 async function runTest() {
   const apiKey = process.env.SAASCHECK_ANALYSIS_API_KEY;
   console.log('=== DeepSeek E2E Live Test ===');
-  console.log(`SAASCHECK_ANALYSIS_API_KEY value in .env: "${apiKey}"`);
   
   if (!apiKey || apiKey === 'sk-ds-mock-platform-key') {
     console.log('NOTICE: The key in .env is a mock value, not a real DeepSeek API key.');

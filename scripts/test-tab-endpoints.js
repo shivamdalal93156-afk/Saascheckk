@@ -2,7 +2,8 @@ import 'dotenv/config';
 import http from 'http';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET is required');
 const ORG_ID = '710ee5ef-745b-41b4-a177-80dcae7386e9';
 const USER_ID = 'e985d9a6-8178-4be6-98bc-0024443c575e';
 

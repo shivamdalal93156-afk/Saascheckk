@@ -1,7 +1,8 @@
 import jwt from 'jsonwebtoken';
 
 const BASE_URL = 'http://localhost:5000';
-const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) throw new Error('JWT_SECRET is required');
 
 async function main() {
   console.log('=== Starting Real RBAC Authorization Verification Suite ===\n');

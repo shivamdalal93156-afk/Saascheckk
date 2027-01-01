@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 // Set environment parameters before loading Express
 process.env.NODE_ENV = 'test';
 process.env.LISTEN_IN_TEST = 'false';
@@ -17,7 +18,7 @@ if (!apiKeyEnv) {
 
 const orgId = '710ee5ef-745b-41b4-a177-80dcae7386e9';
 const mockRouteId = 'be44a331-cb4a-4b35-8664-9694119df0ff';
-const mockApiKey = 'REDACTED';
+const mockApiKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
 let mockDevKeyId = null;
 
 async function main() {
@@ -26,7 +27,6 @@ async function main() {
   console.log('=====================================================================\n');
 
   console.log(`Region: ${regionEnv}`);
-  console.log(`Key Prefix: ${apiKeyEnv.slice(0, 8)}...\n`);
 
   // Load Express application dynamically to prevent ES hoisting listen issues
   const { default: app } = await import('../src/app.js');

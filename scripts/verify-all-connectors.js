@@ -29,7 +29,6 @@ async function main() {
     token = signupData.token;
     orgId = signupData.orgId;
     console.log(`Successfully created Organization with ID: ${orgId}`);
-    console.log(`Issued E2E Auth Token: ${token.substring(0, 15)}...\n`);
 
     const authHeaders = {
       'Content-Type': 'application/json',

@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import pg from 'pg';
@@ -109,35 +110,35 @@ async function main() {
       key: process.env.GEMINI_API_KEY,
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
       model: 'gemini-2.5-flash',
-      devKey: 'REDACTED'
+      devKey: 'sk-sc-dev-' + randomTestBytes(16).toString('hex')
     },
     {
       name: 'ZenMux Key 1 (Fallback 1)',
       key: process.env.ZENMUX_KEY_1,
       baseUrl: 'https://zenmux.ai/api/v1/',
       model: 'z-ai/glm-4.7-flash-free',
-      devKey: 'REDACTED'
+      devKey: 'sk-sc-dev-' + randomTestBytes(16).toString('hex')
     },
     {
       name: 'ZenMux Key 2 (Fallback 2)',
       key: process.env.ZENMUX_KEY_2,
       baseUrl: 'https://zenmux.ai/api/v1/',
       model: 'z-ai/glm-4.7-flash-free',
-      devKey: 'REDACTED'
+      devKey: 'sk-sc-dev-' + randomTestBytes(16).toString('hex')
     },
     {
       name: 'ZenMux Key 3 (Fallback 3)',
       key: process.env.ZENMUX_KEY_3,
       baseUrl: 'https://zenmux.ai/api/v1/',
       model: 'z-ai/glm-4.7-flash-free',
-      devKey: 'REDACTED'
+      devKey: 'sk-sc-dev-' + randomTestBytes(16).toString('hex')
     },
     {
       name: 'OpenRouter Key 4 (Fallback 4)',
       key: process.env.OPENROUTER_KEY_4,
       baseUrl: 'https://openrouter.ai/api/v1/',
       model: 'openrouter/auto',
-      devKey: 'REDACTED'
+      devKey: 'sk-sc-dev-' + randomTestBytes(16).toString('hex')
     }
   ];
 

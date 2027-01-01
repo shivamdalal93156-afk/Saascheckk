@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 process.env.NODE_ENV = 'test';
 
 import http from 'http';
@@ -66,7 +67,7 @@ async function runIntegrationTest() {
   let developerKeyId = '';
   let proxyRouteId = '';
   let createdWorkspaceRow = false;
-  const testDevKey = 'REDACTED';
+  const testDevKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
 
   try {
     // 2. Resolve Target Organization Workspace

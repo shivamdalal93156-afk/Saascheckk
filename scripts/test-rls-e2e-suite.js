@@ -121,7 +121,7 @@ async function runE2ETestSuite() {
     });
     if (!inviteRes.ok) throw new Error(`Invite creation failed: ${inviteRes.status} ${await inviteRes.text()}`);
     const inviteData = await inviteRes.json();
-    console.log(`[PASS] Developer Invite Created with Token: ${inviteData.invite_token.slice(0, 8)}...`);
+    console.log('[PASS] Developer invite created');
 
     const acceptRes = await fetch(`${BASE_URL}/api/auth/accept-invite`, {
       method: 'POST',

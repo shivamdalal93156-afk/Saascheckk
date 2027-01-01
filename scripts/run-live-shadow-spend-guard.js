@@ -29,7 +29,6 @@ async function main() {
   const apiKey = devKeyRes.rows[0].api_key;
   const orgName = devKeyRes.rows[0].org_name;
   console.log(`Active Org: ${orgName} (${realOrgId})`);
-  console.log(`Developer Key: ${apiKey.slice(0, 10)}... (ID: ${devKeyRes.rows[0].dev_key_id})\n`);
 
   // Mock upstream OpenAI provider fetch
   const originalFetch = global.fetch;

@@ -1,3 +1,4 @@
+import { randomBytes as randomTestBytes } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import pg from 'pg';
@@ -99,7 +100,7 @@ async function runTrafficTest() {
   console.log('Connected to PostgreSQL.');
 
   let orgId = '';
-  let developerKey = 'REDACTED';
+  let developerKey = 'sk-sc-dev-' + randomTestBytes(16).toString('hex');
 
   try {
     // 1. Database Setup & Clean Up
